@@ -7,7 +7,7 @@ model StickSlip
   parameter Real peak(min=1)=1.5;
   parameter Modelica.Units.SI.HeatCapacity Cth=5;
   parameter Modelica.Units.SI.Temperature T0=293.15;
-  Modelica.Mechanics.Translational.Components.Mass block(
+  Modelica.Mechanics.Translational.Components.Mass massBody(
     m=m, s(start=0,fixed=true), v(start=0,fixed=true));
   Modelica.Mechanics.Translational.Components.Spring spring(c=k,s_rel0=0);
   Modelica.Mechanics.Translational.Components.SupportFriction friction(
@@ -16,8 +16,8 @@ model StickSlip
   Modelica.Blocks.Sources.RealExpression command(y=V*time);
   Modelica.Thermal.HeatTransfer.Components.HeatCapacitor calorimeter(
     C=Cth,T(start=T0,fixed=true));
-  output Modelica.Units.SI.Position x=block.s;
-  output Modelica.Units.SI.Velocity velocity=block.v;
+  output Modelica.Units.SI.Position x=massBody.s;
+  output Modelica.Units.SI.Velocity velocity=massBody.v;
   output Modelica.Units.SI.Force pullForce=k*(drive.s-x);
   output Modelica.Units.SI.Force frictionForce=friction.f;
   output Integer frictionMode=friction.mode;
@@ -29,7 +29,7 @@ equation
   connect(command.y,drive.s_ref);
   connect(drive.flange,spring.flange_a);
   connect(spring.flange_b,friction.flange_a);
-  connect(friction.flange_b,block.flange_a);
+  connect(friction.flange_b,massBody.flange_a);
   connect(friction.heatPort,calorimeter.port);
   der(inputWork)=pullForce*V;
 end StickSlip;
