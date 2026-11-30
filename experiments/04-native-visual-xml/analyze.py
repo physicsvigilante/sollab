@@ -23,7 +23,7 @@ def trajectory(prefix):
     names=mat["name"]
     # Standard OpenModelica/Dymola binTrans layout. Confirm dimensions, never guess alias signs.
     assert info.shape[0]==4 and names.shape[1]==info.shape[1],(info.shape,names.shape)
-    names=["".join(names[:,j]).strip(" \\x00") for j in range(names.shape[1])]
+    names=["".join(names[:,j]).strip(" "+chr(0)) for j in range(names.shape[1])]
     assert len(set(names))==len(names)
     time=mat["data_2"][0]
     data={}
