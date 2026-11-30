@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SolLab · Compound Atwood machine</title>
+<style>
+*{box-sizing:border-box}body{font:15px system-ui,sans-serif;margin:0;background:#f0f3f6;color:#203746}main{max-width:1120px;margin:24px auto;padding:0 16px}h1{font-size:27px;margin:0 0 5px}p{line-height:1.5;margin:8px 0}select,button,input{font:inherit;padding:6px;background:white;border:1px solid #b8c7cf;border-radius:5px}.anim{margin:12px 0;background:white;border:1px solid #c5d0d8;border-radius:9px;overflow:hidden}.anim-view{position:relative;height:510px}.anim-views{position:absolute;z-index:2;top:10px;left:10px;display:flex;gap:7px}.anim-bar{display:flex;padding:12px;align-items:center;gap:9px}.anim-seek{flex:1;min-width:40px}.anim-speed{width:85px}.anim-loop svg{width:20px;height:20px}.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.metrics div{border:1px solid #c5d0d8;border-radius:8px;padding:10px;background:white}.metrics strong{display:block;font-size:20px;margin-top:3px;font-variant-numeric:tabular-nums}.note{font-size:13px;color:#455c6a}#status{font-size:13px;margin-left:10px}@media(max-width:640px){.metrics{grid-template-columns:repeat(2,1fr)}.anim-view{height:440px}.anim-bar{flex-wrap:wrap}}
+</style>
+<script type="importmap">{"imports":{"three":"./anim/three.module.min.js"}}</script>
+</head><body><main>
+<h1>Compound Atwood machine</h1>
+<p>Two independent ropes · Native Modelica constraints · Unmodified OpenModelica browser renderer</p>
+<select id="case" aria-label="Mass arrangement"><option value="normal">B = 1.1 kg · C = 1.3 kg</option><option value="swapped">B = 1.3 kg · C = 1.1 kg</option></select><span id="status"></span>
+<div id="viewer"></div>
+<div class="metrics"><div>Recorded time<strong id="time">—</strong></div><div>Orange rope tension<strong id="T1">—</strong></div><div>Green rope tension<strong id="T2">—</strong></div><div>Moving axle displacement<strong id="qP">—</strong></div><div>Orange weight A<strong id="qA">—</strong></div><div>Blue weight B<strong id="qB">—</strong></div><div>Purple weight C<strong id="qC">—</strong></div></div>
+<p id="mass"></p><p class="note">Grey pulley fixed; blue pulley translates and rotates. The orange rope supports A and the moving assembly; the green rope carries B and C. Displacements are measured from the initial positions, positive upwards. Ropes are shown with straight legs and twelve cylinders per semicircle. Sheaves have negligible rotational inertia; the lower assembly has translational mass. Geometry is interpolated by the upstream renderer; numbers use whole recorded samples.</p>
+</main>
+<script type="module">
+import {buildAnimData} from './anim/anim-core.js';
+import {AnimView} from './anim/anim-view.js';
+let current=null;
+const text=(id,v)=>document.getElementById(id).textContent=v;
+const view=new AnimView({onTime(t){
+  if(!current)return;
+  const times=current.time;
+  let lo=0,hi=times.length;
+  while(lo<hi){const mid=(lo+hi)>>1;if(times[mid]<=t)lo=mid+1;else hi=mid;}
+  const i=Math.max(0,lo-1),o=current.observables;
+  text('time',times[i].toFixed(3)+' s');
+  for(const k of ['qA','qP','qB','qC'])text(k,o[k][i].toFixed(4)+' m');
+  for(const k of ['T1','T2'])text(k,o[k][i].toFixed(4)+' N');
+}});
+document.querySelector('#viewer').append(view.el);
+const cache={};
+async function show(name){
+  text('status','Loading native data…');
+  view.hide();
+  let p=cache[name];
+  if(!p){
+    const response=await fetch(name+'.json');if(!response.ok)throw Error('Data file unavailable');
+    p=await response.json();
+    p.built=await buildAnimData(p.xml,p.time,k=>p.cols[k]);
+    if(!p.built||p.built.missing.length)throw Error('Native shape data incomplete');
+    cache[name]=p;
+  }
+  current=p;view.setData(p.built);view.animator.setView('side');
+  text('status',p.built.shapes.length+' native shapes · '+p.time.length+' samples');
+  text('mass','A: '+p.masses[0]+' kg · Moving assembly: '+p.masses[1]+' kg · B: '+p.masses[2]+' kg · C: '+p.masses[3]+' kg');
+  window.loaded=name;return p;
+}
+window.probe={view,show};
+const selector=document.getElementById('case');
+selector.onchange=()=>show(selector.value).catch(e=>{window.failure=String(e);text('status',window.failure)});
+show(selector.value).catch(e=>{window.failure=String(e);text('status',window.failure)});
+</script></body></html>
