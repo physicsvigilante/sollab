@@ -1,0 +1,48 @@
+name: Native OpenModelica web viewer acquisition
+on:
+  push:
+    branches: ['lab/08-native-web-viewer-probe']
+    paths: ['.github/workflows/native-web-viewer-probe.yml']
+permissions:
+  contents: read
+jobs:
+  assets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Acquire upstream distributed animation-only assets
+        run: |
+          set -euo pipefail
+          mkdir -p output/anim output/source
+          base=https://playground.openmodelica.org/latest
+          ref=cd1403c6b3fb32261cc9491579114a54b138db1c
+          root=https://raw.githubusercontent.com/OpenModelica/OpenModelica/$ref
+          src=$root/OMCompiler/Compiler/OpenModelica.rs
+          for f in anim-core.js anim-view.js animation.js OrbitControls.js openmodelica_animation_wasm.js openmodelica_animation_wasm_bg.wasm three.module.min.js; do
+            curl --fail --silent --show-error --location --max-time 60 --max-filesize 20000000 -D "output/${f}.headers" "$base/anim/$f" -o "output/anim/$f"
+          done
+          if grep -q 'three.core.min.js' output/anim/three.module.min.js; then
+            curl --fail --silent --show-error --location --max-time 60 --max-filesize 20000000 "$base/anim/three.core.min.js" -o output/anim/three.core.min.js
+          fi
+          for f in anim-core.js anim-view.js animation.js OrbitControls.js; do
+            curl --fail --silent --show-error --location "$src/wasm/anim/$f" -o "output/source/$f"
+            if cmp -s "output/source/$f" "output/anim/$f"; then echo "$f matches $ref"; else echo "$f differs from $ref"; fi
+          done | tee output/source-comparison.txt
+          for f in lib.rs scene.rs math.rs; do
+            curl --fail --silent --show-error --location "$src/openmodelica_animation/src/$f" -o "output/source/core-$f"
+          done
+          curl --fail --silent --show-error --location "$src/openmodelica_animation_wasm/src/lib.rs" -o output/source/wasm-lib.rs
+          curl --fail --silent --show-error --location "$src/wasm/README.md" -o output/source/upstream-README.md
+          for f in LICENSE LICENSE.txt COPYING LICENSE.MIT OSMC-License.txt; do
+            curl --fail --silent --show-error --location "$root/$f" -o "output/source/$f" || rm -f "output/source/$f"
+          done
+          printf 'asset_origin=%s\nsource_comparison_commit=%s\n' "$base" "$ref" > output/provenance.txt
+          date -u +fetched_at=%FT%TZ >> output/provenance.txt
+          (cd output && sha256sum anim/* source/* > SHA256SUMS)
+          ls -lh output/anim
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
+        if: always()
+        with:
+          name: native-web-viewer-assets-${{ github.run_id }}
+          path: output/
+          retention-days: 7
