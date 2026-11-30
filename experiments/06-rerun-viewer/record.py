@@ -74,10 +74,14 @@ def record(name,inputs,out):
         charts=rrb.Vertical(
             rrb.TimeSeriesView(origin="/signals",contents=["/signals/pullForce","/signals/frictionForce"],name="Force magnitudes (N)"),
             rrb.TimeSeriesView(origin="/signals",contents=["/signals/inputWork","/signals/mechanicalEnergy","/signals/heatEnergy"],name="Energy (J)"),
-            rrb.TimeSeriesView(origin="/signals",contents=["/signals/x","/signals/velocity","/signals/frictionMode"],name="Position, speed and mode (different units)"),
+            rrb.TimeSeriesView(origin="/signals",contents=["/signals/x"],name="Position (m)"),
             rrb.TextDocumentView(origin="/state",name="Recorded sample"))
+    elif name=="gear":
+        charts=rrb.Vertical(rrb.TimeSeriesView(origin="/signals",contents=["/signals/phi"],name="Angle (rad)"),
+                            rrb.TimeSeriesView(origin="/signals",contents=["/signals/omega"],name="Angular speed (rad/s)"),
+                            rrb.TextDocumentView(origin="/state",name="Recorded sample"))
     else:
-        charts=rrb.Vertical(rrb.TimeSeriesView(origin="/signals",contents=["/signals/**","- /signals/time_s"],name="Recorded channels"),
+        charts=rrb.Vertical(rrb.TimeSeriesView(origin="/signals",contents=["/signals/**","- /signals/time_s"],name="Link endpoints (m)"),
                             rrb.TextDocumentView(origin="/state",name="Recorded sample"))
     rr.save(out/(name+".rrd"),default_blueprint=rrb.Blueprint(rrb.Horizontal(views[0],charts,column_shares=[1.3,1.0]),collapse_panels=True))
     rr.log("world",rr.ViewCoordinates.RIGHT_HAND_Y_UP,static=True)
@@ -92,6 +96,7 @@ def record(name,inputs,out):
         body=[f"sample {i} / {len(t)-1}",f"t = {ti:.17g} s"]
         if name=="stick_slip":
             body += [f"frictionMode = {int(vals['frictionMode'][i])}",
+                     f"x = {vals['x'][i]:.9g} m, v = {vals['velocity'][i]:.9g} m/s",
                      f"pull = {vals['pullForce'][i]:.9g} N",
                      f"friction magnitude = {vals['frictionForce'][i]:.9g} N",
                      "Force vectors: 0.2 m/N; displaced origins. Blue stuck / amber sliding.",

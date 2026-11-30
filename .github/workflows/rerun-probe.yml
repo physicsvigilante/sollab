@@ -45,9 +45,12 @@ jobs:
       - name: Render viewer screenshots (separate from data verification)
         if: success()
         run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libxkbcommon-x11-0 libxcb-xkb1 libxcb-cursor0 libgl1-mesa-dri libegl1 mesa-vulkan-drivers
+          .viewer/bin/rerun analytics disable
           set +e
           for scene in pendulum stick_slip gear; do
-            timeout 45s xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 .viewer/bin/rerun --renderer gl --window-size 1500x950 --screenshot-to "$PWD/output/$scene.png" "$PWD/output/$scene.rrd" > "output/$scene-viewer.log" 2>&1
+            timeout 45s xvfb-run -a -s "-screen 0 1600x1000x24" env LIBGL_ALWAYS_SOFTWARE=1 .viewer/bin/rerun --renderer gl --window-size 1500x950 --screenshot-to "$PWD/output/$scene.png" "$PWD/output/$scene.rrd" > "output/$scene-viewer.log" 2>&1
             echo "$scene screenshot exit $?" | tee -a output/screenshot-status.txt
           done
       - name: Collect provenance
