@@ -1,0 +1,26 @@
+if not loadModel(Modelica, {"4.1.0"}, requireExactVersion=true) then
+  print(getErrorString());
+  exit(1);
+end if;
+if getVersion(Modelica) <> "4.1.0" then
+  print("Unexpected MSL version");
+  exit(1);
+end if;
+print("SOLLAB_MSL=" + getVersion(Modelica) + "\n");
+if not loadFile("RCProbe.mo") then
+  print(getErrorString());
+  exit(1);
+end if;
+checkModel(RCProbe);
+getErrorString();
+flat := instantiateModel(RCProbe);
+if flat == "" then
+  print(getErrorString());
+  exit(1);
+end if;
+if not writeFile("results/flattened.mo", flat) then
+  exit(1);
+end if;
+simulate(RCProbe, startTime=0, stopTime=5, numberOfIntervals=200, tolerance=1e-9, method="dassl", outputFormat="csv", fileNamePrefix="rc");
+getErrorString();
+// Python checks that the result exists, is finite, reaches the horizon and agrees with both references.

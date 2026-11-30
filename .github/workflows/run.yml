@@ -1,0 +1,96 @@
+name: OpenModelica experiment
+on:
+  push:
+    branches:
+      - main
+      - 'lab/**'
+    paths:
+      - 'request.txt'
+      - '.github/workflows/run.yml'
+      - 'Dockerfile'
+      - 'runtime/**'
+      - 'experiments/smoke/**'
+  workflow_dispatch:
+    inputs:
+      experiment:
+        description: 'Name of an experiment directory (e.g. smoke)'
+        required: false
+        default: 'smoke'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sollab-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  experiment:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout requested commit
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Resolve experiment and prepare output
+        env:
+          MANUAL_EXPERIMENT: ${{ inputs.experiment }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          name="$MANUAL_EXPERIMENT"
+          if [[ -z "$name" ]]; then name=$(head -n 1 request.txt); fi
+          [[ "$name" =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$ ]]
+          source_dir="$GITHUB_WORKSPACE/experiments/$name"
+          [[ -d "$source_dir" && ! -L "$source_dir" && -f "$source_dir/run.mos" ]]
+          [[ "$(realpath "$source_dir")" == "$source_dir" ]]
+          if find "$source_dir" -type l -print -quit | grep -q .; then
+            echo "Symlinks are not accepted in experiment sources"
+            exit 1
+          fi
+          out="$RUNNER_TEMP/sollab-results"
+          mkdir -p "$out"
+          chmod 0777 "$out"
+          printf 'SOLLAB_INPUT=%s\nSOLLAB_OUT=%s\n' "$source_dir" "$out" >> "$GITHUB_ENV"
+          printf 'experiment=%s\ncommit=%s\nrun=%s\nattempt=%s\n' "$name" "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" | tee "$out/provenance.txt"
+
+      - name: Build scientific runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=openmodelica/openmodelica@sha256:ac9a0223e69b8055d444b42f58ccb9680342b56848c68b81385bf83d7c0ba824
+          docker pull "$base"
+          resolved=$(docker image inspect "$base" --format '{{index .RepoDigests 0}}')
+          printf 'base_image=%s\n' "$resolved" | tee -a "$SOLLAB_OUT/provenance.txt"
+          docker build --build-arg "BASE_IMAGE=$resolved" -t sollab:run .
+          docker image inspect sollab:run --format 'runtime_image={{.Id}}' | tee -a "$SOLLAB_OUT/provenance.txt"
+
+      - name: Run experiment offline
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --pids-limit 256 --cpus 2 --memory 4g --memory-swap 4g \
+            --mount "type=bind,src=$SOLLAB_INPUT,dst=/input,readonly" \
+            --mount "type=bind,src=$SOLLAB_OUT,dst=/out" sollab:run
+
+      - name: Sanitize artifact paths
+        if: always()
+        shell: bash
+        run: |
+          out="$RUNNER_TEMP/sollab-results"
+          if [[ -d "$out" ]]; then
+            find "$out" -type l -delete
+          fi
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: sollab-results-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/sollab-results/
+          retention-days: 7
+          if-no-files-found: warn

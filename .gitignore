@@ -1,0 +1,8 @@
+# Generated simulation outputs (experiment-local)
+**/results/
+**/*_res.csv
+**/*_res.mat
+**/*_init.xml
+**/*_info.json
+**/__pycache__/
+.venv/

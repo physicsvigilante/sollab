@@ -1,0 +1,18 @@
+if not updatePackageIndex() then
+  print(getErrorString());
+  exit(1);
+end if;
+if not installPackage(Modelica, "4.1.0", exactMatch=true) then
+  print(getErrorString());
+  exit(1);
+end if;
+if not loadModel(Modelica, {"4.1.0"}, requireExactVersion=true) then
+  print(getErrorString());
+  exit(1);
+end if;
+if getVersion(Modelica) <> "4.1.0" then
+  print("Unexpected MSL version: " + getVersion(Modelica));
+  exit(1);
+end if;
+print("SOLLAB_MSL=" + getVersion(Modelica) + "\n");
+getErrorString();
