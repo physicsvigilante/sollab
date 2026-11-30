@@ -1,0 +1,39 @@
+name: Wedge spring pulley Rerun
+on:
+  push:
+    branches: ['lab/wedge-spring-pulley-rerun']
+    paths:
+      - 'experiments/wedge-spring-pulley-rerun/**'
+      - '.github/workflows/wedge-spring-pulley-rerun.yml'
+permissions:
+  contents: read
+jobs:
+  model-and-recording:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Build and run native OpenModelica laboratory
+        run: |
+          set -euo pipefail
+          mkdir -p output
+          chmod 0777 output
+          printf 'commit=%s\nrun=%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > output/provenance.txt
+          docker build -t sollab:wedge .
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --cpus 2 --memory 4g --memory-swap 4g --mount "type=bind,src=$PWD/experiments/wedge-spring-pulley-rerun,dst=/input,readonly" --mount "type=bind,src=$PWD/output,dst=/out" sollab:wedge
+      - name: Generate and verify Rerun recording
+        run: |
+          python3 -m venv .viewer
+          .viewer/bin/python -m pip install 'rerun-sdk==0.26.2' 'numpy==2.2.6'
+          .viewer/bin/python -m pip freeze > output/viewer-versions.txt
+          .viewer/bin/python experiments/wedge-spring-pulley-rerun/record.py output
+          .viewer/bin/rerun rrd verify output/wedge-spring-pulley.rrd
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
+        with:
+          name: wedge-spring-pulley-${{ github.run_id }}
+          path: output/
+          retention-days: 7
