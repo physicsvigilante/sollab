@@ -1,0 +1,38 @@
+name: Native OpenModelica web viewer browser probe
+on:
+  push:
+    branches: ['lab/08-native-web-viewer-probe']
+    paths: ['experiments/08-native-web-viewer/**', '.github/workflows/native-web-viewer-browser.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Get exact archived inputs and official web assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p inputs output
+          gh api repos/physicsvigilante/sollab/actions/artifacts/15416230337/zip > inputs/web.zip
+          gh api repos/physicsvigilante/sollab/actions/artifacts/15403569948/zip > inputs/pendulum.zip
+          gh api repos/physicsvigilante/sollab/actions/artifacts/15404774874/zip > inputs/primitives.zip
+          echo '15e848ba5e74bf84fa1ca969514157103cb96b18abdb9cd648b21e505bb893fe  inputs/web.zip' | sha256sum -c
+          echo '286b30ecfbcc4e8caa260ade9c9035291f1ae345db58ed276afd58d62b566be4  inputs/pendulum.zip' | sha256sum -c
+          echo 'b7e992669ba13fb41442e317e08a4e2f7f8995a45247de4c51b96d6fe2c6c69b  inputs/primitives.zip' | sha256sum -c
+      - name: Test unchanged official viewer in Chrome
+        run: |
+          python3 -m venv .test
+          .test/bin/pip install 'numpy==2.2.6' 'scipy==1.15.3' 'playwright==1.52.0'
+          .test/bin/python experiments/08-native-web-viewer/browser_probe.py inputs output
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
+        if: always()
+        with:
+          name: native-web-viewer-browser-${{ github.run_id }}
+          path: output/
+          retention-days: 7
