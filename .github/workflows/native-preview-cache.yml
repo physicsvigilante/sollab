@@ -1,0 +1,135 @@
+name: Native preview runtime cache probe
+on:
+  push:
+    branches: ['lab/15-runtime-cache']
+    paths:
+      - 'preview-request.txt'
+      - 'native-preview/**'
+      - '.github/workflows/native-preview-cache.yml'
+      - 'experiments/14-moving-wedge/**'
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: sollab-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  experiment:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout requested commit
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Resolve experiment and prepare output
+        shell: bash
+        run: |
+          set -euo pipefail
+          name=$(head -n 1 preview-request.txt)
+          [[ "$name" =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$ ]]
+          source_dir="$GITHUB_WORKSPACE/experiments/$name"
+          [[ -d "$source_dir" && ! -L "$source_dir" && -f "$source_dir/run.mos" ]]
+          [[ "$(realpath "$source_dir")" == "$source_dir" ]]
+          if find "$source_dir" -type l -print -quit | grep -q .; then
+            echo "Symlinks are not accepted in experiment sources"
+            exit 1
+          fi
+          stage="$RUNNER_TEMP/sollab-preview-input"
+          mkdir -p "$stage"
+          cp -R "$source_dir"/. "$stage"/
+          test ! -e "$stage/analyze.py"
+          cp native-preview/export.py "$stage/analyze.py"
+          cp native-preview/index.html "$stage/preview-index.html"
+          cp native-preview/README.md "$stage/preview-README.md"
+          source_dir="$stage"
+          out="$RUNNER_TEMP/sollab-results"
+          mkdir -p "$out"
+          chmod 0777 "$out"
+          printf 'SOLLAB_INPUT=%s\nSOLLAB_OUT=%s\n' "$source_dir" "$out" >> "$GITHUB_ENV"
+          printf 'experiment=%s\ncommit=%s\nrun=%s\nattempt=%s\n' "$name" "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" | tee "$out/provenance.txt"
+
+      - name: Resolve immutable runtime cache key
+        id: runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          key=$(sha256sum Dockerfile runtime/install.mos runtime/run.sh | sha256sum | cut -d' ' -f1)
+          printf 'key=runtime-v1-linux-amd64-%s\n' "$key" >> "$GITHUB_OUTPUT"
+          printf 'runtime_cache_key=%s\n' "$key" >> "$SOLLAB_OUT/provenance.txt"
+
+      - name: Restore prebuilt runtime
+        id: restore
+        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809
+        with:
+          path: ${{ runner.temp }}/sollab-runtime-cache
+          key: ${{ steps.runtime.outputs.key }}
+
+      - name: Load or build scientific runtime
+        env:
+          CACHE_HIT: ${{ steps.restore.outputs.cache-hit }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=openmodelica/openmodelica@sha256:ac9a0223e69b8055d444b42f58ccb9680342b56848c68b81385bf83d7c0ba824
+          printf 'base_image=%s\ncache_hit=%s\n' "$base" "$CACHE_HIT" >> "$SOLLAB_OUT/provenance.txt"
+          cache="$RUNNER_TEMP/sollab-runtime-cache"
+          if [[ "$CACHE_HIT" == true ]]; then
+            (cd "$cache" && sha256sum -c SHA256SUMS)
+            docker load -i "$cache/runtime.tar.zst"
+            test "$(docker image inspect sollab:run --format '{{.Id}}')" = "$(cat "$cache/image-id.txt")"
+          else
+            docker pull "$base"
+            docker build --build-arg "BASE_IMAGE=$base" -t sollab:run .
+          fi
+          docker image inspect sollab:run --format 'runtime_image={{.Id}}' | tee -a "$SOLLAB_OUT/provenance.txt"
+
+      - name: Run experiment offline
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --pids-limit 256 --cpus 2 --memory 4g --memory-swap 4g \
+            --mount "type=bind,src=$SOLLAB_INPUT,dst=/input,readonly" \
+            --mount "type=bind,src=$SOLLAB_OUT,dst=/out" sollab:run
+
+      - name: Prepare runtime archive after successful experiment
+        if: steps.restore.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cache="$RUNNER_TEMP/sollab-runtime-cache"
+          mkdir -p "$cache"
+          docker image inspect sollab:run --format '{{.Id}}' > "$cache/image-id.txt"
+          docker save sollab:run | zstd -T2 -1 -q -o "$cache/runtime.tar.zst"
+          (cd "$cache" && sha256sum runtime.tar.zst image-id.txt > SHA256SUMS)
+          du -h "$cache/runtime.tar.zst"
+
+      - name: Save successful prebuilt runtime
+        if: steps.restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809
+        with:
+          path: ${{ runner.temp }}/sollab-runtime-cache
+          key: ${{ steps.runtime.outputs.key }}
+
+      - name: Sanitize artifact paths
+        if: always()
+        shell: bash
+        run: |
+          out="$RUNNER_TEMP/sollab-results"
+          if [[ -d "$out" ]]; then
+            find "$out" -type l -delete
+          fi
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: native-preview-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/sollab-results/
+          retention-days: 7
+          if-no-files-found: warn
