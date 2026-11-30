@@ -5,9 +5,9 @@ if not loadFile("CompoundAtwood.mo") then print(getErrorString()); exit(1); end 
 if not loadFile("BalancedPulley.mo") then print(getErrorString()); exit(1); end if;
 if not loadFile("NativePendulum.mo") then print(getErrorString()); exit(1); end if;
 if not setCommandLineOptions("+d=visxml") then print(getErrorString()); exit(1); end if;
-r := simulate(BalancedPulley,startTime=0,stopTime=1.2,numberOfIntervals=240,tolerance=1e-9,method="dassl",outputFormat="mat",fileNamePrefix="atwood");
+simulate(BalancedPulley,startTime=0,stopTime=1.2,numberOfIntervals=240,tolerance=1e-9,method="dassl",outputFormat="mat",fileNamePrefix="atwood");
 getErrorString();
-if r.resultFile == "" then exit(1); end if;
-r := simulate(NativePendulum,startTime=0,stopTime=5,numberOfIntervals=500,tolerance=1e-9,method="dassl",outputFormat="mat",fileNamePrefix="pendulum");
+if not regularFileExists("atwood_res.mat") then print(getErrorString()); exit(1); end if;
+simulate(NativePendulum,startTime=0,stopTime=5,numberOfIntervals=500,tolerance=1e-9,method="dassl",outputFormat="mat",fileNamePrefix="pendulum");
 getErrorString();
-if r.resultFile == "" then exit(1); end if;
+if not regularFileExists("pendulum_res.mat") then print(getErrorString()); exit(1); end if;

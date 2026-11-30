@@ -82,6 +82,11 @@ jobs:
           set -euo pipefail
           gh api repos/physicsvigilante/sollab/actions/artifacts/15416230337/zip > "$RUNNER_TEMP/official-viewer.zip"
           echo "15e848ba5e74bf84fa1ca969514157103cb96b18abdb9cd648b21e505bb893fe  $RUNNER_TEMP/official-viewer.zip" | sha256sum -c
+          # The offline container runs as a separate UID; copy its regular files to runner-owned storage.
+          test -z "$(find "$SOLLAB_OUT/web" -type l -print -quit)"
+          cp -R "$SOLLAB_OUT/web" "$RUNNER_TEMP/preview-web"
+          mv "$SOLLAB_OUT/web" "$RUNNER_TEMP/preview-web-original"
+          mv "$RUNNER_TEMP/preview-web" "$SOLLAB_OUT/web"
           unzip -q "$RUNNER_TEMP/official-viewer.zip" 'anim/*' -d "$SOLLAB_OUT/web"
           mkdir -p "$SOLLAB_OUT/upstream"
           unzip -q "$RUNNER_TEMP/official-viewer.zip" 'source/*' 'SHA256SUMS' 'provenance.txt' -d "$SOLLAB_OUT/upstream"
