@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SolLab native preview</title>
+<style>
+*{box-sizing:border-box}body{font:15px system-ui;margin:0;background:#eff3f7;color:#21394a}main{max-width:1120px;margin:22px auto;padding:0 14px}h1{font-size:25px;margin:0 0 7px}p{margin:8px 0;line-height:1.45}select,input,button{font:inherit;padding:7px;border:1px solid #b6c6d3;border-radius:5px;background:white}.anim{margin:12px 0;background:white;border:1px solid #b9c7d3;border-radius:9px;overflow:hidden}.anim-view{height:510px;position:relative}.anim-views{position:absolute;z-index:2;top:10px;left:10px;display:flex;gap:5px}.anim-bar{display:flex;padding:10px;gap:8px;align-items:center;flex-wrap:wrap}.anim-seek{flex:1;min-width:65px}.anim-speed{width:83px}.anim-loop svg{width:20px;height:20px}#metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:7px;margin-top:12px}#metrics div{background:white;border:1px solid #c7d2dc;padding:9px;border-radius:6px}#metrics strong{display:block;font-size:19px;margin-top:3px;font-variant-numeric:tabular-nums}.small{font-size:13px;color:#506575}#warning{white-space:pre-wrap;color:#77571f}#status{margin-left:10px}.failed{color:#b42b21}@media(max-width:600px){.anim-view{height:400px}}
+</style>
+<script type="importmap">{"imports":{"three":"./anim/three.module.min.js"}}</script></head>
+<body><main><h1>SolLab · Native OpenModelica preview</h1><p class="small">Native simulation output, unchanged OpenModelica WebAssembly and Three.js renderer. No new physics in the browser.</p>
+<label>Model <select id="case" aria-label="Model"></select></label><span id="status" role="status">Loading…</span><div id="viewer"></div><p id="warning" class="small"></p>
+<p class="small">Recorded sample at <strong id="time">—</strong>. Geometry is interpolated by the upstream viewer; readouts select a recorded sample. Native rendering of advanced material and shape details is limited.</p><div id="metrics"></div>
+</main><script type="module">
+import {buildAnimData} from './anim/anim-core.js';
+import {AnimView} from './anim/anim-view.js';
+const el=id=>document.getElementById(id), sel=el('case'), cache=new Map();
+let current=null, values=new Map(), generation=0;
+const view=new AnimView({onTime(t){
+  if(!current)return;
+  const time=current.time;
+  let lo=0,hi=time.length;
+  while(lo<hi){const m=(lo+hi)>>1;if(time[m]<=t)lo=m+1;else hi=m;}
+  const i=Math.max(0,lo-1);
+  el('time').textContent=time[i].toFixed(4)+' s';
+  for(const [name,node] of values){node.textContent=Number(current.observables[name][i]).toPrecision(6)+(current.units[name]?' '+current.units[name]:'');}
+}});
+el('viewer').append(view.el);
+function metrics(p){
+  values=new Map();el('metrics').replaceChildren();
+  for(const name of Object.keys(p.observables)){
+    const div=document.createElement('div'), caption=document.createElement('span'), value=document.createElement('strong');
+    caption.textContent=name;caption.className='small';div.append(caption,value);el('metrics').append(div);values.set(name,value);
+  }
+}
+async function show(id){
+  const seq=++generation;
+  view.hide();el('status').textContent='Loading…';
+  let p=cache.get(id);
+  if(!p){const response=await fetch(encodeURIComponent(id)+'.json');if(!response.ok)throw Error('Missing data: '+id);p=await response.json();p.built=await buildAnimData(p.xml,p.time,k=>p.cols[k]);cache.set(id,p);}
+  if(seq!==generation)return;
+  if(!p.built||p.built.missing.length||p.built.shapes.length!==p.shapes||p.built.data.length!==p.samples*p.shapes*p.built.stride||!p.built.data.every(Number.isFinite))throw Error('Incomplete or invalid native shape buffer');
+  current=p;metrics(p);view.setData(p.built);el('status').textContent=p.shapes+' shapes · '+p.samples+' recorded rows';el('warning').textContent=p.warnings.join('\n');window.loaded=id;
+  return p;
+}
+function fail(e){el('status').textContent=String(e);el('status').className='failed';window.failure=String(e);}
+window.probe={view,show};
+(async()=>{const r=await fetch('manifest.json');if(!r.ok)throw Error('Missing manifest');const items=await r.json();for(const x of items){const o=document.createElement('option');o.value=x.id;o.textContent=x.title;sel.append(o);}sel.onchange=()=>show(sel.value).catch(fail);await show(sel.value);})().catch(fail);
+</script></body></html>
