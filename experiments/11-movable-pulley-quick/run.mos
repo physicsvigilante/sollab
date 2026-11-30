@@ -1,0 +1,14 @@
+if not loadModel(Modelica, {"4.1.0"}, requireExactVersion=true) then
+  print(getErrorString()); exit(1);
+end if;
+if getVersion(Modelica) <> "4.1.0" then exit(1); end if;
+if not loadFile("PulleyLab.mo") then print(getErrorString()); exit(1); end if;
+if not loadFile("CompoundAtwood.mo") then print(getErrorString()); exit(1); end if;
+if not loadFile("QuickPulley.mo") then print(getErrorString()); exit(1); end if;
+if not setCommandLineOptions("+d=visxml") then print(getErrorString()); exit(1); end if;
+simulate(QuickPulley.Normal,startTime=0,stopTime=1.2,numberOfIntervals=240,tolerance=1e-9,method="dassl",outputFormat="mat",fileNamePrefix="normal");
+getErrorString();
+simulate(QuickPulley.Swapped,startTime=0,stopTime=1.2,numberOfIntervals=240,tolerance=1e-9,method="dassl",outputFormat="mat",fileNamePrefix="swapped");
+getErrorString();
+simulate(QuickPulley.Bare,startTime=0,stopTime=1.2,numberOfIntervals=240,tolerance=1e-9,method="dassl",outputFormat="mat",fileNamePrefix="bare");
+getErrorString();

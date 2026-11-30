@@ -1,0 +1,1 @@
+Quick transfer of experiment 10. Change only mass A from 2.6 to 3.0 kg, so the moving pulley now rises. Reuse both physical and visual components and the same native browser host. Same ideal constraints and 1.2 s interval. Use the existing viewer's web/anim assets, copy this run's web/ JSON and index.html into a separate copy. No new rendering or physics solver.
