@@ -1,0 +1,50 @@
+name: Native component wedge Rerun
+on:
+  push:
+    branches: ['lab/wedge-spring-pulley-rerun']
+    paths:
+      - 'experiments/wedge-native-rerun/*.mo'
+      - 'experiments/wedge-native-rerun/*.mos'
+      - 'experiments/wedge-native-rerun/*.py'
+      - '.github/workflows/native-wedge-rerun.yml'
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Native Modelica model, visual XML and verification
+        run: |
+          set -euo pipefail
+          mkdir -p output
+          chmod 0777 output
+          printf 'commit=%s\nrun=%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > output/provenance.txt
+          docker build -t sollab:native-wedge .
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --cpus 2 --memory 4g --memory-swap 4g --mount "type=bind,src=$PWD/experiments/wedge-native-rerun,dst=/input,readonly" --mount "type=bind,src=$PWD/output,dst=/out" sollab:native-wedge
+      - name: Rerun conversion and readback
+        run: |
+          python3 -m venv .viewer
+          .viewer/bin/python -m pip install 'rerun-sdk==0.26.2' 'numpy==2.2.6' 'scipy==1.15.3'
+          .viewer/bin/python -m pip freeze > output/viewer-versions.txt
+          .viewer/bin/python experiments/wedge-native-rerun/record.py output
+          .viewer/bin/rerun rrd verify output/native-wedge.rrd
+      - name: Optional rendered screenshot
+        if: success()
+        continue-on-error: true
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libxkbcommon-x11-0 libxcb-xkb1 libxcb-cursor0 libgl1-mesa-dri libegl1 mesa-vulkan-drivers
+          .viewer/bin/rerun analytics disable
+          timeout 45s xvfb-run -a -s "-screen 0 1600x1000x24" env LIBGL_ALWAYS_SOFTWARE=1 .viewer/bin/rerun --renderer gl --window-size 1500x950 --screenshot-to "$PWD/output/native-wedge.png" "$PWD/output/native-wedge.rrd" > output/viewer.log 2>&1
+          test -s output/native-wedge.png
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
+        with:
+          name: native-wedge-${{ github.run_id }}
+          path: output/
+          retention-days: 7
