@@ -1,0 +1,18 @@
+if not loadModel(Modelica, {"4.1.0"}, requireExactVersion=true) then
+  print(getErrorString()); exit(1);
+end if;
+if getVersion(Modelica) <> "4.1.0" then exit(1); end if;
+if not loadFile("CylinderOnPlank.mo") then print(getErrorString()); exit(1); end if;
+if not loadFile("Midpoint.mo") then print(getErrorString()); exit(1); end if;
+if not loadFile("EarlyExit.mo") then print(getErrorString()); exit(1); end if;
+checkModel(CylinderOnPlank);
+getErrorString();
+flat := instantiateModel(CylinderOnPlank);
+if flat == "" then print(getErrorString()); exit(1); end if;
+if not writeFile("results/flattened.mo",flat) then exit(1); end if;
+simulate(CylinderOnPlank,startTime=0,stopTime=9,numberOfIntervals=1800,tolerance=1e-9,method="dassl",outputFormat="csv",fileNamePrefix="edge");
+getErrorString();
+simulate(Midpoint,startTime=0,stopTime=9,numberOfIntervals=1800,tolerance=1e-9,method="dassl",outputFormat="csv",fileNamePrefix="mid");
+getErrorString();
+simulate(EarlyExit,startTime=0,stopTime=9,numberOfIntervals=1800,tolerance=1e-9,method="dassl",outputFormat="csv",fileNamePrefix="early");
+getErrorString();
