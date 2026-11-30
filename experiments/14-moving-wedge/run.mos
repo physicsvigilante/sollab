@@ -1,0 +1,8 @@
+if not loadModel(Modelica, {"4.1.0"}, requireExactVersion=true) then print(getErrorString()); exit(1); end if;
+if getVersion(Modelica) <> "4.1.0" then exit(1); end if;
+if not loadFile("PulleyLab.mo") then print(getErrorString()); exit(1); end if;
+if not loadFile("MovingWedge.mo") then print(getErrorString()); exit(1); end if;
+if not setCommandLineOptions("+d=visxml") then print(getErrorString()); exit(1); end if;
+simulate(MovingWedge,startTime=0,stopTime=4,numberOfIntervals=400,tolerance=1e-9,method="dassl",outputFormat="mat",fileNamePrefix="moving");
+getErrorString();
+if not regularFileExists("moving_res.mat") then print(getErrorString()); exit(1); end if;
