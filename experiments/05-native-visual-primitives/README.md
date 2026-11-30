@@ -1,0 +1,6 @@
+# Exploration 05 — Native visual-only components
+Extends the original Experiment 02 StickSlip model (copied unchanged from blob 728483a94fef5e565cab82b26c8eb764ddb7de65) using native Advanced.Shape and Advanced.Vector. No mechanical or thermal connector is added or modified. Compare original and decorated trajectories, including friction mode, forces, energy and repeated event timestamps. Verify native exported spring endpoints, block and driver locations, dynamic RGB values and force vector quantity/sign against recorded physical channels. Display rest length and the driver offset are schematic, not parameters of the ideal physical spring. Vector origins are displaced vertically for readability, not physical application points.
+
+A second independent probe uses an unloaded native rotational inertia to test gearwheel metadata, tooth count and time-varying orientation. It is not a gear-tooth contact model.
+
+Use only the supported MAT binTrans reader and XML numeric literals / direct references from Experiment 04. Reject unsupported constructs rather than guess. Save native exports, resolved scene and result JSON. The browser may implement its own schematic spring/gear tessellation; this experiment tests export and data binding, not visual equivalence to OMEdit or general Modelica compatibility.

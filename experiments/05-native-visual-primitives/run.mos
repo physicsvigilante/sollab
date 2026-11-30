@@ -1,0 +1,14 @@
+if not loadModel(Modelica, {"4.1.0"}, requireExactVersion=true) then
+  print(getErrorString()); exit(1);
+end if;
+if getVersion(Modelica) <> "4.1.0" then exit(1); end if;
+if not loadFile("StickSlip.mo") then print(getErrorString()); exit(1); end if;
+if not loadFile("VisibleStickSlip.mo") then print(getErrorString()); exit(1); end if;
+if not loadFile("GearProbe.mo") then print(getErrorString()); exit(1); end if;
+if not setCommandLineOptions("+d=visxml") then print(getErrorString()); exit(1); end if;
+simulate(StickSlip,startTime=0,stopTime=19,numberOfIntervals=1900,tolerance=1e-9,method="dassl",outputFormat="mat",fileNamePrefix="base");
+getErrorString();
+simulate(VisibleStickSlip,startTime=0,stopTime=19,numberOfIntervals=1900,tolerance=1e-9,method="dassl",outputFormat="mat",fileNamePrefix="visual");
+getErrorString();
+simulate(GearProbe,startTime=0,stopTime=3,numberOfIntervals=300,tolerance=1e-9,method="dassl",outputFormat="mat",fileNamePrefix="gear");
+getErrorString();
