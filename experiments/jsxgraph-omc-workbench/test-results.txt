@@ -1,0 +1,22 @@
+test_27_topologies (__main__.BridgeTests.test_27_topologies) ... ok
+test_bad_csv_rejected (__main__.BridgeTests.test_bad_csv_rejected) ... ok
+test_csv_round_trip_and_crop (__main__.BridgeTests.test_csv_round_trip_and_crop) ... ok
+test_no_omc_no_fallback (__main__.BridgeTests.test_no_omc_no_fallback) ... ok
+test_subprocess_bridge_mock (__main__.BridgeTests.test_subprocess_bridge_mock) ... ok
+test_validation (__main__.BridgeTests.test_validation) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.178s
+
+OK
+127.0.0.1 - - [30/Nov/2026 20:46:19] "POST /api/simulate HTTP/1.1" 503 -
+127.0.0.1 - - [30/Nov/2026 20:46:21] "POST /api/simulate HTTP/1.1" 503 -
+Actual server without OMC: fail closed
+Mock CSV: drag-and-drop to 3 targets, connection regeneration, playback, stale-results clearing passed
+{
+  "available": false,
+  "version": null,
+  "backend": "OpenModelica",
+  "message": "OMC not available. Install OpenModelica/MSL or supply --omc path. No physics fallback."
+}
+REAL OMC SMOKE: BLOCKED — OMC not available. Install OpenModelica/MSL or supply --omc path. No physics fallback.

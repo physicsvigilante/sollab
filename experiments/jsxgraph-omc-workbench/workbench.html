@@ -1,0 +1,205 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sollab · Pulley workbench</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/jsxgraph@1.12.2/distrib/jsxgraph.css"><script src="https://cdn.jsdelivr.net/npm/jsxgraph@1.12.2/distrib/jsxgraphcore.js"></script>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f7fa;color:#203248;font:15px/1.45 system-ui,sans-serif}main{max-width:1160px;margin:auto;padding:20px}h1{margin:0;font-size:clamp(23px,4vw,33px);letter-spacing:-.025em}h2{font-size:17px;margin:0 0 12px}p{margin:5px 0 10px}.muted,small{color:#52657b;font-size:13px}.layout{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:14px;margin-top:16px}.panel{border:1px solid #dce4ed;background:white;border-radius:12px;padding:14px;min-width:0}#board{width:100%;height:clamp(340px,54vw,550px);position:relative;overflow:hidden;border:1px solid #dce4ed;border-radius:8px;background:#fff;touch-action:none}.line{display:flex;align-items:center;flex-wrap:wrap;gap:8px}button,select,input{font:inherit;color:inherit}button{padding:8px 13px;border-radius:7px;border:1px solid #c3d0dc;background:#fff;cursor:pointer;font-weight:600}button.primary{background:#245da7;color:white;border-color:#245da7}button:disabled{opacity:.6;cursor:not-allowed}input[type=range]{width:100%;accent-color:#245da7}select,input[type=number]{width:100%;padding:7px;border:1px solid #c3d0dc;border-radius:6px;background:white}label{font-size:12px;color:#52657b;font-weight:650;display:block;margin:5px 0 2px}.massrow{border-top:1px solid #e4eaf0;padding:10px 0}.massrow:first-of-type{border-top:0}.masshead{font-weight:700;display:flex;gap:8px;align-items:center}.dot{width:11px;height:11px;border-radius:3px;display:inline-block}.masscontrols{display:grid;grid-template-columns:80px 1fr;gap:8px}.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}.metric{background:#edf3f8;border-radius:7px;padding:8px}.metric b{display:block;font-size:17px;font-variant-numeric:tabular-nums}.metric small{display:block;font-size:11px}.note{background:#f4f7fa;border:1px solid #e0e8ef;border-radius:8px;padding:10px;font-size:12px;color:#52657b}.status{font-size:13px;color:#245da7;min-height:20px}.key{font-size:12px;margin:5px 0 9px;color:#52657b}.renderer{font-size:12px;color:#52657b}.masslabel{pointer-events:none!important}.controls{margin-top:10px}details{margin-top:12px}summary{cursor:pointer;font-weight:600}pre{font:12px/1.4 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f6fa;border-radius:6px;padding:10px}.head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;flex-wrap:wrap}.pill{font-size:12px;background:#eaf2fb;border:1px solid #cfe0f4;color:#245da7;border-radius:99px;padding:4px 9px} @media(max-width:800px){.layout{grid-template-columns:1fr}main{padding:12px}.metrics{grid-template-columns:repeat(2,1fr)}.massrow{padding:8px 0}#board{height:clamp(330px,80vw,510px)}}
+</style></head><body><main><div class="head"><div><h1>Four-pulley workbench</h1><p class="muted">OMC-backed prototype · 3 fixed pulleys, 1 movable pulley · ideal rope</p></div><span class="pill">Real OMC required</span></div>
+<div class="layout"><section class="panel"><div class="line" style="justify-content:space-between"><h2 style="margin:0">Experiment</h2><span id="renderer" class="renderer" role="status">Loading JSXGraph…</span></div><p class="key">Drag a colored mass by its center to a green attachment socket, another attached mass, or the storage rack. Drop to reset and request an OMC simulation. Use the selectors if preferred.</p><div id="board" class="jxgbox" aria-label="Interactive pulley system"></div><div class="controls"><div class="line"><button id="play" class="primary">Run</button><button id="rewind">Rewind</button><button id="restore">Restore example</button><button id="retry">Retry OMC</button><span id="status" class="status" role="status"></span><p id="backend" class="muted" style="width:100%"></p></div><label for="time">Time <output id="tout">0.00 s</output></label><input id="time" type="range" min="0" max="1" step=".001" value="0"><div class="metrics"><div class="metric"><small>Movable total M</small><b id="M"></b></div><div class="metric"><small>Rope-end total m</small><b id="m"></b></div><div class="metric"><small>Rope tension</small><b id="T"></b></div><div class="metric"><small>Movable acceleration ↑ +</small><b id="a"></b></div><div class="metric"><small>Rope-end acceleration ↓ +</small><b id="b"></b></div><div class="metric"><small>Rope length error</small><b id="err"></b></div></div></div></section>
+<aside class="panel"><h2>Masses & connections</h2><p class="muted">Both carriers weigh 0.5 kg. Move masses freely between them; parked masses are excluded from the calculation.</p><div id="masses"></div><div class="note"><b>Try this:</b> Move mass C (6 kg) from storage to the movable side. Then move it to the rope end. OpenModelica must compute a fresh trajectory each time.</div><details><summary>Model data (live)</summary><pre id="data"></pre></details><details><summary>Generated Modelica model</summary><pre id="source"></pre></details><details><summary>OMC diagnostics</summary><pre id="log"></pre></details><details><summary>Physics and limits</summary><p class="muted">All five masses are native Modelica translational masses. Three removable masses connect to either carrier or a fixed rack; a custom ideal pulley imposes the two-leg constraint. Every edit starts a new OMC simulation from rest. JavaScript interpolates the returned CSV for playback; it does not solve dynamics. Display ends at a preset travel bound or 3 seconds, not a collision. No friction, slack, elasticity, or pulley inertia. If OMC fails or is missing, physics results stay blank.</p></details></aside></div></main>
+<script>/* Narrow reusable ideal-pulley adapter. Geometry in metres, y up. */
+(function(root){'use strict';
+const TAU=2*Math.PI, EPS=1e-8, add=(a,b)=>[a[0]+b[0],a[1]+b[1]], sub=(a,b)=>[a[0]-b[0],a[1]-b[1]], mul=(a,k)=>[a[0]*k,a[1]*k], dot=(a,b)=>a[0]*b[0]+a[1]*b[1], norm=a=>Math.hypot(...a), J=a=>[-a[1],a[0]], cross=(a,b)=>a[0]*b[1]-a[1]*b[0], mod=a=>((a%TAU)+TAU)%TAU;
+const assert=(ok,msg)=>{if(!ok)throw Error(msg);};
+const num=(x)=>typeof x==='number'&&Number.isFinite(x), pair=p=>Array.isArray(p)&&p.length===2&&p.every(num);
+function tangent(A,B){ // orientation +1 = CCW, -1 = CW
+  const D=sub(B.c,A.c), L=norm(D), kA=-A.s*A.r,kB=-B.s*B.r;
+  assert(L>Math.abs(kA-kB)+EPS,'No nondegenerate common tangent');
+  const e=mul(D,1/L),h=(kA-kB)/L,n=add(mul(e,h),mul(J(e),Math.sqrt(1-h*h)));
+  return [add(A.c,mul(n,kA)),add(B.c,mul(n,kB))];
+}
+function route(scene,q,freeQ=-2*q){
+  const p=scene.pulleys.map((p,i)=>({...p,c:add(p.c,[0,i===0?q:0])}));
+  const end=add(scene.free,[0,freeQ]);
+  const nodes=[{c:scene.anchor,r:0,s:0},...p,{c:end,r:0,s:0}];
+  const segments=nodes.slice(0,-1).map((n,i)=>tangent(n,nodes[i+1]));
+  const arcs=p.map((p,i)=>{const a=sub(segments[i][1],p.c),b=sub(segments[i+1][0],p.c),start=Math.atan2(a[1],a[0]);const angle=mod(p.s*(Math.atan2(b[1],b[0])-start));return {...p,start,sweep:p.s*angle};});
+  const loads=[{c:add(scene.load,[0,q]),mass:scene.M,id:'M'},{c:end,mass:scene.m,id:'m'}];
+  return {pulleys:p,segments,arcs,loads,length:segments.reduce((a,[u,v])=>a+norm(sub(v,u)),0)+arcs.reduce((a,p)=>a+p.r*Math.abs(p.sweep),0)};
+}
+function distanceSegment(p,a,b){const v=sub(b,a);const t=Math.max(0,Math.min(1,dot(sub(p,a),v)/dot(v,v)));return norm(sub(p,add(a,mul(v,t))));}
+function intersects(a,b,c,d){ // includes touching and collinear overlap
+  const ab=sub(b,a),cd=sub(d,c),w=sub(c,a),den=cross(ab,cd);
+  if(Math.abs(den)<EPS){if(Math.abs(cross(ab,w))>EPS)return false;const t=dot(w,ab)/dot(ab,ab),u=dot(sub(d,a),ab)/dot(ab,ab);return Math.max(0,Math.min(t,u))<=Math.min(1,Math.max(t,u))+EPS;}
+  const t=cross(w,cd)/den,u=cross(w,ab)/den;return t>=-EPS&&t<=1+EPS&&u>=-EPS&&u<=1+EPS;
+}
+function rectDistance(p,load){const [x,y]=load.c;return Math.hypot(Math.max(0,Math.abs(p[0]-x)-0.34),Math.max(0,p[1]-y,y-0.62-p[1]));}
+function validateFrame(scene,q){
+  const g=route(scene,q), n=g.pulleys.length;
+  for(let i=0;i<n;i++){
+    for(let j=i+1;j<n;j++)assert(norm(sub(g.pulleys[i].c,g.pulleys[j].c))>g.pulleys[i].r+g.pulleys[j].r+0.025,'Pulleys overlap or lack clearance');
+    const p=g.pulleys[i];assert(Math.abs(g.arcs[i].sweep)>EPS,'Degenerate pulley wrap');
+    for(let k=0;k<g.segments.length;k++)assert(distanceSegment(p.c,...g.segments[k])>=p.r-1e-7,'Rope crosses a pulley');
+    for(const l of g.loads)assert(rectDistance(p.c,l)>p.r+0.025,'Load reaches a pulley');
+  }
+  for(let i=0;i<g.segments.length;i++)for(let j=i+1;j<g.segments.length;j++)assert(!intersects(...g.segments[i],...g.segments[j]),'Rope crosses itself');
+  // Fixed path plus exactly three vertical variable segments. No oblique load support allowed.
+  for(const [i,sign] of [[0,-1],[1,1],[n,-1]]){const d=sub(g.segments[i][1],g.segments[i][0]);assert(Math.abs(d[0])<1e-7&&sign*d[1]>0.025,'Expected vertical rope leg');}
+  const [a,b]=g.loads;assert(Math.abs(a.c[0]-b.c[0])>0.70||Math.abs(a.c[1]-b.c[1])>0.64,'Loads overlap');
+  // Check straight rope segments against both load rectangles (free rope may end at m).
+  for(let i=0;i<g.segments.length;i++)for(const [j,l] of g.loads.entries()){
+    const [x,y]=l.c;const r=[[x-.34,y],[x+.34,y],[x+.34,y-.62],[x-.34,y-.62]];
+    const [u,v]=g.segments[i]; if(i===n&&j===1)continue;
+    const inside=p=>p[0]>=x-.34-EPS&&p[0]<=x+.34+EPS&&p[1]<=y+EPS&&p[1]>=y-.62-EPS;
+    assert(!inside(u)&&!inside(v)&&!r.some((p,k)=>intersects(u,v,p,r[(k+1)%4])),'Rope crosses a load');
+  }
+  return g;
+}
+function compile(input){
+  assert(input&&typeof input==='object','Input must be an object');
+  const {M=3,m=2,radius:r=.35,movable,firstFixedY,redirects,side=1,travel=[-.6,.8],g=9.81,turns}=input;
+  assert(num(M)&&M>0&&M<=100&&num(m)&&m>0&&m<=100,'Masses must be in (0,100] kg');
+  assert(num(g)&&g>0&&g<=100,'Invalid gravity');assert(num(r)&&r>=.1&&r<=1,'Radius must be 0.1–1 m');
+  assert(pair(movable)&&num(firstFixedY)&&[1,-1].includes(side),'Provide movable, firstFixedY and side (+1 or -1)');
+  assert(Array.isArray(redirects)&&redirects.length<=5&&redirects.every(pair),'Provide 0–5 additional fixed pulley centers');
+  assert(pair(travel)&&travel[0]<0&&travel[1]>0&&travel[1]-travel[0]<=5,'Travel must straddle zero and span at most 5 m');
+  assert([movable,...redirects,[movable[0]+2*r*side,firstFixedY]].flat().every(x=>Math.abs(x)<=20),'Coordinates must be within ±20 m');
+  if(turns!==undefined)assert(Array.isArray(turns)&&turns.length===redirects.length&&turns.every(s=>s===1||s===-1),'turns must provide +1 (CCW) or -1 (CW) for each redirect');
+  const fixed=[[movable[0]+side*2*r,firstFixedY],...redirects];
+  const anchor=[movable[0]-side*r,Math.max(...fixed.map(p=>p[1]),movable[1])+r+.6];
+  const load=[movable[0],movable[1]-r-.28]; const candidates=[];const reasons=new Set();
+  for(let mask=0;mask<(turns?1:2**redirects.length);mask++){
+    const senses=turns||redirects.map((_,i)=>((mask>>i)&1)?1:-1);
+    const pulleys=[movable,...fixed].map((c,i)=>({c:[...c],r,s:i===0?side:i===1?-side:senses[i-2],id:i===0?'P'+(fixed.length+1):'P'+i,moving:i===0}));
+    const last=pulleys.at(-1),free=[last.c[0]-last.s*r,last.c[1]-Math.max(2.0,-2*travel[0]+r+.25)];
+    const scene={M,m,g,r,anchor,load,free,pulleys,travel:[...travel],senses};
+    try{const L=validateFrame(scene,0).length;for(let i=0;i<=100;i++){const q=travel[0]+(travel[1]-travel[0])*i/100;assert(Math.abs(validateFrame(scene,q).length-L)<1e-7,'Rope length is not invariant');}candidates.push({...scene,L});}catch(e){reasons.add(e.message);}
+  }
+  assert(candidates.length,`No admissible route in this prototype: ${[...reasons].join('; ')}`);
+  candidates.sort((a,b)=>a.L-b.L);return {...candidates[0],validRoutes:candidates.length};
+}
+const presets={
+  'Rectangular return':{M:3,m:2,radius:.35,movable:[-2.5,1],firstFixedY:3.8,redirects:[[2.8,3.8],[.95,3.1]]},
+  'Angled return':{M:5,m:2,radius:.35,movable:[-2.5,1],firstFixedY:4.1,redirects:[[3.15,4.1],[1.2,2.8]]},
+  'Mirrored layout':{M:4,m:2,radius:.35,movable:[2.5,1],firstFixedY:3.8,redirects:[[-2.8,3.8],[-.95,3.1]],side:-1},
+  'Two pulleys (control)':{M:3,m:2,radius:.35,movable:[-1,1],firstFixedY:3.8,redirects:[]}
+};
+const api={compile,route,presets,validateFrame};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.PulleyLab=api;
+})(typeof globalThis!=='undefined'?globalThis:this);
+</script><script>/* Data-only mass attachment model, independent of renderer. */
+(function(root){'use strict';
+const E=typeof module==='object'&&module.exports?require('./geometry.js'):root.PulleyLab;
+const SCENE=E.compile({...E.presets['Rectangular return']});
+const CARRIER=0.5, LOC=['moving','free','rack'];
+const defaults=[{id:'A',mass:3,attachment:'moving'},{id:'B',mass:2,attachment:'free'},{id:'C',mass:6,attachment:'rack'}];
+const copy=x=>JSON.parse(JSON.stringify(x));
+function validate(items){if(!Array.isArray(items)||items.length!==3||new Set(items.map(b=>b.id)).size!==3||items.some(b=>!['A','B','C'].includes(b.id)||!LOC.includes(b.attachment)||!Number.isFinite(b.mass)||b.mass<.5||b.mass>10))throw Error('Expected three distinct masses, 0.5–10 kg, on valid attachments');return items;}
+function totals(items){validate(items);return {M:CARRIER+items.filter(x=>x.attachment==='moving').reduce((s,b)=>s+b.mass,0),m:CARRIER+items.filter(x=>x.attachment==='free').reduce((s,b)=>s+b.mass,0)};}
+function attach(items,id,attachment){return validate(items.map(b=>b.id===id?{...b,attachment}:b));}
+function setMass(items,id,mass){return validate(items.map(b=>b.id===id?{...b,mass}:b));}
+const STEP=.53, HALF=.23, CARRIER_H=.24;
+function frame(items,q,freeQ){const geom=E.route(SCENE,q,freeQ);const carriers={moving:geom.loads[0].c,free:geom.loads[1].c};const rank={moving:0,free:0};const blocks=items.map((b,i)=>{const a=b.attachment;if(a==='rack')return {...b,c:[4.65,.95-i*.91]};const [x,y]=carriers[a],j=rank[a]++;return {...b,c:[x,y-CARRIER_H-HALF-.07-j*STEP]};});const sockets=Object.fromEntries(['moving','free'].map(a=>{const [x,y]=carriers[a];return [a,[x,y-CARRIER_H-.045]];}));sockets.rack=[4.65,1.64];return {geom,carriers,blocks,sockets,length:geom.length};}
+function targetAt(p,f){const [x,y]=p; if(x>=3.65&&x<=5.65&&y>=-1.65&&y<=1.95)return 'rack';let best=null,d=Infinity;for(const a of ['moving','free']){const candidates=[f.sockets[a],...f.blocks.filter(b=>b.attachment===a).map(b=>b.c)];for(const c of candidates){const dist=Math.hypot(x-c[0],y-c[1]);if(dist<.70&&dist<d){d=dist;best=a;}}}return best;}
+const api={SCENE,CARRIER,CARRIER_H,HALF,STEP,LOC,defaults,copy,validate,totals,attach,setMass,frame,targetAt};if(typeof module==='object'&&module.exports)module.exports=api;else root.Workbench=api;
+})(typeof globalThis==='undefined'?this:globalThis);
+</script><script>'use strict';
+const W=Workbench,$=id=>document.getElementById(id), COLORS={A:'#2e67ba',B:'#bc7325',C:'#8b52b5'}, NAMES={moving:'Movable carrier',free:'Rope-end carrier',rack:'Storage rack'};
+const BB=[-3.9,5.35,5.95,-3.35], boardEl=$('board');
+let shapes=[];
+let items=W.copy(W.defaults),sol=null,t=0,f=W.frame(items,0,0),playing=false,last=null,raf=0,dragging=null,dragPos=null,board=null,nativePoints={},message='Connecting to OpenModelica…',requestId=0,pending=false,controller=null;
+const rect=(x,y,w,h)=>[[x-w/2,y],[x+w/2,y],[x+w/2,y-h],[x-w/2,y-h]], pAdd=(p,x,y)=>[p[0]+x,p[1]+y];
+function shapeData(){
+ const d=[],line=(a,b,stroke='#6b7b8c',width=2)=>d.push({type:'line',a,b,stroke,width}),circle=(c,r,stroke,fill,width=2)=>d.push({type:'circle',c,r,stroke,fill,width}),poly=(points,stroke,fill,width=1.5)=>d.push({type:'poly',points,stroke,fill,width}),text=(p,text,color='#344a5e',size=12)=>d.push({type:'text',p,text,color,size});
+ const g=f.geom,s=W.SCENE,rope='#b38135';
+ line([-3.35,4.75],[3.5,4.75],'#93a4b6',5);
+ for(const p of g.pulleys.slice(1))line(p.c,[p.c[0],4.75],'#93a4b6',3);
+ for(const p of g.pulleys){circle(p.c,p.r,p.moving?'#2e67ba':'#69798b',p.moving?'#d8e9fc':'#e2e8f0');circle(p.c,.045,'#64748b','#64748b',1);text(pAdd(p.c,0,p.moving?.55:-.57),p.id+(p.moving?' · movable':''),'#40566e',12);}
+ for(const [a,b] of g.segments)line(a,b,rope,3);
+ for(const p of g.arcs)d.push({type:'arc',c:p.c,r:p.r,start:p.start,sweep:p.sweep,stroke:rope,width:3});
+ line(g.pulleys[0].c,f.carriers.moving,'#526f8d',2);
+ for(const a of ['moving','free']){const [x,y]=f.carriers[a],color=a==='moving'?'#2e67ba':'#a96929';poly(rect(x,y,.82,W.CARRIER_H),color,'#edf2f7');text([x,y+.15],a==='moving'?'M':'m',color,14);circle(f.sockets[a],.095,'#168448','#bbf7d0',2);}
+ poly([[3.68,1.85],[5.6,1.85],[5.6,-1.65],[3.68,-1.65]],'#c6d2de','#f3f6fa',1);
+ text([4.64,2.08],'STORAGE','#52657b',12);text([4.64,1.53],'Drop here','#64748b',11);
+ for(const a of ['moving','free']){let prior=f.sockets[a];for(const b of f.blocks.filter(b=>b.attachment===a)){line(prior,pAdd(b.c,0,W.HALF),'#607488',2);prior=pAdd(b.c,0,-W.HALF);}}
+ return d;
+}
+function blockPos(b){return dragging===b.id&&dragPos?dragPos:b.c;}
+function stop(){playing=false;last=null;cancelAnimationFrame(raf);}
+function sample(time){
+ if(!sol)return [0,0,0,0,0,0,0,0];
+ const rows=sol.rows;let lo=0,hi=rows.length-1;
+ while(hi-lo>1){const m=(hi+lo)>>1;if(rows[m][0]<=time)lo=m;else hi=m;}
+ const a=rows[lo],b=rows[hi],u=Math.max(0,Math.min(1,(time-a[0])/(b[0]-a[0])));return a.map((v,i)=>v+u*(b[i]-v));
+}
+async function recompute(msg){
+ stop();t=0;sol=null;f=W.frame(items,0,0);const id=++requestId;pending=true;
+ if(controller)controller.abort();controller=new AbortController();
+ message=msg+' · Waiting for OMC…';$('backend').textContent='OpenModelica · calculating';$('source').textContent='';$('log').textContent='';syncControls();paint();
+ try{
+  const r=await fetch('/api/simulate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({blocks:items}),signal:controller.signal});const j=await r.json();if(id!==requestId)return;if(!r.ok)throw Error(j.error||'Simulation failed');
+  if(j.backend!=='OpenModelica'||!Array.isArray(j.rows)||j.rows.length<2||j.fields.join(',')!=='time,qMoving,qFree,vMoving,vFree,aMoving,aFree,tension')throw Error('Invalid simulation response');
+  sol={...j,duration:j.rows.at(-1)[0]};pending=false;message='OMC results ready. Press Run.';$('backend').textContent=j.version+' · '+(j.elapsedMs/1000).toFixed(2)+' s solve';$('source').textContent=j.modelica;$('log').textContent=j.omcLog;paint();
+ }catch(e){if(id!==requestId)return;pending=false;sol=null;message='Simulation unavailable. No physics results shown.';$('backend').textContent='OpenModelica · unavailable';$('log').textContent=e.message;paint();}
+}
+function syncControls(){for(const b of items){$('mass-'+b.id).value=b.mass;$('attach-'+b.id).value=b.attachment;} $('data').textContent=JSON.stringify({carrierMassKg:W.CARRIER,blocks:items},null,2);}
+function finishDrop(id,p){const dest=W.targetAt(p,f),before=items.find(b=>b.id===id).attachment;dragging=null;dragPos=null;if(dest&&dest!==before){items=W.attach(items,id,dest);recompute(`Mass ${id} → ${NAMES[dest]}. Configuration updated.`);}else{message=dest?`Mass ${id} remains on ${NAMES[before]}.`:'No attachment nearby. Mass returned to its original position.';paint();}}
+function refreshMetrics(){const totals=W.totals(items),row=sample(t);$('M').textContent=totals.M.toFixed(2)+' kg';$('m').textContent=totals.m.toFixed(2)+' kg';$('T').textContent=sol?row[7].toFixed(3)+' N':'—';$('a').textContent=sol?row[5].toFixed(3)+' m/s²':'—';$('b').textContent=sol?(-row[6]).toFixed(3)+' m/s²':'—';$('err').textContent=sol?(f.length-W.SCENE.L).toExponential(1)+' m':'—';$('tout').textContent=t.toFixed(2)+' s';$('time').max=sol?sol.duration:1;$('time').value=t;$('time').disabled=!sol||pending;$('play').textContent=playing?'Pause':sol&&t>=sol.duration-1e-10?'Replay':'Run';$('play').disabled=!sol||pending||dragging!==null;$('status').textContent=message;}
+function paint(){const row=sample(t);f=W.frame(items,row[1],row[2]);if(board){shapes=shapeData();board.suspendUpdate();for(const b of f.blocks){if(dragging!==b.id)nativePoints[b.id].setPosition(JXG.COORDS_BY_USER,b.c);}board.unsuspendUpdate();}else drawSVG();refreshMetrics();}
+function tick(now){if(!playing||!sol)return;if(last!==null)t=Math.min(sol.duration,t+(now-last)/2000);last=now;if(t>=sol.duration-1e-10){stop();message=sol.stopReason==='travel limit'?'Display travel limit reached (not a collision).':'OMC simulation time horizon reached.';}paint();if(playing)raf=requestAnimationFrame(tick);}
+function beginDrag(id){if(dragging)return;stop();dragging=id;dragPos=f.blocks.find(b=>b.id===id).c;message=`Drag mass ${id} to a carrier or storage.`;refreshMetrics();}
+function previewDrag(p){dragPos=p;const dest=W.targetAt(p,f);message=dest?`Drop on ${NAMES[dest]}`:'Move toward a green socket, attached mass, or storage';$('status').textContent=message;}
+// Native JSXGraph: create the fixed set of geometric objects once. Their coordinates
+// are callbacks into the current physical state. Free points are native draggable blocks.
+function initNative(){
+ boardEl.replaceChildren();board=JXG.JSXGraph.initBoard('board',{boundingbox:BB,axis:false,grid:false,keepaspectratio:true,showNavigation:false,showCopyright:false,pan:{enabled:false},zoom:{enabled:false},resize:{enabled:true}});board.suspendUpdate();
+ const pt=fn=>board.create('point',[()=>fn()[0],()=>fn()[1]],{visible:false,withLabel:false,fixed:true});
+ const attrs={fixed:true,highlight:false};
+ const initial=shapes=shapeData(), get=i=>shapes[i];
+ // The number of connector segments depends on mass attachment. Draw three always,
+ // using invisible degenerate lines for parked masses. Rest of geometry is invariant.
+ const baseCount=initial.length-items.filter(b=>b.attachment!=='rack').length;
+ for(let i=0;i<baseCount;i++){
+   const s=initial[i],sty={...attrs,strokeColor:s.stroke,strokeWidth:s.width};
+   if(s.type==='line')board.create('segment',[pt(()=>get(i).a),pt(()=>get(i).b)],sty);
+   else if(s.type==='circle')board.create('circle',[pt(()=>get(i).c),s.r],{...sty,fillColor:s.fill,fillOpacity:1});
+   else if(s.type==='poly')board.create('polygon',s.points.map((_,j)=>pt(()=>get(i).points[j])),{...attrs,fillColor:s.fill,fillOpacity:1,vertices:{visible:false},borders:{strokeColor:s.stroke,strokeWidth:s.width,highlight:false}});
+   else if(s.type==='arc')board.create('curve',[u=>{const v=get(i);return v.c[0]+v.r*Math.cos(v.start+v.sweep*u);},u=>{const v=get(i);return v.c[1]+v.r*Math.sin(v.start+v.sweep*u);},0,1],sty);
+   else if(s.type==='text')board.create('text',[()=>get(i).p[0],()=>get(i).p[1],s.text],{...attrs,display:'internal',anchorX:'middle',anchorY:'middle',fontSize:s.size,strokeColor:s.color});
+ }
+ for(const b of items){const id=b.id, block=()=>f.blocks.find(x=>x.id===id),link=()=>{const a=block().attachment;if(a==='rack')return [block().c,block().c];const list=f.blocks.filter(x=>x.attachment===a),j=list.findIndex(x=>x.id===id);return [j===0?f.sockets[a]:pAdd(list[j-1].c,0,-W.HALF),pAdd(block().c,0,W.HALF)];};board.create('segment',[pt(()=>link()[0]),pt(()=>link()[1])],{...attrs,strokeColor:'#607488',strokeWidth:2,visible:()=>block().attachment!=='rack'});
+ const p=board.create('point',block().c,{name:'',withLabel:false,face:'square',size:13,strokeColor:COLORS[id],fillColor:COLORS[id],strokeWidth:2,fillOpacity:1,highlightFillColor:COLORS[id],highlightStrokeColor:'#172b46',fixed:false,layer:9});nativePoints[id]=p;
+ const label=board.create('text',[()=>p.X(),()=>p.Y(),()=>`${id} ${block().mass}kg`],{...attrs,display:'internal',anchorX:'middle',anchorY:'middle',fontSize:11,strokeColor:'#fff',layer:10});
+ // Text must not intercept drags directed at the underlying native point.
+ if(label.rendNode)label.rendNode.style.pointerEvents='none';
+ p.on('down',()=>beginDrag(id));p.on('drag',()=>{if(dragging===id)previewDrag([p.X(),p.Y()]);});p.on('up',()=>{if(dragging===id){const pos=[p.X(),p.Y()];setTimeout(()=>{if(dragging===id)finishDrop(id,pos);},0);}});
+ }
+ board.unsuspendUpdate();$('renderer').textContent='Native JSXGraph · v'+(JXG.version||'1.12.2');
+}
+// Labeled SVG fallback uses precisely the same model and shapes; no JSXGraph claims.
+const NS='http://www.w3.org/2000/svg';
+function drawSVG(){const svg=document.createElementNS(NS,'svg');svg.setAttribute('viewBox',`${BB[0]} ${-BB[1]} ${BB[2]-BB[0]} ${BB[1]-BB[3]}`);svg.setAttribute('width','100%');svg.setAttribute('height','100%');svg.setAttribute('aria-label','Offline SVG pulley workbench');
+ const el=(tag,attrs,txt)=>{const e=document.createElementNS(NS,tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,v);if(txt!==undefined)e.textContent=txt;svg.appendChild(e);return e;};
+ for(const s of shapeData()){
+ if(s.type==='line')el('line',{x1:s.a[0],y1:-s.a[1],x2:s.b[0],y2:-s.b[1],stroke:s.stroke,'stroke-width':s.width,'vector-effect':'non-scaling-stroke','stroke-linecap':'round'});
+ else if(s.type==='circle')el('circle',{cx:s.c[0],cy:-s.c[1],r:s.r,stroke:s.stroke,fill:s.fill,'stroke-width':s.width,'vector-effect':'non-scaling-stroke'});
+ else if(s.type==='poly')el('polygon',{points:s.points.map(([x,y])=>`${x},${-y}`).join(' '),stroke:s.stroke,fill:s.fill,'stroke-width':s.width,'vector-effect':'non-scaling-stroke'});
+ else if(s.type==='arc')el('polyline',{points:Array.from({length:81},(_,j)=>{const a=s.start+s.sweep*j/80;return `${s.c[0]+s.r*Math.cos(a)},${-s.c[1]-s.r*Math.sin(a)}`;}).join(' '),fill:'none',stroke:s.stroke,'stroke-width':s.width,'vector-effect':'non-scaling-stroke'});
+ else if(s.type==='text')el('text',{x:s.p[0],y:-s.p[1],fill:s.color,'font-size':.18,'text-anchor':'middle','dominant-baseline':'middle'},s.text);
+ }
+ const ordered=[...f.blocks.filter(b=>b.id!==dragging),...f.blocks.filter(b=>b.id===dragging)];
+ for(const b of ordered){const [x,y]=blockPos(b);el('rect',{x:x-.34,y:-y-W.HALF,width:.68,height:W.HALF*2,rx:.04,fill:COLORS[b.id],stroke:b.id===dragging?'#162a42':COLORS[b.id],'stroke-width':2,'vector-effect':'non-scaling-stroke','data-mass':b.id,style:'cursor:grab'});el('text',{x,y:-y,fill:'white','font-size':.16,'font-weight':'600','text-anchor':'middle','dominant-baseline':'middle','pointer-events':'none'},`${b.id} ${b.mass}kg`);}
+ boardEl.replaceChildren(svg);
+}
+function svgCoords(ev){const svg=boardEl.querySelector('svg'),p=svg.createSVGPoint();p.x=ev.clientX;p.y=ev.clientY;const s=p.matrixTransform(svg.getScreenCTM().inverse());return [s.x,-s.y];}
+let pointerId=null;
+boardEl.addEventListener('pointerdown',ev=>{if(board||dragging||!ev.isPrimary||ev.button!==0)return;const id=ev.target.getAttribute('data-mass');if(!id)return;ev.preventDefault();pointerId=ev.pointerId;boardEl.setPointerCapture(pointerId);beginDrag(id);previewDrag(svgCoords(ev));drawSVG();});
+boardEl.addEventListener('pointermove',ev=>{if(board||!dragging||pointerId!==ev.pointerId)return;ev.preventDefault();previewDrag(svgCoords(ev));drawSVG();});
+boardEl.addEventListener('pointerup',ev=>{if(board||!dragging||pointerId!==ev.pointerId)return;const id=dragging,p=svgCoords(ev);pointerId=null;finishDrop(id,p);});
+boardEl.addEventListener('pointercancel',ev=>{if(board||pointerId!==ev.pointerId)return;pointerId=null;dragging=null;dragPos=null;message='Drag cancelled.';paint();});
+for(const b of items){const div=document.createElement('div');div.className='massrow';div.innerHTML=`<div class="masshead"><span class="dot" style="background:${COLORS[b.id]}"></span>Mass ${b.id}</div><div class="masscontrols"><div><label for="mass-${b.id}">kg</label><input type="number" min="0.5" max="10" step="0.5" id="mass-${b.id}"></div><div><label for="attach-${b.id}">Attachment</label><select id="attach-${b.id}">${W.LOC.map(a=>`<option value="${a}">${NAMES[a]}</option>`).join('')}</select></div></div>`;$('masses').appendChild(div);$('mass-'+b.id).onchange=()=>{try{items=W.setMass(items,b.id,Number($('mass-'+b.id).value));recompute(`Mass ${b.id} changed. Configuration updated.`);}catch(e){message=e.message;syncControls();paint();}};$('attach-'+b.id).onchange=()=>{items=W.attach(items,b.id,$('attach-'+b.id).value);recompute(`Mass ${b.id} → ${NAMES[items.find(x=>x.id===b.id).attachment]}. Configuration updated.`);};}
+$('play').onclick=()=>{if(dragging||!sol||pending)return;if(playing){stop();message='Paused';paint();return;}if(t>=sol.duration-1e-10)t=0;playing=true;last=null;message='Running at half speed';paint();raf=requestAnimationFrame(tick);};
+$('rewind').onclick=()=>{if(!sol)return;stop();t=0;dragging=null;dragPos=null;message='Rewound; connections preserved.';paint();};
+$('retry').onclick=()=>recompute('Retry simulation');
+$('restore').onclick=()=>{dragging=null;dragPos=null;items=W.copy(W.defaults);recompute('Original configuration restored.');};
+$('time').oninput=()=>{if(dragging||!sol)return;stop();t=Number($('time').value);message='Time scrubber';paint();};
+try{if(typeof JXG==='undefined')throw Error('JSXGraph unavailable');initNative();}catch(e){console.warn(e);if(board){try{JXG.JSXGraph.freeBoard(board);}catch{}board=null;}$('renderer').textContent='Offline SVG fallback · JSXGraph not loaded';}
+syncControls();paint();recompute('Initial configuration');
+</script></body></html>
