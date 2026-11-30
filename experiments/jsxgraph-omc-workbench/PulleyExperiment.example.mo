@@ -18,6 +18,8 @@ model PulleyExperiment
   parameter Modelica.Units.SI.Mass m_block_C = 6;
   T.Components.Mass block_C(m=m_block_C, L=0, s(fixed=false), v(fixed=false));
   T.Sources.ConstantForce gravity_block_C(f_constant=-m_block_C*g);
+  parameter Modelica.Units.SI.TranslationalSpringConstant k_spring = 60;
+  T.Components.Spring spring(c=k_spring, s_rel0=0);
   output Real qMoving(unit="m");
   output Real qFree(unit="m");
   output Real vMoving(unit="m/s");
@@ -25,6 +27,9 @@ model PulleyExperiment
   output Real aMoving(unit="m/s2");
   output Real aFree(unit="m/s2");
   output Real tension(unit="N");
+  output Real springDeflection(unit="m");
+  output Real springForce(unit="N");
+  output Real springEnergy(unit="J");
 equation
   connect(movingCarrier.flange_a, pulley.moving);
   connect(gravity_movingCarrier.flange, movingCarrier.flange_b);
@@ -36,6 +41,11 @@ equation
   connect(gravity_block_B.flange, block_B.flange_b);
   connect(block_C.flange_a, rack.flange);
   connect(gravity_block_C.flange, block_C.flange_b);
+  connect(spring.flange_a, rack.flange);
+  connect(spring.flange_b, pulley.moving);
+  springDeflection = spring.flange_b.s - spring.flange_a.s;
+  springForce = -spring.flange_b.f;
+  springEnergy = 0.5*k_spring*springDeflection^2;
   qMoving = movingCarrier.s;
   qFree = freeCarrier.s;
   vMoving = movingCarrier.v;

@@ -1,47 +1,67 @@
-# Sollab experiment 4: JSXGraph + OpenModelica
+# Sollab experiment: reconfigurable pulley + spring workbench
 
-**Status: runnable integration candidate, not yet validated with real OMC or native JSXGraph in this sandbox.** No repository changes. The browser has no analytical physics fallback.
+**Status:** incremental experiment on the previously published pulley workbench (`9da24ad55495f4a95398cea9949f96f01be110f8`). The owner reported local verification of that predecessor; no local logs or fixes were published to its branch. This extension still requires real OMC and native JSXGraph verification. No analytical production fallback.
 
-## Run on Windows (Python 3.10+ and OpenModelica with MSL 4.x)
+## Why this experiment
 
-Extract the ZIP. Open PowerShell in the extracted `sollab-omc-jsxgraph` folder.
+The original workbench moves masses between carriers. Now one additional physical component can be added, reconnected, removed and parameterized using data alone. Use the native MSL `Modelica.Mechanics.Translational.Components.Spring`, not a second solver. The geometry adapter remains narrow; the existing rope geometry implementation is unchanged. The purpose is a practical composability probe, not a general-purpose editor.
 
-```powershell
-py -3 server.py --smoke
-py -3 server.py
-```
+## Run locally (Windows; Python 3.10+, OMC with MSL 4.x)
 
-The first command runs three genuine OpenModelica simulations and checks their trajectories, force, and acceleration against a separate analytical test oracle. The second opens the local workbench at http://127.0.0.1:8765/ (if it does not open, enter that address in your browser). Keep the terminal running. Ctrl+C stops the server. If `py` is not available, use `python` instead. If OMC is installed outside PATH or OPENMODELICAHOME, supply the real installed executable:
+From this experiment directory:
 
 ```powershell
-py -3 server.py --omc "C:\Program Files\OpenModelica1.27.1-64bit\bin\omc.exe" --smoke
-py -3 server.py --omc "C:\Program Files\OpenModelica1.27.1-64bit\bin\omc.exe"
+$omc = 'C:\path\to\OpenModelica\bin\omc.exe'
+py -3 server.py --omc $omc --smoke
+py -3 server.py --omc $omc
 ```
 
-The paths above are examples only; use the actual location. The server requires the native compiler/toolchain and Modelica Standard Library 4.x to be correctly installed. Check OMC diagnostics in the UI if a simulation fails. `--port 8766` selects a different local port if needed. Linux/macOS: `python3 server.py` with an appropriate local OMC installation.
+The smoke test runs nine actual OMC cases (three mass-only arrangements and six spring cases) and compares each trajectory, force, deflection and energy against an independent test oracle. The second command serves the workbench at http://127.0.0.1:8765/; Ctrl+C stops the server. `--port` selects another port. Supply your actual OMC path if different. Linux/macOS: `python3 server.py --omc /path/to/omc`.
 
-The viewer loads pinned JSXGraph from jsDelivr. To use an installed offline copy instead, place `jsxgraphcore.js` and `jsxgraph.css` from the JSXGraph 1.12.2 distribution in a `vendor` folder next to `server.py`. If JSXGraph is absent, the labeled SVG fallback renders OMC results; **there is no alternative physics solver**. The native JSXGraph path has not been exercised here.
+Use pinned JSXGraph 1.12.2 assets: `vendor/jsxgraphcore.js` and `vendor/jsxgraph.css` if available; otherwise the page uses the pinned jsDelivr CDN. With neither, the explicitly labeled SVG fallback renders native OMC results; this is **not** native JSXGraph verification. No alternative physics solver is available. Rebuild generated `workbench.html` with `python build.py` after editing JS or HTML sources.
 
-## Use
+## Try it
 
-1. Initially wait for OMC results; click Run.
-2. Drag C (6 kg) from the rack to the moving carrier, then back or to the free-end carrier. Green dots are attachment points. You can also use the selectors.
-3. Each edit regenerates Modelica connections and calls OMC. Results stay blank until the new run succeeds. Replay does not invoke OMC.
-4. Expand Generated Modelica model and OMC diagnostics to inspect the exact generated source and solver log. The status shows the OMC version and total request solve latency (includes compilation, execution, parsing, and possible wait for earlier request).
+1. Start with the spring removed. Drag masses between the movable carrier, free rope end and rack, or use the selectors.
+2. Under **Spring module**, choose **Movable carrier**. The spring connects between the fixed floor and that carrier, initially relaxed. Change stiffness (1–200 N/m). Press Run to see the returned motion.
+3. Reconnect the same spring to **Rope-end carrier**. No fresh source code from the LLM is required. The spring affects the generalized coordinate differently because the free end moves twice as far in the opposite direction.
+4. Select **Remove spring** to recover the original system. Each physical change makes a new OMC request and resets to rest; playback/rewind do not call OMC. The spring uses a selector, not drag-and-drop; masses retain the original drag interaction.
+5. Inspect Model data, Generated Modelica model and OMC diagnostics. Spring force (upward positive), signed deflection (extension positive) and energy are native OMC outputs, not JS predictions.
 
-## Architecture and model scope
+Example request (also see `PulleyExperiment.example.mo`):
 
-- `IdealPulley.mo`: one reusable ideal constraint, two upward-axis translational flanges. `freeEnd.s = -2*moving.s`; `moving.f = 2*freeEnd.f`. Tension is `-freeEnd.f`. These equations enforce both inextensibility and virtual power balance. Three fixed pulleys redirect the rope visually; their ideal massless dynamics introduce no further degrees of freedom.
-- `server.py`: validates data, generates actual `connect()` statements to one of three ports, uses MSL `Mass`, `ConstantForce` and `Fixed`, invokes `omc run.mos` in a fresh temp directory and reads native CSV. No handwritten dynamical integration. Each request currently translates and compiles again, including mass changes. No caching, executable overrides, or persistent OMC process yet.
-- `model.js`/`geometry.js`: attachment editing, sums of masses, drawing geometry, rope tangent and arc calculations. Both carrier displacements come from OMC CSV in playback. The only physics-like expression retained in geometry is the ideal geometric constraint used by the offline layout compiler to check allowable travel; it does not generate simulation trajectories.
-- `viewer.js`: asynchronous requests, playback interpolation, native JSXGraph construction and explicitly labeled SVG fallback. Clearing old results on edit prevents stale animation from being presented as new physics.
-- `workbench.html`: assembled front end, served by server; do not open it directly as a standalone file. Rebuild with `python build.py` after changing source modules.
+```json
+{"blocks":[{"id":"A","mass":3,"attachment":"moving"},{"id":"B","mass":2,"attachment":"free"},{"id":"C","mass":6,"attachment":"rack"}],"spring":{"attachment":"moving","stiffness":60}}
+```
 
-Two permanent carriers are 0.5 kg each. There are three removable masses with 0.5–10 kg values; rack is fixed, both axes positive up in Modelica; the UI displays the free-end acceleration positive down. All edits start a new experiment from rest, not a physical mid-motion reconnection. Travel is clipped for display using returned samples (not a collision event). No friction, slack, pulley inertia, rope elasticity, arbitrary routing, extra movable pulleys or other topologies. The fixed routing and two-leg ratio are not derived from arbitrary visual geometry. The reusable geometry code has not yet been replaced with native JSXGraph tangent constructions.
+Changing only `spring.attachment` to `free` or `off` changes/removes the actual Modelica component and connection. The optional `spring` property defaults to `off` for earlier request data. Responses now include three new spring columns and echoed spring configuration.
 
-## Verified in this environment
+## Scientific model and limits
 
-- `python test_bridge.py`: 6 tests passed; all 27 attachment topologies, 16,227 synthetic CSV rows, malformed inputs and missing solver, CSV cropping, mocked subprocess transport. **Not OMC execution.**
-- `python browser_test.py`: passed with offline SVG fallback and a test-only fetch bridge (sandbox blocks browser loopback navigation). Real HTTP missing-solver response checked; drag-and-drop and playback tested using explicitly labeled synthetic CSV. Requires Playwright and Chromium; not a runtime dependency.
-- `python server.py --smoke`: blocked because `omc` is absent. A real smoke test is included to check the Modelica implementation on your installed runtime. Native JSXGraph package downloads are also blocked here.
-- No performance conclusions. First real smoke test and native browser checks remain necessary before any comparison to OMEdit/Rerun or integration into Sollab main.
+- The predecessor's ideal pulley constraint is unchanged: `qFree=-2*qMoving`, `moving.f=2*freeEnd.f`, `tension=-freeEnd.f`, both axes positive up. Three fixed pulleys redirect the rope visually. Permanent carriers are 0.5 kg each. Removable masses use native MSL `Mass` and `ConstantForce` components and actual `connect()` statements. The rack is fixed; parked masses do not participate in motion.
+- The spring uses MSL `Spring(c=k_spring,s_rel0=0)` between the existing `Fixed` connector and the selected carrier. Coordinates are deviations from the initial positions, so zero relative displacement corresponds to the spring's relaxed physical length in the drawing. The offset bracket is schematic, rigid and massless; no bending or extra torque is modeled. The output force exerted on the carrier is `-spring.flange_b.f`; energy is `0.5*k_spring*springDeflection^2` evaluated by Modelica. Production Python checks the returned values for consistency and never integrates dynamics.
+- With the same masses, a spring on the free end contributes four times the generalized stiffness of the same spring on the movable side. This follows from the constraint and is tested by the independent oracle, not coded into the production solver.
+- The only supported physical structure is the existing ideal rope with two carriers and one optional grounded linear spring. No arbitrary rope routing, multiple springs, damping, slack dynamics, spring preload, collision, pulley inertia or live reattachment impulses. Every edit restarts from rest; the drawing clips playback at existing display travel limits. Negative/nonpositive tension at ANY returned sample causes a clear rejection of the entire three-second run, even if after display clipping. Sampled checks cannot prove that tension stays positive between samples. This is a conservative limitation rather than simulation of slack.
+- Geometry code is shared across spring placement, with a fixed collection of JSXGraph dependent segments and a matching labeled SVG fallback. Spring drawing geometry does not solve physics. Some existing pulley tangent calculations remain custom; native tangent substitution is still to be investigated.
+- Recompiles on each edit, no caching or persistent compiler yet. Measure actual latency first. User's local verification of the earlier workbench does not establish the correctness of this extension.
+
+## Verification commands
+
+```powershell
+py -3 test_bridge.py
+node test_geometry.js
+py -3 browser_test.py
+py -3 server.py --omc $omc --smoke
+```
+
+`browser_test.py` is the existing sandbox-oriented test, uses synthetic CSV and explicitly labeled SVG fallback; its Chromium path is Linux-specific. Real native end-to-end browser test is optional and separate (requires Playwright and Chromium or the path of an installed Chrome/Edge):
+
+```powershell
+py -3 native_browser_test.py --omc $omc
+```
+
+`--browser` may supply a local Chrome or Edge executable. This test intentionally fails if the actual JSXGraph library is unavailable. It exercises spring add/reconnect/remove, stiffness edits, time scrubbing, a mass reattachment via selector, and checks actual OMC responses against the oracle. No mocks or analytical dynamics in that test's server. Actual native execution was not available in the authoring environment.
+
+## Next decision
+
+If the local real tests pass, measure edit-to-result latency and compare native OMEdit and Rerun using the same physical configuration. Then decide whether a second independently attachable spring/damper or a different pulley topology offers the highest-value composability probe. Avoid creating a generalized editor or duplicating native Modelica capabilities until the evidence justifies it.
