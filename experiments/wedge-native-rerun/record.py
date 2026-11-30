@@ -1,5 +1,5 @@
 """Existing generic shape-to-Rerun mapping; no wedge-specific geometry construction."""
-import json,sys
+import json,sys,re
 from pathlib import Path
 import numpy as np
 from scipy.spatial.transform import Rotation
@@ -49,6 +49,11 @@ def geometry(obj, i):
 
 out=Path(sys.argv[1]); assert json.loads((out/"status.json").read_text())["exit_code"]==0
 d=json.loads((out/"resolved_scene.json").read_text()); t=d["time"]; vals={"time_s":t,**d["observables"]}
+# Modelica array element IDs contain brackets, which can be escaped in
+# Rerun's canonical entity paths. Keep a collision-checked ASCII mapping.
+entity_names={o["id"]:re.sub(r"[^A-Za-z0-9_]", "_",o["id"]) for o in d["objects"]}
+assert len(set(entity_names.values()))==len(d["objects"]),entity_names
+(out/"entity-names.json").write_text(json.dumps(entity_names,indent=2)+"\n")
 def chart(name,keys):
     return rrb.TimeSeriesView(origin="/signals",name=name,contents=["/signals/"+k for k in keys])
 rr.init("SolLab native component wedge",strict=True)
@@ -61,7 +66,7 @@ rr.save(path,default_blueprint=rrb.Blueprint(rrb.Horizontal(
 rr.log("world",rr.ViewCoordinates.RIGHT_HAND_Y_UP,static=True)
 for i,ti in enumerate(t):
     rr.set_time("sample",sequence=i); rr.set_time("simulation_time",duration=float(ti))
-    for o in d["objects"]: rr.log("world/"+o["id"],geometry(o,i))
+    for o in d["objects"]: rr.log("world/"+entity_names[o["id"]],geometry(o,i))
     for k,v in vals.items(): rr.log("signals/"+k,rr.Scalars(float(v[i])))
     rr.log("state",rr.TextDocument(f"t={ti:.4f} s | sample={i}\nq={vals['q'][i]:.5f} m | v={vals['v'][i]:.5f} m/s\nT={vals['tension'][i]:.5f} N | spring={vals['springForce'][i]:.5f} N\nGreen: tension; yellow: spring; red: gravity. Force scale 0.035 m/N. Native schematic geometry; fixed wedge, ideal rope."))
 rr.disconnect()
@@ -81,8 +86,8 @@ def channel(fields,suffix):
 def read(fields,suffix,n): return np.asarray(channel(fields,suffix),dtype=float).reshape(len(t),n)
 def err(a,b): return float(np.max(np.abs(a-b)))
 for o in d["objects"]:
-    fields=[k for k in geo.column_names if k.startswith("/world/"+o["id"]+":")]
-    assert fields and all(geo[k].null_count==0 for k in fields),o["id"]
+    fields=[k for k in geo.column_names if k.startswith("/world/"+entity_names[o["id"]]+":")]
+    assert fields and all(geo[k].null_count==0 for k in fields),(o["id"],fields,{k:geo[k].null_count for k in fields},geo.column_names)
     p=np.asarray(o["origin"]); kind=o["kind"]
     if kind in ("box","cylinder"):
         axes=np.asarray(o["axes"]); dims=np.asarray(o["dims"]); L=dims[:,0]
