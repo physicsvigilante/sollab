@@ -1,0 +1,64 @@
+name: Rerun viewer probe
+on:
+  push:
+    branches: ['lab/06-rerun-viewer-probe']
+    paths:
+      - 'experiments/06-rerun-viewer/**'
+      - '.github/workflows/rerun-probe.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  viewer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Fetch exact public scientific input archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p inputs output
+          gh api repos/physicsvigilante/sollab/actions/artifacts/15403569948/zip > inputs/pendulum.zip
+          gh api repos/physicsvigilante/sollab/actions/artifacts/15404774874/zip > inputs/primitives.zip
+          echo '286b30ecfbcc4e8caa260ade9c9035291f1ae345db58ed276afd58d62b566be4  inputs/pendulum.zip' | sha256sum -c
+          echo 'b7e992669ba13fb41442e317e08a4e2f7f8995a45247de4c51b96d6fe2c6c69b  inputs/primitives.zip' | sha256sum -c
+      - name: Install isolated viewer SDK
+        run: |
+          python3 -m venv .viewer
+          .viewer/bin/python -m pip install 'rerun-sdk==0.26.2' 'scipy==1.15.3' 'numpy==2.2.6'
+          .viewer/bin/python -m pip freeze | tee output/requirements-resolved.txt
+          .viewer/bin/rerun --version
+      - name: Record and verify
+        run: |
+          set -o pipefail
+          cd experiments/06-rerun-viewer
+          for scene in pendulum stick_slip gear; do
+            ../../.viewer/bin/python record.py "$scene" ../../inputs ../../output
+          done
+          for scene in pendulum stick_slip gear; do
+            ../../.viewer/bin/python verify.py "$scene" ../../inputs ../../output
+            ../../.viewer/bin/rerun rrd verify ../../output/"$scene".rrd
+          done
+      - name: Render viewer screenshots (separate from data verification)
+        if: success()
+        run: |
+          set +e
+          for scene in pendulum stick_slip gear; do
+            timeout 45s xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 .viewer/bin/rerun --renderer gl --window-size 1500x950 --screenshot-to "$PWD/output/$scene.png" "$PWD/output/$scene.rrd" > "output/$scene-viewer.log" 2>&1
+            echo "$scene screenshot exit $?" | tee -a output/screenshot-status.txt
+          done
+      - name: Collect provenance
+        if: always()
+        run: |
+          mkdir -p output
+          printf 'commit=%s\nrun=%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > output/provenance.txt
+          cp experiments/06-rerun-viewer/*.py output/
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
+        if: always()
+        with:
+          name: rerun-probe-${{ github.run_id }}
+          path: output/
+          retention-days: 7
