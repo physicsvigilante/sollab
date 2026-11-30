@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SolLab · Native pulley visualizations</title>
+<style>
+*{box-sizing:border-box}body{font:15px system-ui,sans-serif;margin:0;background:#f0f3f6;color:#203746}main{max-width:1120px;margin:24px auto;padding:0 16px}h1{font-size:27px;margin:0 0 5px}p{line-height:1.5;margin:8px 0}select,button,input{font:inherit;padding:6px;background:white;border:1px solid #b8c7cf;border-radius:5px}.anim{margin:12px 0;background:white;border:1px solid #c5d0d8;border-radius:9px;overflow:hidden}.anim-view{position:relative;height:510px}.anim-views{position:absolute;z-index:2;top:10px;left:10px;display:flex;gap:7px}.anim-bar{display:flex;padding:12px;align-items:center;gap:9px}.anim-seek{flex:1;min-width:40px}.anim-speed{width:85px}.anim-loop svg{width:20px;height:20px}.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.metrics div{border:1px solid #c5d0d8;border-radius:8px;padding:10px;background:white}.metrics strong{display:block;font-size:20px;margin-top:3px;font-variant-numeric:tabular-nums}.note{font-size:13px;color:#455c6a}#status{font-size:13px;margin-left:10px}@media(max-width:640px){.metrics{grid-template-columns:repeat(2,1fr)}.anim-view{height:440px}.anim-bar{flex-wrap:wrap}}
+</style>
+<script type="importmap">{"imports":{"three":"./anim/three.module.min.js"}}</script>
+</head><body><main>
+<h1>Native Modelica pulley systems</h1>
+<p>One parametric Modelica model · Native visual XML and MAT · Unmodified OpenModelica browser renderer</p>
+<select id="case" aria-label="Pulley system"><option value="two">2:1 · 2 pulleys</option><option selected value="four">4:1 · 4 pulleys</option><option value="six">6:1 · 6 pulleys</option></select><span id="status"></span>
+<div id="viewer"></div>
+<div class="metrics"><div>Recorded time<strong id="time">—</strong></div><div>Load rises<strong id="load">—</strong></div><div>Counterweight descends<strong id="free">—</strong></div><div>Rope tension<strong id="tension">—</strong></div></div>
+<p id="mass"></p><p class="note">Blue pulleys move together; grey pulleys are fixed. The gold rope has straight vertical legs and twelve short native cylinders per semicircular wrap. Pulley marks follow ideal no-slip kinematics. All physics comes from the recorded simulation. The viewer interpolates geometry for presentation; numerical readouts use the latest recorded sample. Ideal rope and massless sheaves; no contact, sag, stretch or pulley inertia.</p>
+</main>
+<script type="module">
+import {buildAnimData} from './anim/anim-core.js';
+import {AnimView} from './anim/anim-view.js';
+let current=null;
+const text=(id,v)=>document.getElementById(id).textContent=v;
+const view=new AnimView({onTime(t){
+  if(!current)return;
+  const times=current.time;
+  let lo=0,hi=times.length;
+  while(lo<hi){const mid=(lo+hi)>>1;if(times[mid]<=t)lo=mid+1;else hi=mid;}
+  const i=Math.max(0,lo-1),o=current.observables;
+  text('time',times[i].toFixed(3)+' s');
+  text('load',o.q[i].toFixed(4)+' m');
+  text('free',(-o.sFree[i]).toFixed(4)+' m');
+  text('tension',o.tension[i].toFixed(4)+' N');
+}});
+document.querySelector('#viewer').append(view.el);
+const cache={};
+async function show(name){
+  text('status','Loading native data…');
+  view.hide();
+  let p=cache[name];
+  if(!p){
+    const response=await fetch(name+'.json');if(!response.ok)throw Error('Data file unavailable');
+    p=await response.json();
+    p.built=await buildAnimData(p.xml,p.time,k=>p.cols[k]);
+    if(!p.built||p.built.missing.length)throw Error('Native shape data incomplete');
+    cache[name]=p;
+  }
+  current=p;view.setData(p.built);view.animator.setView('side');
+  text('status',p.built.shapes.length+' native shapes · '+p.time.length+' samples');
+  text('mass','Moving assembly: '+p.mass_load+' kg · Counterweight: '+p.mass_free.toFixed(3)+' kg · Ideal displacement ratio '+(2*p.n)+':1');
+  window.loaded=name;return p;
+}
+window.probe={view,show};
+const selector=document.getElementById('case');
+selector.onchange=()=>show(selector.value).catch(e=>{window.failure=String(e);text('status',window.failure)});
+show(selector.value).catch(e=>{window.failure=String(e);text('status',window.failure)});
+</script></body></html>

@@ -1,0 +1,45 @@
+name: Native multi-pulley playback
+on:
+  push:
+    branches: ['lab/09-native-multipulley']
+    paths: ['experiments/09-native-multipulley/viewer/**', '.github/workflows/multipulley-viewer.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  viewer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Assemble archived native output and unchanged official viewer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p inputs output/web output/upstream
+          gh api repos/physicsvigilante/sollab/actions/artifacts/15421106233/zip > inputs/results.zip
+          gh api repos/physicsvigilante/sollab/actions/artifacts/15416230337/zip > inputs/viewer.zip
+          echo 'af0af0bf3e2baa13ab437ee6fb02783b90de0183165777cd06ee83dc814d5021  inputs/results.zip' | sha256sum -c
+          echo '15e848ba5e74bf84fa1ca969514157103cb96b18abdb9cd648b21e505bb893fe  inputs/viewer.zip' | sha256sum -c
+          unzip -q inputs/results.zip 'web/*.json' -d output
+          unzip -p inputs/results.zip result.json > output/scientific-results.json
+          unzip -q inputs/viewer.zip 'anim/*' -d output/web
+          unzip -q inputs/viewer.zip 'source/*' 'SHA256SUMS' 'provenance.txt' -d output/upstream
+          cp experiments/09-native-multipulley/viewer/index.html output/web/
+          cp experiments/09-native-multipulley/viewer/README.md output/
+          cp experiments/09-native-multipulley/PulleyLab.mo output/
+          printf 'physics_run=46506148236\nphysics_commit=7941c0ea361d36b9180a07123366c910d03b303e\nviewer_assets_run=46498687305\npackage_commit=%s\n' "$GITHUB_SHA" > output/provenance.txt
+      - name: Exercise native browser renderer
+        run: |
+          python3 -m venv .test
+          .test/bin/pip install 'playwright==1.52.0'
+          .test/bin/python experiments/09-native-multipulley/viewer/test_viewer.py output
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
+        if: always()
+        with:
+          name: native-multipulley-viewer-${{ github.run_id }}
+          path: output/
+          retention-days: 7
