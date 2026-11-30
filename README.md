@@ -49,4 +49,14 @@ Install MSL 4.1.0 locally if it is missing, using OMEdit's library manager or th
 
 ## Shared project direction
 
-Keep the computational environment separate from the physics architecture. Prefer native Modelica and the MSL; add custom infrastructure only when justified by a scientific or usability need. Keep project decisions and reproducible experiments traceable. The owner determines the project's scope and architecture.
+**Mission:** Bring LLM authorability to OpenModelica (OMC), exploring its full capabilities for physics and scientific investigation. Educational problems, including JEE, are useful applications rather than a limit on the project.
+
+The research question is how an LLM can turn a physical question into a native Modelica model, execute appropriate scientific investigations, interpret the governing mathematics and results, and explain the limits of the evidence.
+
+- Explore the Modelica language, MSL, and native OMC scripting and analysis capabilities through working experiments. Include custom equations, hierarchical systems, events, initialization, coupled physics, parameter investigations, and mathematical analysis.
+- Prefer native capabilities. Do not assume an engine, registry, closed grammar, or universal verification layer is necessary. Introduce reusable helpers only when experiments demonstrate a need.
+- Keep scientific validity distinct from successful compilation and numerical execution. Use appropriate independent analytical or numerical checks, document assumptions, and report uncertainties.
+- Keep models and scientific scripts portable between GitHub Actions and local OpenModelica installations. Preserve reproducible experiments and clear documentation.
+- The owner and ChatGPT develop SolLab collaboratively. PhysLab and ProLab are separate projects; their architecture is not a requirement for SolLab.
+
+The exploration sequence and eventual architecture remain open to evidence and owner decisions.
