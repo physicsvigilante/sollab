@@ -1,0 +1,26 @@
+name: JSXGraph dependency probe
+on:
+  push:
+    branches: ['lab/07-jsxgraph-probe']
+    paths: ['.github/workflows/jsxgraph-probe.yml']
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Acquire pinned JSXGraph distribution
+        run: |
+          set -euo pipefail
+          mkdir -p output
+          cd output
+          npm view jsxgraph@1.14.3 dist.integrity dist.tarball license --json | tee npm-metadata.json
+          npm pack jsxgraph@1.14.3 --json | tee npm-pack.json
+          sha256sum *.tgz | tee SHA256SUMS
+          node --version > node-version.txt
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
+        with:
+          name: jsxgraph-distribution-${{ github.run_id }}
+          path: output/
+          retention-days: 7
