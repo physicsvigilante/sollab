@@ -7,7 +7,7 @@ if not loadFile("WithoutAnimation.mo") then print(getErrorString()); exit(1); en
 if not setCommandLineOptions("+d=visxml") then print(getErrorString()); exit(1); end if;
 checkModel(NativePendulum);
 getErrorString();
-simulate(NativePendulum,startTime=0,stopTime=5,numberOfIntervals=500,tolerance=1e-9,method="dassl",outputFormat="csv",fileNamePrefix="visible");
+simulate(NativePendulum,startTime=0,stopTime=5,numberOfIntervals=500,tolerance=1e-9,method="dassl",outputFormat="mat",fileNamePrefix="visible");
 getErrorString();
-simulate(WithoutAnimation,startTime=0,stopTime=5,numberOfIntervals=500,tolerance=1e-9,method="dassl",outputFormat="csv",fileNamePrefix="hidden");
+simulate(WithoutAnimation,startTime=0,stopTime=5,numberOfIntervals=500,tolerance=1e-9,method="dassl",outputFormat="mat",fileNamePrefix="hidden");
 getErrorString();
