@@ -1,0 +1,16 @@
+if not loadModel(Modelica, {"4.1.0"}, requireExactVersion=true) then
+  print(getErrorString()); exit(1);
+end if;
+if getVersion(Modelica) <> "4.1.0" then exit(1); end if;
+if not loadFile("PulleyLab.mo") then print(getErrorString()); exit(1); end if;
+if not setCommandLineOptions("+d=visxml") then print(getErrorString()); exit(1); end if;
+checkModel(PulleyLab.FourToOne);
+getErrorString();
+simulate(PulleyLab.TwoToOne,startTime=0,stopTime=2,numberOfIntervals=200,tolerance=1e-9,method="dassl",outputFormat="mat",fileNamePrefix="two");
+getErrorString();
+simulate(PulleyLab.FourToOne,startTime=0,stopTime=2,numberOfIntervals=200,tolerance=1e-9,method="dassl",outputFormat="mat",fileNamePrefix="four");
+getErrorString();
+simulate(PulleyLab.SixToOne,startTime=0,stopTime=2,numberOfIntervals=200,tolerance=1e-9,method="dassl",outputFormat="mat",fileNamePrefix="six");
+getErrorString();
+simulate(PulleyLab.FourToOneBare,startTime=0,stopTime=2,numberOfIntervals=200,tolerance=1e-9,method="dassl",outputFormat="mat",fileNamePrefix="bare");
+getErrorString();
