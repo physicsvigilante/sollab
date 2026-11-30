@@ -15,3 +15,7 @@ First RRD was written and scalar readback passed, but geometry readback assertio
 ## Scope
 
 The MSL connection between the masses is a reduced-coordinate ideal taut-rope constraint, not a spatial pulley/contact solver. The pulley rotation, 12-chord rope arc, 3 wedge rails and displaced force arrows are authored Modelica schematic visualization bindings, not newly inferred physical geometry. The generic adapter handles its tested shape/vector subset only; Rerun uses float32 geometry and exact scalar logging. Scene presentation still requires a problem-specific chart layout, labels and visual bindings. No engine, shared schema, or runtime modification; all changes isolated to the experiment branch.
+
+## Corrected recording outcome
+
+[Run 46498860252](https://github.com/physicsvigilante/sollab/actions/runs/46498860252), source 30af297, passed native scientific checks and Rerun readback: 802 samples, 10 exact scalar channels, all 28 entities, maximum geometry readback endpoint/vector-coordinate error 1.6933e-7 m, RRD 3,675,944 bytes. Native Rerun rrd verify passed. [Artifact 15417390189](https://github.com/physicsvigilante/sollab/actions/runs/46498860252/artifacts/15417390189), GitHub-reported ZIP SHA256 412185694897cf2c405d83b3c60b00bbb4af1416368cb867fe860bc6142acaee. Optional screenshot command exited 1 (continue-on-error); job green is not evidence of rendered screenshot success. No visual appearance claim.

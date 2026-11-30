@@ -1,0 +1,55 @@
+name: Minimal authoring native visualization
+on:
+  push:
+    branches: ['lab/wedge-spring-pulley-rerun']
+    paths:
+      - 'experiments/authoring-reuse/*.py'
+      - 'experiments/authoring-reuse/*.mo'
+      - '.github/workflows/authoring-reuse.yml'
+permissions:
+  contents: read
+jobs:
+  demo:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Generate standard native investigations
+        run: |
+          set -euo pipefail
+          d=experiments/authoring-reuse
+          w=experiments/wedge-native-rerun
+          python3 "$d/prepare.py" LightWedge stage/wedge --source "$w/ComponentWedge.mo" --source "$w/VisibleWedge.mo" --source "$d/LightWedge.mo"
+          python3 "$d/prepare.py" NativePendulum stage/pendulum --source experiments/04-native-visual-xml/NativePendulum.mo --stop 5 --intervals 500
+          mkdir -p output/wedge output/pendulum
+          chmod 0777 output/wedge output/pendulum
+          printf 'commit=%s\nrun=%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > output/provenance.txt
+          cp stage/wedge/run.mos output/wedge-run.mos
+          cp stage/pendulum/run.mos output/pendulum-run.mos
+      - name: Run both native models with existing offline runtime
+        run: |
+          set -euo pipefail
+          docker build -t sollab:reuse .
+          for case in wedge pendulum; do
+            docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --cpus 2 --memory 4g --memory-swap 4g --mount "type=bind,src=$PWD/stage/$case,dst=/input,readonly" --mount "type=bind,src=$PWD/output/$case,dst=/out" sollab:reuse
+          done
+      - name: Verify science and automatically record both scenes
+        run: |
+          set -euo pipefail
+          python3 -m venv .viewer
+          .viewer/bin/python -m pip install 'rerun-sdk==0.26.2' 'numpy==2.2.6' 'scipy==1.15.3'
+          .viewer/bin/python -m pip freeze > output/viewer-versions.txt
+          .viewer/bin/python experiments/authoring-reuse/verify_demo.py output
+          for case in wedge pendulum; do
+            .viewer/bin/python experiments/authoring-reuse/record.py output/"$case"
+            .viewer/bin/rerun rrd verify output/"$case"/recording.rrd
+          done
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
+        with:
+          name: authoring-reuse-${{ github.run_id }}
+          path: output/
+          retention-days: 7
