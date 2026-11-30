@@ -1,0 +1,13 @@
+if not loadModel(Modelica, {"4.1.0"}, requireExactVersion=true) then
+  print(getErrorString()); exit(1);
+end if;
+if getVersion(Modelica) <> "4.1.0" then exit(1); end if;
+if not loadFile("NativePendulum.mo") then print(getErrorString()); exit(1); end if;
+if not loadFile("WithoutAnimation.mo") then print(getErrorString()); exit(1); end if;
+if not setCommandLineOptions("+d=visxml") then print(getErrorString()); exit(1); end if;
+checkModel(NativePendulum);
+getErrorString();
+simulate(NativePendulum,startTime=0,stopTime=5,numberOfIntervals=500,tolerance=1e-9,method="dassl",outputFormat="csv",fileNamePrefix="visible");
+getErrorString();
+simulate(WithoutAnimation,startTime=0,stopTime=5,numberOfIntervals=500,tolerance=1e-9,method="dassl",outputFormat="csv",fileNamePrefix="hidden");
+getErrorString();
