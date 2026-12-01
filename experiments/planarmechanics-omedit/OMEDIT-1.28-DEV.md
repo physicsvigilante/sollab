@@ -85,3 +85,4 @@ Evidence (local, ignored): `results/om-1.28-dev/` contains screenshots `shot-01â
 - Codex keeps 1.27.1 on :3000 as the default. Use :3001 only for 1.28-dev checks, and launch it only through the launcher.
 - Both instances can run at once. Don't start a second nightly instance on the same profile.
 - Record new findings for the nightly in this file. Its tree and profile are disposable: delete `sollab-tools\openmodelica-1.28.0-dev-2213` (or run its `Uninstall.exe`) and `profiles\om-1.28-dev` to remove it.
+- For the current consolidated physics-lab workflow (direct `createClass` + `setSourceCode` MCP authoring, runtime-editable top-level parameters, manual **Simulate with Animation** handoff + `resimulate` refresh, PlanarMechanics/MSL composition patterns, and OPC UA / FMU interactive simulation limits), see [physics-lab/PHYSICS-LAB.md](physics-lab/PHYSICS-LAB.md) and [track-a/TRACK-A.md](track-a/TRACK-A.md).
