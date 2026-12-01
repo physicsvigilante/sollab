@@ -662,4 +662,32 @@ package SollabQualification
     connect(massB.frame_a, rope.frame_end);
     annotation(experiment(StartTime = 0, StopTime = 0.1, Interval = 0.01, Tolerance = 1e-10));
   end T20_NonincidentObstruction;
+
+  // T21: Direct round-trip probe for Sollab.Geometry.placeTangentNode (all endpoint/tangent types & scaled dirs)
+  model T21_PlaceTangentNodeProbe
+    parameter SI.Position p_pp[2] = Sollab.Geometry.placeTangentNode({1, 2}, 0, 0, 0, 0, {3e-3, 4e-3}, 5.0);
+    parameter SI.Position p_p2c[2] = Sollab.Geometry.placeTangentNode({0, 0}, 0, 0, 0.30, -1, {cos(0.5), sin(0.5)}, 2.5);
+    parameter SI.Position p_ext[2] = Sollab.Geometry.placeTangentNode({0, 0}, 6.0, -1, 1.0, -1, {12e3, -5e3}, 12.0);
+    parameter SI.Position p_int[2] = Sollab.Geometry.placeTangentNode({0, 0}, 2.0, 1, 1.0, -1, {4, 3}, 4.0);
+    parameter SI.Position p_c2p[2] = Sollab.Geometry.placeTangentNode({2.0, -1.0}, 0.25, 1, 0, 0, {0, 2.5}, 3.0);
+    output SI.Length L_pp, L_p2c, L_ext, L_int, L_c2p;
+    output Real u_pp[2], u_p2c[2], u_ext[2], u_int[2], u_c2p[2];
+    SI.Position Ta1[2], Tb1[2], Ta2[2], Tb2[2], Ta3[2], Tb3[2], Ta4[2], Tb4[2], Ta5[2], Tb5[2];
+  equation
+    (L_pp, u_pp, Ta1, Tb1) = Sollab.Geometry.signedTangent({1, 2}, 0, 0, p_pp, 0, 0);
+    (L_p2c, u_p2c, Ta2, Tb2) = Sollab.Geometry.signedTangent({0, 0}, 0, 0, p_p2c, 0.30, -1);
+    (L_ext, u_ext, Ta3, Tb3) = Sollab.Geometry.signedTangent({0, 0}, 6.0, -1, p_ext, 1.0, -1);
+    (L_int, u_int, Ta4, Tb4) = Sollab.Geometry.signedTangent({0, 0}, 2.0, 1, p_int, 1.0, -1);
+    (L_c2p, u_c2p, Ta5, Tb5) = Sollab.Geometry.signedTangent({2.0, -1.0}, 0.25, 1, p_c2p, 0, 0);
+
+    annotation(experiment(StartTime = 0, StopTime = 0.01, Interval = 0.01));
+  end T21_PlaceTangentNodeProbe;
+
+  // T22: Invalid placeTangentNode input precondition refusal (RFrom=1, sFrom=0)
+  model T22_PlaceTangentNodeInvalid
+    SI.Position p_bad[2];
+  equation
+    p_bad = Sollab.Geometry.placeTangentNode({0, 0}, 1.0, 0, 0.5, -1, {1, 0}, 2.0);
+    annotation(experiment(StartTime = 0, StopTime = 0.01, Interval = 0.01));
+  end T22_PlaceTangentNodeInvalid;
 end SollabQualification;

@@ -27,7 +27,7 @@ python tests/m1_planar_rope/qualify_m1.py `
 ## Verified Dual-Runtime Results (2026-12-01, M1 Acceptance Patch)
 
 - **Harness self-test (`--self-test`):** **12/12 PASSED** (rejects synthetic `NaN`, `Inf`, truncated `100 s` trajectories, non-monotonic timestamps, duplicate-timestamp padding, missing interior grid points, build/translation failures masquerading as refusals, wrong-category runtime errors, wrapper-name collisions on Q17/Q19, and post-init runtime errors on Q21).
-- **Qualification suite:** **26/26 PASSED** on **both** `OpenModelica v1.27.1 (64-bit)` and `v1.28.0-dev.2213+gc3316fef06.cmake` using `Modelica 4.1.0` and `PlanarMechanics 1.7.0` (`8cfd9191`).
+- **Qualification suite:** **28/28 PASSED** on **both** `OpenModelica v1.27.1 (64-bit)` and `v1.28.0-dev.2213+gc3316fef06.cmake` using `Modelica 4.1.0` and `PlanarMechanics 1.7.0` (`8cfd9191`).
 - **Desktop showcase regression (`Sollab.Examples.WedgeMultiPulleySprings`, 2.5 s):** PASS on both runtimes (`|dE| = 3.97e-7 J` on `1.27.1`, `1.01e-6 J` on `1.28-dev`, `min T = 16.991 N`, `min N_floor = 75.530 N`, `min N_incline = 9.458 N`).
 
 | ID | Benchmark / Qualification Check | `1.27.1` (Stable) | `1.28.0-dev.2213` (Desktop) |
@@ -58,6 +58,8 @@ python tests/m1_planar_rope/qualify_m1.py `
 | **Q24** | Dynamically interacting two-rope compound Atwood (`T_up = 280/11`, `T_lo = 120/11`, `0.1 s`) | PASS (`12 rows`, `max_err = 7.11e-15`, 0 warns) | PASS (`12 rows`, `max_err = 7.11e-15`, 0 warns) |
 | **Q25** | Same-plane overlapping pulley disk refusal & `pulleyPlane = {1, 2}` exemption (Pro CE-A) | PASS (default refused; `plane2 = 2` `max_err = 1.78e-15`, `T=15`, `a=±5`) | PASS (default refused; `plane2 = 2` `max_err = 8.88e-16`, `T=15`, `a=±5`) |
 | **Q26** | Nonincident span-pulley obstruction refusal (Pro CE-B) & narrow `ThreeMovablePulley` exemption | PASS (CE-B refused; `ThreeMovablePulley(endMountPulley=0)` refused) | PASS (CE-B refused; `ThreeMovablePulley(endMountPulley=0)` refused) |
+| **Q27** | `Sollab.Geometry.placeTangentNode` 5-category round-trips & invalid `(R=1, s=0)` refusal | PASS (`5/5 max_err = 5.55e-17`, invalid refused) | PASS (`5/5 max_err = 5.55e-17`, invalid refused) |
+| **Q28** | `InclineFourPulleySpring` warm `-override` (`theta, R1..R4`), oriented tangents, MA invariant & `G1` guard | PASS (`6/6` changeable, `sha_same=True`, `dir <= 1.3e-15`, `ma <= 4.6e-15`, `R2` `p2_x` `+0.08 m`, `G1` refused) | PASS (`6/6` changeable, `sha_same=True`, `dir <= 5.6e-16`, `ma <= 4.4e-15`, `R2` `p2_x` `+0.08 m`, `G1` refused) |
 
 ### Qualification Notes & Caveats
 
@@ -67,7 +69,7 @@ python tests/m1_planar_rope/qualify_m1.py `
 - **Legacy `SollabRope.mo` availability:** On `OpenModelica 1.27.1`, legacy `SollabRope.TwoPulleyOblique` and `SollabRope.SixPulleyOblique` fail to build due to the legacy `atan2`-inside-differentiated-constraint formulation; Q14/Q15 report `legacy_unavailable_on_omc` on `1.27.1` and compare `y1, y2` (Q14) and `y0` (Q15) directly against legacy on `1.28-dev`.
 - **`Q21` initialization warning:** `T15a_FixedLengthSeeded` emits OMC's informational `NLSJac3` zero-start warning for auxiliary nonlinear initialization variables while converging to exact analytical values (`max_err < 1e-10`).
 - **`Q22` sweep semantics:** `TwoPulleyOblique` uses default `useInitialLength = true`, so overriding `R1` from `0.35` to `0.40` preserves the `t = 0` pose and recomputes `L0` (`6.5795 -> 6.7023 m`). Constant-material-length sweeps use `useInitialLength = false` with explicit `L_fixed` (see `Q21` and `docs/AUTHORING-COOKBOOK.md`).
-- **Native 3D scene export (`-d=visxml`, 1.28-dev):** `Sollab.Examples.TwoPulleyOblique` produces **38 shapes** (`55.5 KB`) and `Sollab.Examples.SixPulleyOblique` produces **92 shapes** (`134.1 KB`) with zero warnings.
+- **Native 3D scene export (`-d=visxml`, 1.28-dev):** `Sollab.Examples.TwoPulleyOblique` produces **38 shapes** (`55.5 KB`), `Sollab.Examples.SixPulleyOblique` produces **92 shapes** (`134.1 KB`), and `Sollab.Examples.InclineFourPulleySpring` produces **74 shapes** (`778 <cref>` bindings, `105.9 KB`, combined warm `-override` `dir_err = 3.33e-16`, `|dE| = 2.64e-6 J` on unchanged binary) with zero warnings.
 
 ## Engineering Findings Caught by Qualification & Review
 

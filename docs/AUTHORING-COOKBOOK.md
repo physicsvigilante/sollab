@@ -40,7 +40,26 @@ Concise reference for LLM agents and human authors composing physics models in S
 
 ---
 
-## 3. Verification Discipline (Right-Sized, Fail-Closed)
+## 3. Parameter-Coupled Geometric Authoring (Zero Hand Trig)
+
+Avoid calculating world coordinates and wrap-offset signs by hand. Combine native `PlanarMechanics` relative frames with `Sollab.Geometry.placeTangentNode` (reference example: `Sollab.Examples.InclineFourPulleySpring`):
+
+1. **Co-moving inclines, wedges, and mounts → Native `PlanarMechanics` frame tree:**
+   - Establish the incline basis once with `Parts.Fixed(r = origin, phi = theta)` (world-fixed incline) or `Parts.FixedRotation(alpha = theta)` (moving/rotating wedge). Compose rotation **before** translation.
+   - Slide the block on a local unit rail `Joints.Prismatic(r = {1, 0}, useFlange = true)`, mount the rope eye at `FixedTranslation(r = {eyeOffsetAlong, h_attach}, animate = false)`, and mount the co-moving incline pulley at `FixedTranslation(r = {station, h_attach + s1 * R1}, animate = false)`.
+   - **Forward-station guard (`G1`):** Always assert `station - (s0 + eyeOffsetAlong) > rope.minLegLength` (and keep `s` ahead of `station` during motion) so a runtime parameter override cannot place the eye behind the pulley and silently jump onto the opposite valid tangent branch.
+   - **Hidden mounts:** Set `animate = false` on geometric offset `FixedTranslation` nodes so coincident frames (`|r| = 0`) never divide by zero in native cylinder visuals.
+   - **Ownership & rotation distinction:** Keep mounts on their true physical owner's frame tree — never connect a world-grounded rail to a moving wedge via `FixedTranslation`. On a *rotating* owner (`phiOwner(t)`), `FixedRotation(alpha = -theta)` returns to `phiOwner(t)`, **not** world vertical `0`. For separately owned bodies, parameter placement enforces alignment at the initial pose; persistent alignment during motion requires shared ownership or compatible guides.
+2. **Chained supports & prescribed span directions → `Sollab.Geometry.placeTangentNode`:**
+   - Chain world-fixed supports, movable-pulley rail bases, and anchors with `Sollab.Geometry.placeTangentNode(pFrom, RFrom, sFrom, RNext, sNext, dir, length)` using the exact same `(R, s)` values passed to `PlanarRope` (`R = 0, s = 0` for point attachments).
+   - Never pass public sweep parameters (`theta`, `R1..Rn`, offsets) into `Evaluate = true` structural branches or array dimensions; verify **both** `_init.xml` `isValueChangeable = "true"` and post-override oriented span tangents (`rope.u`).
+   - Route-wide admissibility (disk separation, nonincident clearance, wrap domain, positive tension) remains enforced by `PlanarRope`.
+3. **Rare two-line corner placement → Declarative `initial equation` (no extra helper):**
+   - When a pulley center `C[2]` must be simultaneously tangent to two nonparallel directed lines (e.g., an incline at `theta` and a fixed vertical line `x = x_drop`), declare `parameter SI.Position C[2](each fixed = false);` and write the two signed-offset linear equations in `initial equation`. Guard the nonparallel domain (`abs(cos(theta)) > 1e-6`) and positive projected span lengths on both sides.
+
+---
+
+## 4. Verification Discipline (Right-Sized, Fail-Closed)
 
 - **Every new physical component or non-trivial model:** Verify against an independent analytical or numerical oracle (energy conservation, momentum conservation, constraint residual, reaction signs, and `animate = false` physical invariance).
 - **Domain admissibility:** Never trust `LOG_SUCCESS` alone. Assert positive tension (`T > 0`) for taut ropes, positive normal (`N > 0`) and static friction reserve (`mu_s * N >= |f|`) for rolling/resting contacts, and explicit termination/refusal at finite-surface edges or wrap boundaries.

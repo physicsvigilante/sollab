@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import json
 import math
 import os
@@ -1451,6 +1452,183 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
            f"ThreeMovablePulley(endMountPulley=0) refused={ref_3m_ok} ({ref_3m_msg})")
     record("Q26", "Nonincident span-pulley obstruction refusal & narrow mount exemption (Pro CE-B)",
            ok, det, metrics={"ce_b_refused": ref_obs_ok, "threemov_unexempt_refused": ref_3m_ok})
+
+    # Q27: Sollab.Geometry.placeTangentNode round-trip accuracy & invalid-input refusal
+    r_ptn = runner.simulate_case("q27_ptn_probe", "SollabQualification.T21_PlaceTangentNodeProbe")
+    r_ptn_bad = runner.simulate_case("q27_ptn_invalid", "SollabQualification.T22_PlaceTangentNodeInvalid")
+    ok = False
+    det = r_ptn["sim_msg"]
+    if r_ptn["success"]:
+        rows = load_csv(r_ptn["result_file"])
+        req = [
+            "L_pp", "u_pp[1]", "u_pp[2]",
+            "L_p2c", "u_p2c[1]", "u_p2c[2]",
+            "L_ext", "u_ext[1]", "u_ext[2]",
+            "L_int", "u_int[1]", "u_int[2]",
+            "L_c2p", "u_c2p[1]", "u_c2p[2]",
+        ]
+        v_ok, v_msg = validate_trajectory(rows, req, expected_stop=0.01, min_samples=2)
+        if v_ok:
+            row = rows[0]
+            mx = finite_max([
+                abs(row["L_pp"] - 5.0), abs(row["u_pp[1]"] - 0.6), abs(row["u_pp[2]"] - 0.8),
+                abs(row["L_p2c"] - 2.5), abs(row["u_p2c[1]"] - math.cos(0.5)), abs(row["u_p2c[2]"] - math.sin(0.5)),
+                abs(row["L_ext"] - 12.0), abs(row["u_ext[1]"] - 12 / 13), abs(row["u_ext[2]"] + 5 / 13),
+                abs(row["L_int"] - 4.0), abs(row["u_int[1]"] - 0.8), abs(row["u_int[2]"] - 0.6),
+                abs(row["L_c2p"] - 3.0), abs(row["u_c2p[1]"]), abs(row["u_c2p[2]"] - 1.0),
+            ])
+            ref_inv_ok, ref_inv_msg = check_refusal(
+                r_ptn_bad,
+                ["source node requires (rfrom=0, sfrom=0)"],
+                require_init_failure=True,
+            )
+            ok = check_finite_bound(mx, 1e-12) and ref_inv_ok and r_ptn["sim_err"] == "" and r_ptn["chk_err"] == ""
+            det = f"5/5 round-trips max_err={mx:.2e}, invalid(R=1,s=0) refused={ref_inv_ok} ({ref_inv_msg})"
+        else:
+            det = v_msg
+    record("Q27", "Sollab.Geometry.placeTangentNode round-trips & invalid-input refusal", ok, det, r_ptn["sim_err"])
+
+    # Q28: InclineFourPulleySpring warm -override (theta, R1..R4), oriented tangents, MA invariant & G1 refusal
+    r_inc = runner.simulate_case(
+        "q28_inc4p", "Sollab.Examples.InclineFourPulleySpring",
+        extra_mod="animate=false", stop_time=1.0, intervals=100, tolerance=1e-8,
+    )
+    init_xml_28 = runner.workdir / "q28_inc4p_init.xml"
+    exe_28 = runner.workdir / "q28_inc4p.exe"
+    if not exe_28.exists():
+        exe_28 = runner.workdir / "q28_inc4p"
+    ok = False
+    det = r_inc["sim_msg"]
+    q28_metrics: dict[str, Any] = {}
+    if r_inc["success"] and init_xml_28.exists() and exe_28.exists():
+        exe_sha_before = hashlib.sha256(exe_28.read_bytes()).hexdigest()
+        tree = ET.parse(init_xml_28)
+        wanted_params = ("theta", "R1", "R2", "R3", "R4", "inclineLength")
+        changeable = {}
+        for sv in tree.findall(".//ScalarVariable"):
+            name = sv.attrib.get("name", "")
+            if name in wanted_params:
+                changeable[name] = sv.attrib.get("isValueChangeable") == "true"
+
+        trials = [
+            ("nom", None, 0.50),
+            ("theta", "theta=0.72", 0.72),
+            ("R2", "R2=0.35", 0.50),
+            ("comb", "theta=0.72,R1=0.38,R2=0.34,R3=0.30,R4=0.32", 0.72),
+        ]
+        trial_ok = True
+        trial_msgs = []
+        p2x_by_trial: dict[str, float] = {}
+        max_dir_all = 0.0
+        max_ma_all = 0.0
+        max_de_all = 0.0
+        for tname, ovr, th_exp in trials:
+            if ovr is None:
+                csv_t = Path(r_inc["result_file"])
+            else:
+                csv_t = runner.workdir / f"q28_{tname}_res.csv"
+                if csv_t.exists():
+                    csv_t.unlink()
+                proc = subprocess.run(
+                    [str(exe_28), f"-override={ovr}", "-stopTime=1.0", f"-r={csv_t}"],
+                    cwd=str(runner.workdir), capture_output=True, text=True, env=runner.env, timeout=60,
+                )
+                if proc.returncode != 0 or not csv_t.exists():
+                    trial_ok = False
+                    trial_msgs.append(f"{tname}:rc={proc.returncode}")
+                    continue
+            rows_t = load_csv(str(csv_t))
+            req_t = [
+                "rope.T", "N_incline", "totalEnergy", "alignedLengthCombo", "y2", "y4", "p2_x",
+                "rope.u[1,1]", "rope.u[1,2]", "rope.u[2,1]", "rope.u[2,2]",
+                "rope.u[3,1]", "rope.u[3,2]", "rope.u[4,1]", "rope.u[4,2]",
+                "rope.u[5,1]", "rope.u[5,2]",
+            ]
+            v_ok, v_msg = validate_trajectory(rows_t, req_t, expected_stop=1.0, expected_dt=0.01, min_samples=101)
+            if not v_ok:
+                trial_ok = False
+                trial_msgs.append(f"{tname}:{v_msg}")
+                continue
+            ct, st = math.cos(th_exp), math.sin(th_exp)
+            dir_err = finite_max(
+                finite_max([
+                    abs(x["rope.u[1,1]"] - ct), abs(x["rope.u[1,2]"] - st),
+                    abs(x["rope.u[2,1]"]), abs(x["rope.u[2,2]"] + 1.0),
+                    abs(x["rope.u[3,1]"]), abs(x["rope.u[3,2]"] - 1.0),
+                    abs(x["rope.u[4,1]"]), abs(x["rope.u[4,2]"] + 1.0),
+                    abs(x["rope.u[5,1]"]), abs(x["rope.u[5,2]"] - 1.0),
+                ])
+                for x in rows_t
+            )
+            e0 = rows_t[0]["totalEnergy"]
+            de = finite_max(abs(x["totalEnergy"] - e0) for x in rows_t)
+            ma0 = rows_t[0]["alignedLengthCombo"]
+            dma = finite_max(abs(x["alignedLengthCombo"] - ma0) for x in rows_t)
+            min_T = finite_min(x["rope.T"] for x in rows_t)
+            min_N = finite_min(x["N_incline"] for x in rows_t)
+            dy2 = abs(rows_t[-1]["y2"] - rows_t[0]["y2"])
+            dy4 = abs(rows_t[-1]["y4"] - rows_t[0]["y4"])
+            p2x_by_trial[tname] = rows_t[0]["p2_x"]
+            max_dir_all = finite_max([max_dir_all, dir_err])
+            max_ma_all = finite_max([max_ma_all, dma])
+            max_de_all = finite_max([max_de_all, de])
+            t_pass = (
+                check_finite_bound(dir_err, 1e-12)
+                and check_finite_bound(de, 1e-5)
+                and check_finite_bound(dma, 1e-7)
+                and math.isfinite(min_T) and min_T > 1.0
+                and math.isfinite(min_N) and min_N > 1.0
+                and dy2 > 0.01 and dy4 > 0.01
+            )
+            trial_ok = trial_ok and t_pass
+            trial_msgs.append(f"{tname}:dir={dir_err:.1e},ma={dma:.1e},dE={de:.1e}({'OK' if t_pass else 'BAD'})")
+
+        # G1 wrong-station refusal on same compiled binary (inclineLength=1.0 < s0=1.2)
+        g1_csv = runner.workdir / "q28_g1_bad_res.csv"
+        if g1_csv.exists():
+            g1_csv.unlink()
+        proc_g1 = subprocess.run(
+            [str(exe_28), "-override=inclineLength=1.0", "-stopTime=0.1", f"-r={g1_csv}"],
+            cwd=str(runner.workdir), capture_output=True, text=True, env=runner.env, timeout=60,
+        )
+        g1_rec = {
+            "success": proc_g1.returncode == 0,
+            "build_failed": False,
+            "sim_msg": proc_g1.stdout,
+            "sim_err": proc_g1.stderr,
+            "result_file": str(g1_csv) if g1_csv.exists() else "",
+        }
+        g1_ok, g1_msg = check_refusal(
+            g1_rec,
+            ["pulley 1 station must stay strictly ahead of initial rope eye"],
+            require_init_failure=True,
+        )
+        exe_sha_after = hashlib.sha256(exe_28.read_bytes()).hexdigest()
+        r2_shift_ok = (
+            "nom" in p2x_by_trial and "R2" in p2x_by_trial
+            and abs((p2x_by_trial["R2"] - p2x_by_trial["nom"]) - 0.08) < 1e-12
+        )
+        ok = (
+            all(changeable.values()) and len(changeable) == len(wanted_params)
+            and exe_sha_before == exe_sha_after
+            and trial_ok and r2_shift_ok and g1_ok and r_inc["sim_err"] == ""
+        )
+        q28_metrics = {
+            "changeable": changeable,
+            "exe_sha_unchanged": exe_sha_before == exe_sha_after,
+            "max_dir_err": max_dir_all,
+            "max_ma_drift_m": max_ma_all,
+            "max_dE_J": max_de_all,
+            "p2_x_shift_R2_m": (p2x_by_trial["R2"] - p2x_by_trial["nom"]) if ("nom" in p2x_by_trial and "R2" in p2x_by_trial) else math.nan,
+            "g1_refused": g1_ok,
+        }
+        det = (
+            f"6/6 changeable, sha_same={exe_sha_before == exe_sha_after}, "
+            f"R2_p2x_shift={q28_metrics['p2_x_shift_R2_m']:.4f}m, "
+            f"G1_refused={g1_ok} ({g1_msg}); " + "; ".join(trial_msgs)
+        )
+    record("Q28", "InclineFourPulleySpring warm -override (theta, R1..R4), MA invariant & G1 guard",
+           ok, det, r_inc["sim_err"], metrics=q28_metrics)
 
     return results
 
