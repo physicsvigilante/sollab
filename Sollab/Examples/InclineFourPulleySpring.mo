@@ -9,8 +9,10 @@ model InclineFourPulleySpring
   parameter SI.Angle theta = 0.50 "Incline angle above horizontal";
   parameter SI.Length inclineLength = 3.0 "Pulley 1 station along incline from inclineOrigin";
   parameter SI.Position s0 = 1.2 "Initial slider position along incline";
-  parameter SI.Position eyeOffsetAlong = 0.0 "Along-incline offset of rope eye from block frame";
-  parameter SI.Length h_attach = 0.14 "Perpendicular height of block rope eye above incline datum";
+  parameter SI.Position eyeFrontOffset = 0.0
+    "Extra along-incline offset of rope eye beyond uphill front face (0 = front-face midpoint)";
+  parameter SI.Length h_attach = 0.0
+    "Perpendicular height of block rope eye above block COM datum (0 = collinear with COM and spring)";
   parameter SI.Length drop12 = 2.0 "Initial straight vertical span length from pulley 1 to movable pulley 2";
   parameter SI.Length rise23 = 2.2 "Initial straight vertical span length from movable pulley 2 to fixed pulley 3";
   parameter SI.Length drop34 = 2.1 "Initial straight vertical span length from fixed pulley 3 to movable pulley 4";
@@ -29,13 +31,13 @@ model InclineFourPulleySpring
   parameter SI.Length L_spring0 = 0.90 "Axial incline spring unstretched length";
   parameter SI.Acceleration g = 9.81 "Gravity magnitude";
 
-  // --- Runtime-editable schematic display & finite support dimensions (zero change to mechanics) ---
+  // --- Runtime-editable schematic display & finite support dimensions ---
   parameter SI.Length blockLength(min = 0.05) = 0.34 "Block length along incline (schematic visual outline)";
   parameter SI.Length blockHeight(min = 0.05) = 0.22 "Block height normal to incline (schematic visual outline)";
   parameter SI.Length blockDepth(min = 0.05) = 0.22 "Block out-of-plane z depth";
   parameter SI.Length rampThickness(min = 0.02) = 0.10 "Incline support plate thickness";
-  parameter SI.Length supportLength(min = 0.2) = 2.50
-    "Uphill extent of drawn finite incline plate (< inclineLength - R1 to clear pulley 1)";
+  parameter SI.Length pulley1Clearance(min = 0.02) = 0.20
+    "Clearance between uphill end of finite support plate and pulley 1 disk";
 
   parameter Boolean animate = true "Enable native 3D visualization" annotation(Evaluate = true);
   parameter Boolean animateKinematicSpin = true "Show visual-only kinematic pulley marker spin" annotation(Evaluate = true);
@@ -43,11 +45,17 @@ model InclineFourPulleySpring
   // Structural wrap senses matching the 4-pulley over/under/over/under layout
   final parameter Integer sRoute[4] = {-1, 1, -1, 1} annotation(Evaluate = true);
 
-  // --- Derived world coordinates via Sollab.Geometry.placeTangentNode (zero manual trig/offset bookkeeping) ---
-  final parameter SI.Position p1[2] = {
-    inclineOrigin[1] + inclineLength * cos(theta) - (h_attach + sRoute[1] * R1) * sin(theta),
-    inclineOrigin[2] + inclineLength * sin(theta) + (h_attach + sRoute[1] * R1) * cos(theta)
-  } "World position of incline-mounted pulley 1 (identical to native FixedTranslation on inclineBase)";
+  // --- Derived geometric stations (auto-track warm -override / resimulate sweeps) ---
+  final parameter SI.Position eyeOffsetAlong = blockLength / 2.0 + eyeFrontOffset
+    "Total along-incline offset of rope eye from block COM";
+  final parameter SI.Length supportLength = inclineLength - R1 - pulley1Clearance
+    "Uphill extent of drawn finite incline plate (clears pulley 1 disk automatically)";
+
+  // --- Derived world coordinates via Sollab.Geometry (zero manual trig/offset bookkeeping) ---
+  final parameter SI.Position p1_3d[3] = Sollab.Geometry.framePoint(
+    inclineOrigin[1], inclineOrigin[2], theta, {inclineLength, h_attach + sRoute[1] * R1, 0.0});
+  final parameter SI.Position p1[2] = p1_3d[1:2]
+    "World position of incline-mounted pulley 1 (identical to native FixedTranslation on inclineBase)";
 
   final parameter SI.Position p2_0[2] = Sollab.Geometry.placeTangentNode(
     pFrom = p1, RFrom = R1, sFrom = sRoute[1],
@@ -72,7 +80,8 @@ model InclineFourPulleySpring
   inner PM.PlanarWorld planarWorld(
     constantGravity = {0, -g},
     enableAnimation = animate,
-    animateWorld = false);
+    animateWorld = false,
+    animateGravity = false);
 
   // --- Part A: Native rotated incline frame tree (keeps span 1 identically parallel to incline) ---
   PM.Parts.Fixed inclineBase(r = inclineOrigin, phi = theta);
@@ -146,11 +155,9 @@ model InclineFourPulleySpring
   Sollab.Visualizers.RodView pulley1BracketVis(
     radius = 0.022,
     color = {82, 96, 112},
-    A = {
-      inclineOrigin[1] + supportLength * cos(theta) + (blockHeight / 2.0 + rampThickness / 2.0) * sin(theta),
-      inclineOrigin[2] + supportLength * sin(theta) - (blockHeight / 2.0 + rampThickness / 2.0) * cos(theta),
-      -0.05
-    },
+    A = Sollab.Geometry.framePoint(
+      inclineOrigin[1], inclineOrigin[2], theta,
+      {supportLength, -blockHeight / 2.0 - rampThickness / 2.0, -0.05}),
     B = {pulley1Mount.frame_b.x, pulley1Mount.frame_b.y, -0.05}) if animate;
   Sollab.Visualizers.SpringView springVis(
     coilRadius = 0.055,
@@ -158,16 +165,10 @@ model InclineFourPulleySpring
     windings = 8,
     color = {46, 138, 92},
     fallbackDir = {cos(theta), sin(theta), 0.0},
-    A = {
-      inclineOrigin[1] - (blockLength / 2.0) * cos(theta),
-      inclineOrigin[2] - (blockLength / 2.0) * sin(theta),
-      0.0
-    },
-    B = {
-      blockMass.frame_a.x - (blockLength / 2.0) * cos(theta),
-      blockMass.frame_a.y - (blockLength / 2.0) * sin(theta),
-      0.0
-    }) if animate;
+    A = Sollab.Geometry.framePoint(
+      inclineOrigin[1], inclineOrigin[2], theta, {-blockLength / 2.0, 0.0, 0.0}),
+    B = Sollab.Geometry.framePoint(
+      blockMass.frame_a.x, blockMass.frame_a.y, blockMass.frame_a.phi, {-blockLength / 2.0, 0.0, 0.0})) if animate;
   Sollab.Visualizers.BoxView blockVis(
     length = blockLength,
     height = blockHeight,
@@ -258,19 +259,22 @@ equation
     Documentation(info = "<html>
 <p>Demonstrates parameter-coupled geometric authoring combining native
 <code>PlanarMechanics</code> relative frames (<code>Fixed(phi = theta)</code>,
-local <code>Prismatic(r = {1, 0})</code>, hidden <code>FixedTranslation</code>) with
-<code>Sollab.Geometry.placeTangentNode</code>.</p>
+local <code>Prismatic(r = {1, 0})</code>, <code>FixedTranslation</code>) with
+<code>Sollab.Geometry.placeTangentNode</code> and <code>Sollab.Geometry.framePoint</code>
+(zero manual trig in visualizers or pulley layout).</p>
 <p>Changing <code>theta</code> or any pulley radius <code>R1..R4</code> via warm
 <code>-override</code> / OMEdit <code>resimulate</code> keeps span 1 identically parallel to
 the incline and spans 2–5 identically vertical without recompilation, while keeping
 <code>PlanarRope</code>'s default same-plane admissibility guards active.</p>
 <p>Note: Because <code>PlanarRope</code> uses default <code>useInitialLength = true</code>,
 sweeping <code>theta</code> or <code>R1..R4</code> keeps the initial pose fixed and recomputes
-the inferred inextensible length <code>L0</code>. The sliding block is COM-centered on the
-prismatic guide datum via <code>Sollab.Visualizers.BoxView</code>, the support plate top face
-sits flush at <code>-blockHeight/2</code> and stops at <code>supportLength</code> to clear
-pulley 1 (with an overhanging bracket), <code>blockEye</code> renders the true rope eye offset,
-and <code>Sollab.Visualizers.SpringView</code> renders the axial spring coil at exact stroke
-<code>q_block</code>.</p>
+the inferred inextensible length <code>L0</code>. By default the rope attaches collinearly with
+the block COM and spring axis at the uphill front face (<code>h_attach = 0</code>,
+<code>eyeFrontOffset = 0</code>), the sliding block is COM-centered on the prismatic guide
+datum via <code>Sollab.Visualizers.BoxView</code>, the support plate top face sits flush at
+<code>-blockHeight/2</code> and automatically stops at
+<code>supportLength = inclineLength - R1 - pulley1Clearance</code> to clear pulley 1 (with an
+overhanging bracket), and <code>Sollab.Visualizers.SpringView</code> renders the axial spring
+coil at exact stroke <code>q_block</code>.</p>
 </html>"));
 end InclineFourPulleySpring;

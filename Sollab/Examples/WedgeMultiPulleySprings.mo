@@ -22,7 +22,8 @@ model WedgeMultiPulleySprings
   inner PM.PlanarWorld planarWorld(
     constantGravity = {0, -g},
     enableAnimation = animate,
-    animateWorld = false);
+    animateWorld = false,
+    animateGravity = false);
 
   // --- Fixed supports ---
   PM.Parts.Fixed floorFix(r = {0.0, 0.0});

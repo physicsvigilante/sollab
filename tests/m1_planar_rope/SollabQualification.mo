@@ -690,4 +690,12 @@ package SollabQualification
     p_bad = Sollab.Geometry.placeTangentNode({0, 0}, 1.0, 0, 0.5, -1, {1, 0}, 2.0);
     annotation(experiment(StartTime = 0, StopTime = 0.01, Interval = 0.01));
   end T22_PlaceTangentNodeInvalid;
+
+  // T23: Pure Sollab.Geometry.framePoint probe
+  model T23_FramePointProbe
+    output SI.Position fp_pt[3];
+  equation
+    fp_pt = Sollab.Geometry.framePoint(1.5, -0.5, Modelica.Math.atan2(0.6, 0.8), {2.0, -0.5, -0.05});
+    annotation(experiment(StartTime = 0, StopTime = 0.01, Interval = 0.01));
+  end T23_FramePointProbe;
 end SollabQualification;

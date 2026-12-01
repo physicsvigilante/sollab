@@ -1453,13 +1453,15 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
     record("Q26", "Nonincident span-pulley obstruction refusal & narrow mount exemption (Pro CE-B)",
            ok, det, metrics={"ce_b_refused": ref_obs_ok, "threemov_unexempt_refused": ref_3m_ok})
 
-    # Q27: Sollab.Geometry.placeTangentNode round-trip accuracy & invalid-input refusal
+    # Q27: Sollab.Geometry.placeTangentNode & framePoint round-trip accuracy & invalid-input refusal
     r_ptn = runner.simulate_case("q27_ptn_probe", "SollabQualification.T21_PlaceTangentNodeProbe")
     r_ptn_bad = runner.simulate_case("q27_ptn_invalid", "SollabQualification.T22_PlaceTangentNodeInvalid")
+    r_fp = runner.simulate_case("q27_fp_probe", "SollabQualification.T23_FramePointProbe")
     ok = False
     det = r_ptn["sim_msg"]
-    if r_ptn["success"]:
+    if r_ptn["success"] and r_fp["success"]:
         rows = load_csv(r_ptn["result_file"])
+        rows_fp = load_csv(r_fp["result_file"])
         req = [
             "L_pp", "u_pp[1]", "u_pp[2]",
             "L_p2c", "u_p2c[1]", "u_p2c[2]",
@@ -1468,25 +1470,32 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
             "L_c2p", "u_c2p[1]", "u_c2p[2]",
         ]
         v_ok, v_msg = validate_trajectory(rows, req, expected_stop=0.01, min_samples=2)
-        if v_ok:
+        v_fp_ok, v_fp_msg = validate_trajectory(rows_fp, ["fp_pt[1]", "fp_pt[2]", "fp_pt[3]"], expected_stop=0.01, min_samples=2)
+        if v_ok and v_fp_ok:
             row = rows[0]
+            rfp = rows_fp[0]
             mx = finite_max([
                 abs(row["L_pp"] - 5.0), abs(row["u_pp[1]"] - 0.6), abs(row["u_pp[2]"] - 0.8),
                 abs(row["L_p2c"] - 2.5), abs(row["u_p2c[1]"] - math.cos(0.5)), abs(row["u_p2c[2]"] - math.sin(0.5)),
                 abs(row["L_ext"] - 12.0), abs(row["u_ext[1]"] - 12 / 13), abs(row["u_ext[2]"] + 5 / 13),
                 abs(row["L_int"] - 4.0), abs(row["u_int[1]"] - 0.8), abs(row["u_int[2]"] - 0.6),
                 abs(row["L_c2p"] - 3.0), abs(row["u_c2p[1]"]), abs(row["u_c2p[2]"] - 1.0),
+                abs(rfp["fp_pt[1]"] - 3.4), abs(rfp["fp_pt[2]"] - 0.3), abs(rfp["fp_pt[3]"] + 0.05),
             ])
             ref_inv_ok, ref_inv_msg = check_refusal(
                 r_ptn_bad,
                 ["source node requires (rfrom=0, sfrom=0)"],
                 require_init_failure=True,
             )
-            ok = check_finite_bound(mx, 1e-12) and ref_inv_ok and r_ptn["sim_err"] == "" and r_ptn["chk_err"] == ""
-            det = f"5/5 round-trips max_err={mx:.2e}, invalid(R=1,s=0) refused={ref_inv_ok} ({ref_inv_msg})"
+            ok = (
+                check_finite_bound(mx, 1e-12) and ref_inv_ok
+                and r_ptn["sim_err"] == "" and r_ptn["chk_err"] == ""
+                and r_fp["sim_err"] == "" and r_fp["chk_err"] == ""
+            )
+            det = f"5/5 placeTangentNode + framePoint max_err={mx:.2e}, invalid(R=1,s=0) refused={ref_inv_ok} ({ref_inv_msg})"
         else:
-            det = v_msg
-    record("Q27", "Sollab.Geometry.placeTangentNode round-trips & invalid-input refusal", ok, det, r_ptn["sim_err"])
+            det = f"{v_msg}; fp={v_fp_msg}"
+    record("Q27", "Sollab.Geometry.placeTangentNode & framePoint round-trips & invalid-input refusal", ok, det, r_ptn["sim_err"])
 
     # Q28: InclineFourPulleySpring warm -override (theta, R1..R4, block/ramp dims, eyeOffsetAlong),
     # visual seating & exact-stroke spring verification, animate invariance, G1 & finite-footprint refusals
@@ -1510,7 +1519,8 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
         tree = ET.parse(init_xml_28)
         wanted_params = (
             "theta", "R1", "R2", "R3", "R4",
-            "inclineLength", "supportLength", "blockLength", "blockHeight", "rampThickness", "eyeOffsetAlong",
+            "inclineLength", "pulley1Clearance", "blockLength", "blockHeight", "rampThickness",
+            "eyeFrontOffset", "h_attach",
         )
         changeable = {}
         for sv in tree.findall(".//ScalarVariable"):
@@ -1535,11 +1545,14 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
             for t in ts_28
         ) if v_off and len(ts_28) >= 101 else math.nan
 
+        # (name, override, theta, blockHeight, rampThickness, expectedSupportLength)
+        # pulley1BracketVis.A sits at framePoint(inclineOrigin, theta, {supportLength, -blockHeight/2 - rampThickness/2, -0.05})
         trials = [
-            ("nom", None, 0.50, 0.22, 0.10),
-            ("theta", "theta=0.72", 0.72, 0.22, 0.10),
-            ("R2", "R2=0.35", 0.50, 0.22, 0.10),
-            ("comb", "theta=0.72,R1=0.38,R2=0.34,R3=0.30,R4=0.32,blockLength=0.46,blockHeight=0.28,rampThickness=0.14,eyeOffsetAlong=0.08", 0.72, 0.28, 0.14),
+            ("nom", None, 0.50, 0.22, 0.10, 3.0 - 0.30 - 0.20),
+            ("theta", "theta=0.72", 0.72, 0.22, 0.10, 3.0 - 0.30 - 0.20),
+            ("R2", "R2=0.35", 0.50, 0.22, 0.10, 3.0 - 0.30 - 0.20),
+            ("comb", "theta=0.72,R1=0.38,R2=0.34,R3=0.30,R4=0.32,blockLength=0.46,blockHeight=0.28,rampThickness=0.14,eyeFrontOffset=0.08",
+             0.72, 0.28, 0.14, 3.0 - 0.38 - 0.20),
         ]
         trial_ok = True
         trial_msgs = []
@@ -1549,7 +1562,8 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
         max_de_all = 0.0
         max_seat_all = 0.0
         max_sp_all = 0.0
-        for tname, ovr, th_exp, bh_exp, rt_exp in trials:
+        max_sup_err = 0.0
+        for tname, ovr, th_exp, bh_exp, rt_exp, sup_exp in trials:
             if ovr is None:
                 csv_t = Path(r_inc["result_file"])
             else:
@@ -1573,6 +1587,7 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
                 "blockVis.boxShape.r[1]", "blockVis.boxShape.r[2]",
                 "blockVis.boxShape.lengthDirection[1]", "blockVis.boxShape.lengthDirection[2]",
                 "rampVis.boxShape.r[1]", "rampVis.boxShape.r[2]",
+                "pulley1BracketVis.A[1]", "pulley1BracketVis.A[2]",
                 "springVis.L",
             ]
             v_ok, v_msg = validate_trajectory(rows_t, req_t, expected_stop=1.0, expected_dt=0.01, min_samples=101)
@@ -1602,7 +1617,12 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
                 )
                 for x in rows_t
             )
-            # Spring coil length must equal exact physical stroke q_block even when eyeOffsetAlong != 0
+            # Reconstruct bracket anchor along-incline coordinate to verify framePoint & automatic supportLength tracking
+            sup_err = finite_max(
+                abs((x["pulley1BracketVis.A[1]"] * ct + x["pulley1BracketVis.A[2]"] * st) - sup_exp)
+                for x in rows_t
+            )
+            # Spring coil length must equal exact physical stroke q_block even when eyeFrontOffset != 0
             spring_err = finite_max(abs(x["springVis.L"] - x["q_block"]) for x in rows_t)
             e0 = rows_t[0]["totalEnergy"]
             de = finite_max(abs(x["totalEnergy"] - e0) for x in rows_t)
@@ -1618,9 +1638,11 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
             max_de_all = finite_max([max_de_all, de])
             max_seat_all = finite_max([max_seat_all, seat_gap])
             max_sp_all = finite_max([max_sp_all, spring_err])
+            max_sup_err = finite_max([max_sup_err, sup_err])
             t_pass = (
                 check_finite_bound(dir_err, 1e-12)
                 and check_finite_bound(seat_gap, 1e-12)
+                and check_finite_bound(sup_err, 1e-12)
                 and check_finite_bound(spring_err, 1e-12)
                 and check_finite_bound(de, 1e-5)
                 and check_finite_bound(dma, 1e-7)
@@ -1631,12 +1653,12 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
             trial_ok = trial_ok and t_pass
             trial_msgs.append(f"{tname}:dir={dir_err:.1e},seat={seat_gap:.1e},sp={spring_err:.1e},dE={de:.1e}({'OK' if t_pass else 'BAD'})")
 
-        # G1 wrong-station refusal on same compiled binary (inclineLength=1.0 < s0=1.2; footprint still inside supportLength=2.5)
+        # Isolated G1 refusal (eyeFrontOffset=1.70 pushes rope eye past pulley 1 while block footprint stays inside supportLength=2.5)
         g1_csv = runner.workdir / "q28_g1_bad_res.csv"
         if g1_csv.exists():
             g1_csv.unlink()
         proc_g1 = subprocess.run(
-            [str(exe_28), "-override=inclineLength=1.0", "-stopTime=0.1", f"-r={g1_csv}"],
+            [str(exe_28), "-override=eyeFrontOffset=1.70", "-stopTime=0.1", f"-r={g1_csv}"],
             cwd=str(runner.workdir), capture_output=True, text=True, env=runner.env, timeout=60,
         )
         g1_rec = {
@@ -1652,12 +1674,12 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
             require_init_failure=True,
         )
 
-        # Isolated finite-footprint refusal (supportLength=1.30 < s0+blockLength/2=1.37; G1 still satisfied at inclineLength=3.0)
+        # Isolated finite-footprint refusal (pulley1Clearance=1.40 -> supportLength=1.30 < s0+blockLength/2=1.37; G1 stays valid)
         fp_csv = runner.workdir / "q28_fp_bad_res.csv"
         if fp_csv.exists():
             fp_csv.unlink()
         proc_fp = subprocess.run(
-            [str(exe_28), "-override=supportLength=1.30", "-stopTime=0.1", f"-r={fp_csv}"],
+            [str(exe_28), "-override=pulley1Clearance=1.40", "-stopTime=0.1", f"-r={fp_csv}"],
             cwd=str(runner.workdir), capture_output=True, text=True, env=runner.env, timeout=60,
         )
         fp_rec = {
@@ -1690,6 +1712,7 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
             "exe_sha_unchanged": exe_sha_before == exe_sha_after,
             "max_dir_err": max_dir_all,
             "max_seat_gap_m": max_seat_all,
+            "max_sup_err_m": max_sup_err,
             "max_spring_stroke_err_m": max_sp_all,
             "max_ma_drift_m": max_ma_all,
             "max_dE_J": max_de_all,
@@ -1698,8 +1721,8 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
             "footprint_refused": fp_ok,
         }
         det = (
-            f"11/11 changeable, anim_diff={anim_diff:.1e}, sha_same={exe_sha_before == exe_sha_after}, "
-            f"R2_shift={q28_metrics['p2_x_shift_R2_m']:.4f}m, G1={g1_ok}, fp={fp_ok}; " + "; ".join(trial_msgs)
+            f"12/12 changeable, anim_diff={anim_diff:.1e}, sha_same={exe_sha_before == exe_sha_after}, "
+            f"sup_err={max_sup_err:.1e}, R2_shift={q28_metrics['p2_x_shift_R2_m']:.4f}m, G1={g1_ok}, fp={fp_ok}; " + "; ".join(trial_msgs)
         )
     record("Q28", "InclineFourPulleySpring warm -override, BoxView/SpringView seating, G1 & footprint guards",
            ok, det, r_inc["sim_err"], metrics=q28_metrics)
