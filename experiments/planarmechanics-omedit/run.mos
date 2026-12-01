@@ -1,0 +1,39 @@
+if not loadModel(Modelica, {"4.1.0"}, requireExactVersion=true) then
+  print(getErrorString()); exit(1);
+end if;
+
+packageFile := getEnvironmentVar("SOLLAB_PLANAR_PACKAGE");
+if packageFile == "" then
+  print("Set SOLLAB_PLANAR_PACKAGE to the pinned PlanarMechanics/package.mo."); exit(1);
+end if;
+if not loadFile(packageFile) then
+  print(getErrorString()); exit(1);
+end if;
+if getVersion(PlanarMechanics) <> "1.7.0" or
+    getVersion(Modelica) <> "4.1.0" or getVersion(ModelicaServices) <> "4.1.0" then
+  print("Expected PlanarMechanics 1.7.0, Modelica 4.1.0 and ModelicaServices 4.1.0.");
+  exit(1);
+end if;
+
+getVersion();
+getVersion(Modelica);
+getVersion(ModelicaServices);
+getVersion(PlanarMechanics);
+if not loadFile("SollabPendulum.mo") then print(getErrorString()); exit(1); end if;
+OpenModelica.Scripting.mkdir("results");
+cd("results");
+
+if not setCommandLineOptions("+d=visxml") then
+  print(getErrorString()); exit(1);
+end if;
+simulate(PlanarMechanics.Examples.Pendulum, outputFormat="mat", fileNamePrefix="planar-pendulum");
+getErrorString();
+
+simulate(SollabPendulum, outputFormat="mat", fileNamePrefix="sollab-pendulum");
+getErrorString();
+
+if not setElementModifierValue(SollabPendulum,L,$Code(=1.4)) then
+  print(getErrorString()); exit(1);
+end if;
+simulate(SollabPendulum, outputFormat="mat", fileNamePrefix="sollab-pendulum-long");
+getErrorString();
