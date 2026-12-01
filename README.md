@@ -49,6 +49,8 @@ Install MSL 4.1.0 locally if it is missing, using OMEdit's library manager or th
 
 ## Shared project direction
 
+**Owner-approved enhancement vision (2026-12-01):** SolLab extends Modelica and OpenModelica for scientifically reliable, composable, interactive and LLM-authorable physics investigations, initially focused on JEE. See [approved vision](docs/VISION.md), [capability inventory](docs/CAPABILITIES.md), [native OMEdit test protocol](docs/NATIVE-OMEDIT-TEST.md) and [initial library discovery](docs/LIBRARY-DISCOVERY.md). The existing experimental lab and runtime remain unchanged.
+
 **Mission:** Bring LLM authorability to OpenModelica (OMC), exploring its full capabilities for physics and scientific investigation. Educational problems, including JEE, are useful applications rather than a limit on the project.
 
 The research question is how an LLM can turn a physical question into a native Modelica model, execute appropriate scientific investigations, interpret the governing mathematics and results, and explain the limits of the evidence.
