@@ -20,7 +20,7 @@ In OMEdit, open the same `package.mo`. In the Libraries browser expand **PlanarM
 | --- | --- | --- |
 | Untouched Pendulum | PASS | SOURCE-INSPECTED, EXPORTED, GUI-OBSERVED. OMC loaded PlanarMechanics 1.7.0 with Modelica and ModelicaServices 4.1.0, then completed the default 3 s DASSL run with 500 intervals and tolerance 1e-6. OMEdit recognized the local package and **Simulate with Animation** opened `Pendulum_res.mat`. Scrubbing changed the rod orientation. The initial Side view clipped the rod. Isometric view and scrubbing to 0.89 s showed the pivot, rod and bob together. OMEdit was left paused for owner playback. |
 | Untouched DoublePendulum and WheelBasedCraneCrab | PARTIAL | EXPORTED. Earlier Sollab runs compiled and exported both MAT/XML pairs. Desktop playback is pending. |
-| New experimental models and recommendation | NOT-TESTED | The first owner playback is the checkpoint before continuing to new compositions and assessing suitability. |
+| Broader suitability recommendation | NOT-TESTED | The first authored pendulum is documented below. The remaining systems and GUI composition comparison are pending. |
 
 The local [handoff screenshot](results/pendulum-omedit.jpg) is available in the worktree.
 
@@ -44,3 +44,5 @@ Run `omc run.mos` as above, then `python check_pendulum.py` with NumPy and SciPy
 The OMC editing API changed the in-memory `L` modifier with one call, `setElementModifierValue`, then the script rebuilt under a new prefix. Separately, the original 0.9 m executable accepted `-override=L=1.4` with its hash and modification time unchanged. The warm result passed the same motion and geometry checks using an unchanged copy of the baseline visual XML. The test covers this length modifier and model only. Graphical composition, other edits, and the remaining systems are pending.
 
 To reproduce the warm check on Windows, put the OMC bin directory on PATH, change into `results`, run `./sollab-pendulum.exe -override=L=1.4 -r=sollab-pendulum-warm_res.mat`, and copy `sollab-pendulum_visual.xml` to `sollab-pendulum-warm_visual.xml`. Run `python check_pendulum.py --warm` from the experiment directory. Use the animation toolbar's folder to open either the rebuilt or warm MAT pair.
+
+**PASS · GUI-OBSERVED for the authored baseline.** Loaded `SollabPendulum.mo` and used OMEdit's **Simulate with Animation**. Scrubbing in **Side** view moved the bob to the other side of the pivot. The default framing clipped the bob. Hiding the dock panels and zooming out showed the joint, rod, bob and gravity arrow at the paused handoff frame. A middle-button pan can center the full swing. [Local screenshot](results/sollab-pendulum-side.jpg). The longer result passed export checks and remains available for desktop replay.
