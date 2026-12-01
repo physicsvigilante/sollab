@@ -1,4 +1,5 @@
 model SollabCylinderPlank
+  "Solid uniform cylinder rolling without slipping on a finite freely moving plank (stops at plank edge)"
   parameter Modelica.Units.SI.Mass M_plank = 2.0 "Mass of freely moving plank";
   parameter Modelica.Units.SI.Mass m_cyl = 1.5 "Mass of solid uniform cylinder";
   parameter Modelica.Units.SI.Length R = 0.35 "Cylinder radius";
@@ -6,6 +7,13 @@ model SollabCylinderPlank
   parameter Modelica.Units.SI.Force F_plank = 4.0 "Horizontal pull force on plank";
   parameter Modelica.Units.SI.Position x_rel0 = 39.5 "Initial cylinder position on plank";
   parameter Modelica.Units.SI.Velocity v_plank0 = 0.0 "Initial plank velocity";
+  parameter Modelica.Units.SI.CoefficientOfFriction mu_s = 0.5 "Static friction limit for no-slip diagnostic";
+
+  // Admissibility diagnostics (verified for horizontal plank with downward gravity)
+  Modelica.Units.SI.Force N_cyl "Normal support force on cylinder";
+  Modelica.Units.SI.Force f_fric "Tangential no-slip friction force on cylinder";
+  Real mu_required "Minimum static friction coefficient |f_fric| / N_cyl required for no slip";
+  Modelica.Units.SI.Force frictionReserve "Static friction reserve mu_s * N_cyl - |f_fric| (>= 0 for no slip)";
 
   inner PlanarMechanics.PlanarWorld planarWorld(animateWorld = true, animateGravity = false);
   PlanarMechanics.Parts.Fixed support(r = {0, 0});
@@ -43,6 +51,17 @@ equation
   connect(cylSpin.frame_b, cylBody.frame_a);
   connect(cylSpin.frame_b, spoke.frame_a);
   connect(spoke.frame_b, spokeTip.frame_a);
+
+  // Contact normal, friction force, and finite-plank applicability guard
+  N_cyl = cylBody.frame_a.fy;
+  f_fric = cylBody.frame_a.fx;
+  mu_required = abs(f_fric) / max(N_cyl, Modelica.Constants.eps);
+  frictionReserve = mu_s * N_cyl - abs(f_fric);
+  assert(N_cyl > 0, "Cylinder lost vertical support contact (N_cyl <= 0)");
+  assert(frictionReserve >= 0, "Required static friction exceeds mu_s * N_cyl (cylinder would slip)");
+  when {cylRail.s <= 0, cylRail.s >= L_plank} then
+    terminate("Cylinder reached the edge of the finite plank");
+  end when;
 
   annotation(
     uses(PlanarMechanics(version = "1.7.0"), Modelica(version = "4.1.0")),

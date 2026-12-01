@@ -1,10 +1,18 @@
 # SolLab
 
-Standalone OpenModelica + Python computational laboratory for collaborative physics development by the owner and ChatGPT. It shares the tested runtime of ProLab, but is a separate laboratory and development workspace.
+Open-source (BSD-3-Clause) enhancement ecosystem and computational laboratory for Modelica and OpenModelica, designed for scientifically reliable, composable, interactive, and LLM-authorable physics investigations.
+
+## Entry Points & Documentation
+
+- **Approved Vision & Roadmap:** [docs/VISION.md](docs/VISION.md)
+- **Authoring Cookbook (Modelica + PlanarMechanics + OMEdit):** [docs/AUTHORING-COOKBOOK.md](docs/AUTHORING-COOKBOOK.md)
+- **Active Desktop Workflow (OMEdit 1.28-dev + MCP):** [experiments/planarmechanics-omedit/physics-lab/PHYSICS-LAB.md](experiments/planarmechanics-omedit/physics-lab/PHYSICS-LAB.md) and [OMEDIT-1.28-DEV.md](experiments/planarmechanics-omedit/OMEDIT-1.28-DEV.md)
+- **License & Reuse Policy:** [LICENSE](LICENSE) (BSD-3-Clause) and [docs/REUSE-AND-ATTRIBUTION.md](docs/REUSE-AND-ATTRIBUTION.md)
 
 ## Runtime and scope
 
-- Official OpenModelica Linux image, version 1.27.1, pinned to its observed image digest. The workflow records the digest and checks the compiler version.
+- **Active desktop runtime (Windows):** Isolated OpenModelica `v1.28.0-dev.2213+gc3316fef06.cmake` (Qt Quick 3D animation, camera-preserving MCP `resimulate` on port `3001`) with MSL `4.1.0+maint.om` and `PlanarMechanics 1.7.0` (`8cfd9191`).
+- **Headless CI runtime (Linux Docker):** Official OpenModelica Linux image, version 1.27.1, pinned to its observed image digest. The workflow records the digest and checks the compiler version.
 - Modelica Standard Library 4.1.0 installed via OpenModelica's package manager and checked at image build. The package manager's selected maintenance revision is recorded in msl-install.log; it is not yet an immutable source pin.
 - Python 3, NumPy, SciPy and SymPy from the container distribution; exact installed versions recorded in each run. These packages are not yet immutable version pins.
 - Native .mo and .mos scripts, optional Python analysis. No PhysLab engine, authoring grammar or verification layer.

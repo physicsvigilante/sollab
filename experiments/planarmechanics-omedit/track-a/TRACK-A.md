@@ -1,5 +1,7 @@
 # Track A: from an agent-authored model to an open native OMEdit animation
 
+> **Status (2026-12-01): Archived exploratory evidence.** Per the owner-approved direction ([docs/VISION.md](../../../docs/VISION.md)), Sollab now uses direct `.mo` source authoring via MCP (`createClass` + `setSourceCode`) and manual OMEdit **Simulate with Animation** / camera controls rather than JSON specs or Windows UI Automation. The scripts and evidence below are preserved as historical record.
+
 Goal: an agent authors a PlanarMechanics model, checks and simulates it, and presents the native OMEdit animation without anyone clicking. Camera, zoom, playback and time navigation stay manual by design. Runs on the isolated OpenModelica 1.28-dev sidecar on port 3001 ([OMEDIT-1.28-DEV.md](../OMEDIT-1.28-DEV.md)). No OpenModelica source was modified or built, and nothing was proposed upstream.
 
 ## Result

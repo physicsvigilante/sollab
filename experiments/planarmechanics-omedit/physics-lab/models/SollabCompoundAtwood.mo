@@ -1,4 +1,5 @@
 model SollabCompoundAtwood
+  "Compound Atwood machine with finite pulley rotational inertias (I1=0.02, I2=0.015 kg*m^2); distinct from lab/10 massless IdealRope"
   import SI = Modelica.Units.SI;
   import Shape = Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape;
   import Frames = Modelica.Mechanics.MultiBody.Frames;
@@ -60,7 +61,8 @@ model SollabCompoundAtwood
   model WeightView
     input SI.Position x, yTop;
     parameter Integer rgb[3] = {191, 93, 58};
-    Shape solid(shapeType = "box", r = {x - 0.16, yTop - 0.22, 0},
+    // Advanced.Shape box is centered along widthDirection={0,1,0}, so top face is at r[2] + width/2 = yTop
+    Shape solid(shapeType = "box", r = {x - 0.16, yTop - 0.18, 0},
       length = 0.32, width = 0.36, height = 0.22, color = rgb);
   end WeightView;
 

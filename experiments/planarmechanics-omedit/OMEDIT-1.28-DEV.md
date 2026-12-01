@@ -1,6 +1,6 @@
-# OMEdit 1.28 development build beside 1.27.1
+# OMEdit 1.28 development build (Active Desktop Runtime)
 
-A pinned OpenModelica nightly runs side by side with the project's 1.27.1 installation, in an isolated profile, with its MCP server on port 3001. It is used to evaluate upstream animation behavior and to prototype upstream MCP changes. **1.27.1 remains the project's default runtime.** No binaries are in this repository.
+A pinned OpenModelica 1.28-dev nightly runs in an isolated Windows profile alongside 1.27.1, with its MCP server on port 3001. **Owner-approved (2026-12-01): isolated OpenModelica 1.28-dev is Sollab's active desktop runtime (Qt Quick 3D animation, camera-preserving `resimulate` reuse, 38 MCP tools), while official 1.27.1 remains the headless Linux CI runtime.** No binaries are in this repository.
 
 ## Pinned build
 

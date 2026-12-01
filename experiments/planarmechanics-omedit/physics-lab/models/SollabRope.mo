@@ -1,4 +1,5 @@
 package SollabRope
+  "Exploratory vertically-guided oblique rope prototypes (known wrap-cut and implicit-rail limits; superseded by Milestone 1 Sollab.Ropes.PlanarRope)"
   import SI = Modelica.Units.SI;
   import Shape = Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape;
   import Frames = Modelica.Mechanics.MultiBody.Frames;
@@ -191,7 +192,8 @@ package SollabRope
     RodView seg2(A = {T2_out[1], T2_out[2], 0}, B = {A_end[1], A_end[2], 0});
     ArcWrapView arc1(R = R1, s = -1, center = C1, thetaIn = th1_in, wrap = wrap1);
     ArcWrapView arc2(R = R2, s = 1, center = C2, thetaIn = th2_in, wrap = wrap2);
-    Shape mass1Box(shapeType = "box", r = {P1[1] - 0.14, P1[2] - 0.24, 0}, length = 0.28, width = 0.24, height = 0.20, color = {191, 93, 58});
+    // Advanced.Shape box is centered in widthDirection={0,1,0}, so top face is at r[2] + width/2 = P1[2]
+    Shape mass1Box(shapeType = "box", r = {P1[1] - 0.14, P1[2] - 0.12, 0}, length = 0.28, width = 0.24, height = 0.20, color = {191, 93, 58});
     Shape mass2Box(shapeType = "box", r = {C2[1] - 0.16, C2[2] - R2 - 0.28, 0}, length = 0.32, width = 0.24, height = 0.20, color = {60, 126, 186});
     Shape anchorPin(shapeType = "sphere", r = {A_end[1], A_end[2], 0}, length = 0.1, width = 0.1, height = 0.1, color = {100, 115, 132});
 
@@ -286,7 +288,8 @@ package SollabRope
       rgb = {{92, 113, 139}, {42, 132, 188}, {92, 113, 139}, {42, 132, 188}, {92, 113, 139}, {42, 132, 188}});
     RodView segs[N + 1];
     ArcWrapView arcs[N](R = R, s = s, each nArc = 10);
-    Shape mass0Box(shapeType = "box", r = {x0 - 0.14, y0 - 0.24, 0}, length = 0.28, width = 0.24, height = 0.20, color = {191, 93, 58});
+    // Advanced.Shape box is centered in widthDirection={0,1,0}, so top face is at r[2] + width/2 = y0
+    Shape mass0Box(shapeType = "box", r = {x0 - 0.14, y0 - 0.12, 0}, length = 0.28, width = 0.24, height = 0.20, color = {191, 93, 58});
     Shape movBox[3](r = {{x_mov[1] - 0.15, y_mov[1] - R[2] - 0.24, 0}, {x_mov[2] - 0.15, y_mov[2] - R[4] - 0.24, 0}, {x_mov[3] - 0.15, y_mov[3] - R[6] - 0.24, 0}}, each shapeType = "box", each length = 0.30, each width = 0.22, each height = 0.18, each color = {60, 126, 186});
     Shape ceilingBars[3](r = {{C_fix[1, 1] - 0.22, C_fix[1, 2] + R[1] + 0.08, -0.07}, {C_fix[2, 1] - 0.22, C_fix[2, 2] + R[3] + 0.08, -0.07}, {C_fix[3, 1] - 0.22, C_fix[3, 2] + R[5] + 0.08, -0.07}}, each shapeType = "box", each length = 0.44, each width = 0.08, each height = 0.14, each color = {100, 115, 132});
     Shape anchorPin(shapeType = "sphere", r = {A_end[1], A_end[2], 0}, length = 0.10, width = 0.10, height = 0.10, color = {100, 115, 132});
