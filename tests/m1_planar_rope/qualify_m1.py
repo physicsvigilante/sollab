@@ -1488,10 +1488,15 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
             det = v_msg
     record("Q27", "Sollab.Geometry.placeTangentNode round-trips & invalid-input refusal", ok, det, r_ptn["sim_err"])
 
-    # Q28: InclineFourPulleySpring warm -override (theta, R1..R4), oriented tangents, MA invariant & G1 refusal
+    # Q28: InclineFourPulleySpring warm -override (theta, R1..R4, block/ramp dims, eyeOffsetAlong),
+    # visual seating & exact-stroke spring verification, animate invariance, G1 & finite-footprint refusals
+    r_inc_off = runner.simulate_case(
+        "q28_inc4p_off", "Sollab.Examples.InclineFourPulleySpring",
+        extra_mod="animate=false", stop_time=1.0, intervals=100, tolerance=1e-8,
+    )
     r_inc = runner.simulate_case(
         "q28_inc4p", "Sollab.Examples.InclineFourPulleySpring",
-        extra_mod="animate=false", stop_time=1.0, intervals=100, tolerance=1e-8,
+        extra_mod="animate=true, animateKinematicSpin=false", stop_time=1.0, intervals=100, tolerance=1e-8,
     )
     init_xml_28 = runner.workdir / "q28_inc4p_init.xml"
     exe_28 = runner.workdir / "q28_inc4p.exe"
@@ -1500,21 +1505,41 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
     ok = False
     det = r_inc["sim_msg"]
     q28_metrics: dict[str, Any] = {}
-    if r_inc["success"] and init_xml_28.exists() and exe_28.exists():
+    if r_inc["success"] and r_inc_off["success"] and init_xml_28.exists() and exe_28.exists():
         exe_sha_before = hashlib.sha256(exe_28.read_bytes()).hexdigest()
         tree = ET.parse(init_xml_28)
-        wanted_params = ("theta", "R1", "R2", "R3", "R4", "inclineLength")
+        wanted_params = (
+            "theta", "R1", "R2", "R3", "R4",
+            "inclineLength", "supportLength", "blockLength", "blockHeight", "rampThickness", "eyeOffsetAlong",
+        )
         changeable = {}
         for sv in tree.findall(".//ScalarVariable"):
             name = sv.attrib.get("name", "")
             if name in wanted_params:
                 changeable[name] = sv.attrib.get("isValueChangeable") == "true"
 
+        # Verify animate=true vs animate=false physical invariance
+        rows_inc_off = load_csv(r_inc_off["result_file"])
+        rows_inc_on = load_csv(r_inc["result_file"])
+        v_off, _ = validate_trajectory(rows_inc_off, ["q_block", "y2", "y4", "rope.T"], expected_stop=1.0, expected_dt=0.01, min_samples=101)
+        by_t_off = {round(x["time"], 6): x for x in rows_inc_off}
+        by_t_on = {round(x["time"], 6): x for x in rows_inc_on}
+        ts_28 = sorted(set(by_t_off) & set(by_t_on))
+        anim_diff = finite_max(
+            finite_max([
+                abs(by_t_off[t]["q_block"] - by_t_on[t]["q_block"]),
+                abs(by_t_off[t]["y2"] - by_t_on[t]["y2"]),
+                abs(by_t_off[t]["y4"] - by_t_on[t]["y4"]),
+                abs(by_t_off[t]["rope.T"] - by_t_on[t]["rope.T"]),
+            ])
+            for t in ts_28
+        ) if v_off and len(ts_28) >= 101 else math.nan
+
         trials = [
-            ("nom", None, 0.50),
-            ("theta", "theta=0.72", 0.72),
-            ("R2", "R2=0.35", 0.50),
-            ("comb", "theta=0.72,R1=0.38,R2=0.34,R3=0.30,R4=0.32", 0.72),
+            ("nom", None, 0.50, 0.22, 0.10),
+            ("theta", "theta=0.72", 0.72, 0.22, 0.10),
+            ("R2", "R2=0.35", 0.50, 0.22, 0.10),
+            ("comb", "theta=0.72,R1=0.38,R2=0.34,R3=0.30,R4=0.32,blockLength=0.46,blockHeight=0.28,rampThickness=0.14,eyeOffsetAlong=0.08", 0.72, 0.28, 0.14),
         ]
         trial_ok = True
         trial_msgs = []
@@ -1522,7 +1547,9 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
         max_dir_all = 0.0
         max_ma_all = 0.0
         max_de_all = 0.0
-        for tname, ovr, th_exp in trials:
+        max_seat_all = 0.0
+        max_sp_all = 0.0
+        for tname, ovr, th_exp, bh_exp, rt_exp in trials:
             if ovr is None:
                 csv_t = Path(r_inc["result_file"])
             else:
@@ -1539,10 +1566,14 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
                     continue
             rows_t = load_csv(str(csv_t))
             req_t = [
-                "rope.T", "N_incline", "totalEnergy", "alignedLengthCombo", "y2", "y4", "p2_x",
+                "q_block", "rope.T", "N_incline", "totalEnergy", "alignedLengthCombo", "y2", "y4", "p2_x",
                 "rope.u[1,1]", "rope.u[1,2]", "rope.u[2,1]", "rope.u[2,2]",
                 "rope.u[3,1]", "rope.u[3,2]", "rope.u[4,1]", "rope.u[4,2]",
                 "rope.u[5,1]", "rope.u[5,2]",
+                "blockVis.boxShape.r[1]", "blockVis.boxShape.r[2]",
+                "blockVis.boxShape.lengthDirection[1]", "blockVis.boxShape.lengthDirection[2]",
+                "rampVis.boxShape.r[1]", "rampVis.boxShape.r[2]",
+                "springVis.L",
             ]
             v_ok, v_msg = validate_trajectory(rows_t, req_t, expected_stop=1.0, expected_dt=0.01, min_samples=101)
             if not v_ok:
@@ -1550,6 +1581,7 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
                 trial_msgs.append(f"{tname}:{v_msg}")
                 continue
             ct, st = math.cos(th_exp), math.sin(th_exp)
+            nx, ny = -st, ct
             dir_err = finite_max(
                 finite_max([
                     abs(x["rope.u[1,1]"] - ct), abs(x["rope.u[1,2]"] - st),
@@ -1557,9 +1589,21 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
                     abs(x["rope.u[3,1]"]), abs(x["rope.u[3,2]"] - 1.0),
                     abs(x["rope.u[4,1]"]), abs(x["rope.u[4,2]"] + 1.0),
                     abs(x["rope.u[5,1]"]), abs(x["rope.u[5,2]"] - 1.0),
+                    abs(x["blockVis.boxShape.lengthDirection[1]"] - ct),
+                    abs(x["blockVis.boxShape.lengthDirection[2]"] - st),
                 ])
                 for x in rows_t
             )
+            # Reconstruct exact normal gap between block bottom face and ramp top face
+            seat_gap = finite_max(
+                abs(
+                    (x["blockVis.boxShape.r[1]"] * nx + x["blockVis.boxShape.r[2]"] * ny - bh_exp / 2.0)
+                    - (x["rampVis.boxShape.r[1]"] * nx + x["rampVis.boxShape.r[2]"] * ny + rt_exp / 2.0)
+                )
+                for x in rows_t
+            )
+            # Spring coil length must equal exact physical stroke q_block even when eyeOffsetAlong != 0
+            spring_err = finite_max(abs(x["springVis.L"] - x["q_block"]) for x in rows_t)
             e0 = rows_t[0]["totalEnergy"]
             de = finite_max(abs(x["totalEnergy"] - e0) for x in rows_t)
             ma0 = rows_t[0]["alignedLengthCombo"]
@@ -1572,8 +1616,12 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
             max_dir_all = finite_max([max_dir_all, dir_err])
             max_ma_all = finite_max([max_ma_all, dma])
             max_de_all = finite_max([max_de_all, de])
+            max_seat_all = finite_max([max_seat_all, seat_gap])
+            max_sp_all = finite_max([max_sp_all, spring_err])
             t_pass = (
                 check_finite_bound(dir_err, 1e-12)
+                and check_finite_bound(seat_gap, 1e-12)
+                and check_finite_bound(spring_err, 1e-12)
                 and check_finite_bound(de, 1e-5)
                 and check_finite_bound(dma, 1e-7)
                 and math.isfinite(min_T) and min_T > 1.0
@@ -1581,9 +1629,9 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
                 and dy2 > 0.01 and dy4 > 0.01
             )
             trial_ok = trial_ok and t_pass
-            trial_msgs.append(f"{tname}:dir={dir_err:.1e},ma={dma:.1e},dE={de:.1e}({'OK' if t_pass else 'BAD'})")
+            trial_msgs.append(f"{tname}:dir={dir_err:.1e},seat={seat_gap:.1e},sp={spring_err:.1e},dE={de:.1e}({'OK' if t_pass else 'BAD'})")
 
-        # G1 wrong-station refusal on same compiled binary (inclineLength=1.0 < s0=1.2)
+        # G1 wrong-station refusal on same compiled binary (inclineLength=1.0 < s0=1.2; footprint still inside supportLength=2.5)
         g1_csv = runner.workdir / "q28_g1_bad_res.csv"
         if g1_csv.exists():
             g1_csv.unlink()
@@ -1603,6 +1651,28 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
             ["pulley 1 station must stay strictly ahead of initial rope eye"],
             require_init_failure=True,
         )
+
+        # Isolated finite-footprint refusal (supportLength=1.30 < s0+blockLength/2=1.37; G1 still satisfied at inclineLength=3.0)
+        fp_csv = runner.workdir / "q28_fp_bad_res.csv"
+        if fp_csv.exists():
+            fp_csv.unlink()
+        proc_fp = subprocess.run(
+            [str(exe_28), "-override=supportLength=1.30", "-stopTime=0.1", f"-r={fp_csv}"],
+            cwd=str(runner.workdir), capture_output=True, text=True, env=runner.env, timeout=60,
+        )
+        fp_rec = {
+            "success": proc_fp.returncode == 0,
+            "build_failed": False,
+            "sim_msg": proc_fp.stdout,
+            "sim_err": proc_fp.stderr,
+            "result_file": str(fp_csv) if fp_csv.exists() else "",
+        }
+        fp_ok, fp_msg = check_refusal(
+            fp_rec,
+            ["initial block footprint lies outside drawn finite support"],
+            require_init_failure=True,
+        )
+
         exe_sha_after = hashlib.sha256(exe_28.read_bytes()).hexdigest()
         r2_shift_ok = (
             "nom" in p2x_by_trial and "R2" in p2x_by_trial
@@ -1610,25 +1680,126 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
         )
         ok = (
             all(changeable.values()) and len(changeable) == len(wanted_params)
+            and check_finite_bound(anim_diff, 1e-12)
             and exe_sha_before == exe_sha_after
-            and trial_ok and r2_shift_ok and g1_ok and r_inc["sim_err"] == ""
+            and trial_ok and r2_shift_ok and g1_ok and fp_ok and r_inc["sim_err"] == ""
         )
         q28_metrics = {
             "changeable": changeable,
+            "anim_diff": anim_diff,
             "exe_sha_unchanged": exe_sha_before == exe_sha_after,
             "max_dir_err": max_dir_all,
+            "max_seat_gap_m": max_seat_all,
+            "max_spring_stroke_err_m": max_sp_all,
             "max_ma_drift_m": max_ma_all,
             "max_dE_J": max_de_all,
             "p2_x_shift_R2_m": (p2x_by_trial["R2"] - p2x_by_trial["nom"]) if ("nom" in p2x_by_trial and "R2" in p2x_by_trial) else math.nan,
             "g1_refused": g1_ok,
+            "footprint_refused": fp_ok,
         }
         det = (
-            f"6/6 changeable, sha_same={exe_sha_before == exe_sha_after}, "
-            f"R2_p2x_shift={q28_metrics['p2_x_shift_R2_m']:.4f}m, "
-            f"G1_refused={g1_ok} ({g1_msg}); " + "; ".join(trial_msgs)
+            f"11/11 changeable, anim_diff={anim_diff:.1e}, sha_same={exe_sha_before == exe_sha_after}, "
+            f"R2_shift={q28_metrics['p2_x_shift_R2_m']:.4f}m, G1={g1_ok}, fp={fp_ok}; " + "; ".join(trial_msgs)
         )
-    record("Q28", "InclineFourPulleySpring warm -override (theta, R1..R4), MA invariant & G1 guard",
+    record("Q28", "InclineFourPulleySpring warm -override, BoxView/SpringView seating, G1 & footprint guards",
            ok, det, r_inc["sim_err"], metrics=q28_metrics)
+
+    # Q29: WedgeMultiPulleySprings animate invariance, unrotated-rail BoxView seating & dual SpringView coils
+    r_w_off = runner.simulate_case(
+        "q29_wedge_off", "Sollab.Examples.WedgeMultiPulleySprings",
+        extra_mod="animate=false", stop_time=2.0, intervals=200, tolerance=1e-8,
+    )
+    r_w_on = runner.simulate_case(
+        "q29_wedge_on", "Sollab.Examples.WedgeMultiPulleySprings",
+        extra_mod="animate=true, animateKinematicSpin=false", stop_time=2.0, intervals=200, tolerance=1e-8,
+    )
+    ok = False
+    det = r_w_on["sim_msg"]
+    q29_metrics: dict[str, Any] = {}
+    if r_w_off["success"] and r_w_on["success"]:
+        rows_wo = load_csv(r_w_off["result_file"])
+        rows_wn = load_csv(r_w_on["result_file"])
+        req_w = [
+            "x_wedge", "s_A", "y_B", "y_C", "rope.T", "N_floor", "N_incline", "totalEnergy",
+            "blockAVis.boxShape.r[1]", "blockAVis.boxShape.r[2]",
+            "blockAVis.boxShape.lengthDirection[1]", "blockAVis.boxShape.lengthDirection[2]",
+            "wedgeSlopeVis.boxShape.r[1]", "wedgeSlopeVis.boxShape.r[2]",
+            "wallSpringVis.L", "inclineSpringVis.L",
+        ]
+        v1, m1 = validate_trajectory(rows_wo, ["x_wedge", "s_A", "y_B", "y_C", "rope.T"], expected_stop=2.0, expected_dt=0.01, min_samples=201)
+        v2, m2 = validate_trajectory(rows_wn, req_w, expected_stop=2.0, expected_dt=0.01, min_samples=201)
+        if v1 and v2:
+            bo = {round(x["time"], 6): x for x in rows_wo}
+            bn = {round(x["time"], 6): x for x in rows_wn}
+            ts_w = sorted(set(bo) & set(bn))
+            w_anim_t0_diff = finite_max([
+                abs(rows_wo[0]["x_wedge"] - rows_wn[0]["x_wedge"]),
+                abs(rows_wo[0]["s_A"] - rows_wn[0]["s_A"]),
+                abs(rows_wo[0]["y_B"] - rows_wn[0]["y_B"]),
+                abs(rows_wo[0]["y_C"] - rows_wn[0]["y_C"]),
+                abs(rows_wo[0]["rope.T"] - rows_wn[0]["rope.T"]),
+            ])
+            w_anim_diff = finite_max(
+                finite_max([
+                    abs(bo[t]["x_wedge"] - bn[t]["x_wedge"]),
+                    abs(bo[t]["s_A"] - bn[t]["s_A"]),
+                    abs(bo[t]["y_B"] - bn[t]["y_B"]),
+                    abs(bo[t]["y_C"] - bn[t]["y_C"]),
+                    abs(bo[t]["rope.T"] - bn[t]["rope.T"]),
+                ])
+                for t in ts_w
+            )
+            e0 = rows_wn[0]["totalEnergy"]
+            de_w = finite_max(abs(x["totalEnergy"] - e0) for x in rows_wn)
+            # Unrotated massA.frame_a must render blockAVis oriented at 3-4-5 slope {0.8, 0.6}, seated flush on wedgeSlopeVis
+            slope_dir_err = finite_max(
+                finite_max([
+                    abs(x["blockAVis.boxShape.lengthDirection[1]"] - 0.8),
+                    abs(x["blockAVis.boxShape.lengthDirection[2]"] - 0.6),
+                ])
+                for x in rows_wn
+            )
+            # Slope normal is {-0.6, 0.8}; blockAVis height=0.22 (bottom at -0.11), wedgeSlopeVis height=0.08 (top at +0.04)
+            w_seat_gap = finite_max(
+                abs(
+                    (x["blockAVis.boxShape.r[1]"] * (-0.6) + x["blockAVis.boxShape.r[2]"] * 0.8 - 0.11)
+                    - (x["wedgeSlopeVis.boxShape.r[1]"] * (-0.6) + x["wedgeSlopeVis.boxShape.r[2]"] * 0.8 + 0.04)
+                )
+                for x in rows_wn
+            )
+            w_sp_err = finite_max(
+                finite_max([
+                    abs(x["wallSpringVis.L"] - (1.4 + x["x_wedge"])),
+                    abs(x["inclineSpringVis.L"] - x["s_A"]),
+                ])
+                for x in rows_wn
+            )
+            ok = (
+                len(ts_w) >= 201
+                and check_finite_bound(w_anim_t0_diff, 1e-12)
+                and check_finite_bound(w_anim_diff, 1e-9)
+                and check_finite_bound(de_w, 1e-5)
+                and check_finite_bound(slope_dir_err, 1e-12)
+                and check_finite_bound(w_seat_gap, 1e-12)
+                and check_finite_bound(w_sp_err, 1e-12)
+                and r_w_on["sim_err"] == ""
+            )
+            q29_metrics = {
+                "anim_t0_diff": w_anim_t0_diff,
+                "anim_diff": w_anim_diff,
+                "max_dE_J": de_w,
+                "slope_dir_err": slope_dir_err,
+                "seat_gap_m": w_seat_gap,
+                "spring_len_err_m": w_sp_err,
+            }
+            det = (
+                f"2s: anim_t0={w_anim_t0_diff:.1e}, anim_diff={w_anim_diff:.1e}, |dE|={de_w:.2e} J, "
+                f"slope_dir={slope_dir_err:.1e}, seat_gap={w_seat_gap:.1e}, spring_err={w_sp_err:.1e}"
+            )
+        else:
+            det = f"traj invalid: off={m1}, on={m2}"
+    record("Q29", "WedgeMultiPulleySprings animate invariance, unrotated-rail BoxView & dual SpringView",
+           ok, det, r_w_on["sim_err"], metrics=q29_metrics)
 
     return results
 

@@ -91,29 +91,37 @@ model WedgeMultiPulleySprings
     radius = 0.04, color = {95, 110, 128},
     A = {wedge.frame_a.x + 3.2, 0.0, -0.05},
     B = {wedge.frame_a.x + 3.2, 2.4, -0.05}) if animate;
-  Sollab.Visualizers.RodView wedgeSlopeVis(
-    radius = 0.04, color = {95, 110, 128},
-    A = {wedge.frame_a.x, 0.0, -0.05},
-    B = {wedge.frame_a.x + 3.2, 2.4, -0.05}) if animate;
+  Sollab.Visualizers.BoxView wedgeSlopeVis(
+    length = 4.0, height = 0.08, depth = 0.24,
+    centerLocal = {2.0, -0.04, -0.02},
+    color = {95, 110, 128},
+    x = wedge.frame_a.x,
+    y = 0.0,
+    phi = Modelica.Math.atan2(0.6, 0.8)) if animate;
   Sollab.Visualizers.RodView apexPostVis(
     radius = 0.03, color = {95, 110, 128},
     A = {wedge.frame_a.x + 3.2, 2.4, -0.05},
     B = {apexPulleyArm.frame_b.x, apexPulleyArm.frame_b.y, -0.05}) if animate;
 
-  Sollab.Visualizers.RodView wallSpringVis(
-    radius = 0.035, color = {68, 152, 92},
+  Sollab.Visualizers.SpringView wallSpringVis(
+    coilRadius = 0.055, wireRadius = 0.012, windings = 8,
+    color = {68, 152, 92},
     A = {-1.4, 0.0, 0.0},
     B = {wedge.frame_a.x, 0.0, 0.0}) if animate;
-  Sollab.Visualizers.RodView inclineSpringVis(
-    radius = 0.03, color = {68, 152, 92},
+  Sollab.Visualizers.SpringView inclineSpringVis(
+    coilRadius = 0.048, wireRadius = 0.011, windings = 7,
+    color = {68, 152, 92},
+    fallbackDir = {0.8, 0.6, 0.0},
     A = {inclineOrigin.frame_b.x, inclineOrigin.frame_b.y, 0.0},
     B = {massA.frame_a.x, massA.frame_a.y, 0.0}) if animate;
 
-  Sollab.Visualizers.WeightView blockAVis(
-    width = 0.30, height = 0.24, depth = 0.22,
+  Sollab.Visualizers.BoxView blockAVis(
+    length = 0.30, height = 0.22, depth = 0.22,
+    centerLocal = {0.0, 0.11, 0.0},
     color = {191, 93, 58},
     x = massA.frame_a.x,
-    yTop = massA.frame_a.y + 0.12) if animate;
+    y = massA.frame_a.y,
+    phi = Modelica.Math.atan2(0.6, 0.8)) if animate;
   Sollab.Visualizers.WeightView blockBVis(
     width = 0.34, height = 0.26, depth = 0.22,
     color = {60, 126, 186},

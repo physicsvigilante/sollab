@@ -29,6 +29,14 @@ model InclineFourPulleySpring
   parameter SI.Length L_spring0 = 0.90 "Axial incline spring unstretched length";
   parameter SI.Acceleration g = 9.81 "Gravity magnitude";
 
+  // --- Runtime-editable schematic display & finite support dimensions (zero change to mechanics) ---
+  parameter SI.Length blockLength(min = 0.05) = 0.34 "Block length along incline (schematic visual outline)";
+  parameter SI.Length blockHeight(min = 0.05) = 0.22 "Block height normal to incline (schematic visual outline)";
+  parameter SI.Length blockDepth(min = 0.05) = 0.22 "Block out-of-plane z depth";
+  parameter SI.Length rampThickness(min = 0.02) = 0.10 "Incline support plate thickness";
+  parameter SI.Length supportLength(min = 0.2) = 2.50
+    "Uphill extent of drawn finite incline plate (< inclineLength - R1 to clear pulley 1)";
+
   parameter Boolean animate = true "Enable native 3D visualization" annotation(Evaluate = true);
   parameter Boolean animateKinematicSpin = true "Show visual-only kinematic pulley marker spin" annotation(Evaluate = true);
 
@@ -76,7 +84,11 @@ model InclineFourPulleySpring
     animate = false);
   Trans.Spring inclineSpring(c = k_spring, s_rel0 = L_spring0);
   PM.Parts.Body blockMass(m = m_block, I = 0, animate = false);
-  PM.Parts.FixedTranslation blockEye(r = {eyeOffsetAlong, h_attach}, animate = false);
+  PM.Parts.FixedTranslation blockEye(
+    r = {eyeOffsetAlong, h_attach},
+    animate = animate,
+    width = 0.024,
+    color = {70, 82, 96});
   PM.Parts.FixedTranslation pulley1Mount(r = {inclineLength, h_attach + sRoute[1] * R1}, animate = false);
 
   // --- Part B: Downstream grounded supports & vertical rails positioned from placeTangentNode ---
@@ -112,20 +124,59 @@ model InclineFourPulleySpring
     animate = animate,
     animateKinematicSpin = animateKinematicSpin);
 
-  // --- Pure one-way native 3D visualizers (world-aligned WeightView pending Milestone 2 rotated block visual) ---
-  Sollab.Visualizers.RodView rampVis(
-    radius = 0.045, color = {95, 110, 128},
-    A = {inclineOrigin[1], inclineOrigin[2], -0.05},
-    B = {inclineOrigin[1] + inclineLength * cos(theta), inclineOrigin[2] + inclineLength * sin(theta), -0.05}) if animate;
-  Sollab.Visualizers.RodView springVis(
-    radius = 0.032, color = {46, 138, 92},
-    A = {inclineOrigin[1] - h_attach * sin(theta), inclineOrigin[2] + h_attach * cos(theta), 0.0},
-    B = {blockEye.frame_b.x, blockEye.frame_b.y, 0.0}) if animate;
-  Sollab.Visualizers.WeightView blockVis(
-    width = 0.34, height = 0.22, depth = 0.22,
+  // --- Pure one-way native 3D visualizers (COM-centered block, flush support plate at -H/2, exact-stroke coil) ---
+  Sollab.Visualizers.BoxView rampVis(
+    length = supportLength + blockLength / 2.0,
+    height = rampThickness,
+    depth = blockDepth + 0.04,
+    centerLocal = {(supportLength - blockLength / 2.0) / 2.0, -blockHeight / 2.0 - rampThickness / 2.0, 0.0},
+    color = {95, 110, 128},
+    x = inclineOrigin[1],
+    y = inclineOrigin[2],
+    phi = theta) if animate;
+  Sollab.Visualizers.BoxView springStopVis(
+    length = 0.04,
+    height = blockHeight,
+    depth = blockDepth,
+    centerLocal = {-blockLength / 2.0 - 0.02, 0.0, 0.0},
+    color = {78, 92, 108},
+    x = inclineOrigin[1],
+    y = inclineOrigin[2],
+    phi = theta) if animate;
+  Sollab.Visualizers.RodView pulley1BracketVis(
+    radius = 0.022,
+    color = {82, 96, 112},
+    A = {
+      inclineOrigin[1] + supportLength * cos(theta) + (blockHeight / 2.0 + rampThickness / 2.0) * sin(theta),
+      inclineOrigin[2] + supportLength * sin(theta) - (blockHeight / 2.0 + rampThickness / 2.0) * cos(theta),
+      -0.05
+    },
+    B = {pulley1Mount.frame_b.x, pulley1Mount.frame_b.y, -0.05}) if animate;
+  Sollab.Visualizers.SpringView springVis(
+    coilRadius = 0.055,
+    wireRadius = 0.012,
+    windings = 8,
+    color = {46, 138, 92},
+    fallbackDir = {cos(theta), sin(theta), 0.0},
+    A = {
+      inclineOrigin[1] - (blockLength / 2.0) * cos(theta),
+      inclineOrigin[2] - (blockLength / 2.0) * sin(theta),
+      0.0
+    },
+    B = {
+      blockMass.frame_a.x - (blockLength / 2.0) * cos(theta),
+      blockMass.frame_a.y - (blockLength / 2.0) * sin(theta),
+      0.0
+    }) if animate;
+  Sollab.Visualizers.BoxView blockVis(
+    length = blockLength,
+    height = blockHeight,
+    depth = blockDepth,
+    centerLocal = {0.0, 0.0, 0.0},
     color = {178, 86, 52},
     x = blockMass.frame_a.x,
-    yTop = blockMass.frame_a.y + 0.14) if animate;
+    y = blockMass.frame_a.y,
+    phi = blockMass.frame_a.phi) if animate;
   Sollab.Visualizers.WeightView weight2Vis(
     width = 0.32, height = 0.26, depth = 0.22,
     color = {58, 120, 182},
@@ -165,8 +216,8 @@ initial equation
   // G1 forward-station guard: prevent starting on the opposite tangent branch behind pulley 1
   assert(inclineLength - (s0 + eyeOffsetAlong) > rope.minLegLength,
     "InclineFourPulleySpring: pulley 1 station must stay strictly ahead of initial rope eye along incline");
-  assert(s0 >= 0 and s0 <= inclineLength,
-    "InclineFourPulleySpring: initial slider position s0 lies outside the drawn finite incline [0, inclineLength]");
+  assert(s0 >= 0 and s0 + blockLength / 2.0 <= supportLength,
+    "InclineFourPulleySpring: initial block footprint lies outside drawn finite support [0, supportLength]");
 
 equation
   // Mechanical composition (zero problem-specific equations of motion)
@@ -190,11 +241,11 @@ equation
   connect(mass4.frame_a, rope.frame_pulley[4]);
   connect(fixAnchor.frame, rope.frame_end);
 
-  // Runtime forward-station, finite-incline, and contact-support admissibility
+  // Runtime forward-station, finite-support footprint, and contact-support admissibility
   assert(inclineLength - (q_block + eyeOffsetAlong) > rope.minLegLength,
     "InclineFourPulleySpring: rope eye reached or passed pulley 1 station along incline");
-  assert(q_block >= 0 and q_block <= inclineLength,
-    "InclineFourPulleySpring: slider exited drawn finite incline [0, inclineLength]");
+  assert(q_block >= 0 and q_block + blockLength / 2.0 <= supportLength,
+    "InclineFourPulleySpring: block footprint exited drawn finite support [0, supportLength]");
   assert(N_incline > 0,
     "InclineFourPulleySpring: block lifted off incline (N_incline <= 0)");
 
@@ -215,7 +266,11 @@ the incline and spans 2–5 identically vertical without recompilation, while ke
 <code>PlanarRope</code>'s default same-plane admissibility guards active.</p>
 <p>Note: Because <code>PlanarRope</code> uses default <code>useInitialLength = true</code>,
 sweeping <code>theta</code> or <code>R1..R4</code> keeps the initial pose fixed and recomputes
-the inferred inextensible length <code>L0</code>. The block visual currently uses world-aligned
-<code>WeightView</code> pending Milestone 2 frame-aligned ramp/block visuals.</p>
+the inferred inextensible length <code>L0</code>. The sliding block is COM-centered on the
+prismatic guide datum via <code>Sollab.Visualizers.BoxView</code>, the support plate top face
+sits flush at <code>-blockHeight/2</code> and stops at <code>supportLength</code> to clear
+pulley 1 (with an overhanging bracket), <code>blockEye</code> renders the true rope eye offset,
+and <code>Sollab.Visualizers.SpringView</code> renders the axial spring coil at exact stroke
+<code>q_block</code>.</p>
 </html>"));
 end InclineFourPulleySpring;

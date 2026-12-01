@@ -59,7 +59,27 @@ Avoid calculating world coordinates and wrap-offset signs by hand. Combine nativ
 
 ---
 
-## 4. Verification Discipline (Right-Sized, Fail-Closed)
+## 4. Native Visualization & Contact-Datum Conventions
+
+Build reusable geometry primitives once instead of re-deriving rotated coordinates and `Advanced.Shape` axis mappings in every model:
+
+1. **Declare four facts once per body/support:** *Owner* (which physical frame owns the geometry), *Reference datum* (COM vs. contact surface vs. pivot), *Dimensions* (physical vs. schematic display size), and *Ports* (local coordinates of actual loaded attachments).
+2. **`Sollab.Visualizers.BoxView(x, y, phi, length, height, depth, centerLocal, color)`:**
+   - Zero-load planar box driven directly by `(x, y, phi)` (no `outer PlanarWorld`, works directly with `if animate;` without conditional `connect(...)`).
+   - Bind `phi = body.frame_a.phi` on frame-aligned inclines/bodies, or `phi = atan2(rail.e0[2], rail.e0[1])` on unrotated rails (`WedgeMultiPulleySprings`).
+   - **Contact-datum seating:** Keep the block and support aligned to one declared plane — either COM-centered block (`centerLocal = {0, 0, 0}`) with support plate top face at `-blockHeight/2`, or surface-seated block (`centerLocal = {0, height/2, 0}`) with support plate top face at `0` (`centerLocal = {L/2, -thickness/2, z}`). Never center a ramp rod on the block's contact line.
+   - **Support vs. pulley clearance (`V5`):** Separate `supportLength` from `pulleyStation` (`pulleyStation > supportLength + R1 + clearance`) and draw an overhanging mount bracket so the ramp plate never intersects the apex sheave.
+3. **`Sollab.Visualizers.SpringView(A[3], B[3], coilRadius, wireRadius, windings, color)`:**
+   - Zero-load helical coil matching `RodView`'s endpoint API; sets `widthDirection = {0, 0, 1}` (well-conditioned for horizontal, inclined, and vertical 2D spans) and maps `coilRadius -> width`, `wireRadius -> height` for OpenModelica's OSG (`1.27.1`) and Qt Quick 3D (`1.28-dev`) spring mesh generators.
+   - Drive endpoints from the spring's own coordinate/mount stations (never from an unrelated eccentric rope eye), with positive signed installed span.
+4. **Native reuse & three traps to avoid:**
+   - Reuse `PlanarMechanics.Visualizers.Advanced.{Arrow, DoubleArrow, CoordinateSystem}` for vectors/frames, `FixedTranslation(animate = true)` for actual loaded offset pins/rods, and `PlanarMechanics.Parts.Body(sphere(shapeType = "box", ...))` (or `PlanarToMultiBody + FixedShape` on one owner) when zero extra wrappers are preferred.
+   - For rolling disks/cylinders, drive position and **solved absolute `phi`** directly with an explicit contrasting spoke (Qt Quick 3D ignores `extra` spin stripes on cylinders). Keep `SheaveView` strictly for rope sheaves (due to sagitta clearance).
+   - **Traps:** Never use MSL `FixedShape2` for free springs (it transfers wrench); never choose `PlanarMechanics.Parts.Spring` just for coil graphics (it applies world-Cartesian `c_x, c_y` forces); avoid MSL `Rectangle`/`Surface` in OMEdit (open upstream issue #8076).
+
+---
+
+## 5. Verification Discipline (Right-Sized, Fail-Closed)
 
 - **Every new physical component or non-trivial model:** Verify against an independent analytical or numerical oracle (energy conservation, momentum conservation, constraint residual, reaction signs, and `animate = false` physical invariance).
 - **Domain admissibility:** Never trust `LOG_SUCCESS` alone. Assert positive tension (`T > 0`) for taut ropes, positive normal (`N > 0`) and static friction reserve (`mu_s * N >= |f|`) for rolling/resting contacts, and explicit termination/refusal at finite-surface edges or wrap boundaries.
