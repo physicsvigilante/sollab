@@ -1,0 +1,142 @@
+{
+ "name": "SollabCoupledPendulums",
+ "experiment": "StartTime = 0, StopTime = 8, Interval = 0.01, Tolerance = 1e-09",
+ "components": [
+  {
+   "name": "planarWorld",
+   "class": "PlanarMechanics.PlanarWorld",
+   "x": -100,
+   "y": 60,
+   "mods": {
+    "animateWorld": "false"
+   }
+  },
+  {
+   "name": "support1",
+   "class": "PlanarMechanics.Parts.Fixed",
+   "x": -100,
+   "y": 20,
+   "mods": {
+    "r": "{0,0}"
+   }
+  },
+  {
+   "name": "support2",
+   "class": "PlanarMechanics.Parts.Fixed",
+   "x": -100,
+   "y": -30,
+   "mods": {
+    "r": "{0.6,0}"
+   }
+  },
+  {
+   "name": "hinge1",
+   "class": "PlanarMechanics.Joints.Revolute",
+   "x": -60,
+   "y": 20,
+   "mods": {
+    "phi.start": "0.1",
+    "phi.fixed": "true",
+    "w.start": "0",
+    "w.fixed": "true"
+   }
+  },
+  {
+   "name": "hinge2",
+   "class": "PlanarMechanics.Joints.Revolute",
+   "x": -60,
+   "y": -30,
+   "mods": {
+    "phi.start": "0",
+    "phi.fixed": "true",
+    "w.start": "0",
+    "w.fixed": "true"
+   }
+  },
+  {
+   "name": "rod1",
+   "class": "PlanarMechanics.Parts.FixedTranslation",
+   "x": -20,
+   "y": 20,
+   "mods": {
+    "r": "{0,-0.8}"
+   }
+  },
+  {
+   "name": "rod2",
+   "class": "PlanarMechanics.Parts.FixedTranslation",
+   "x": -20,
+   "y": -30,
+   "mods": {
+    "r": "{0,-0.8}"
+   }
+  },
+  {
+   "name": "bob1",
+   "class": "PlanarMechanics.Parts.Body",
+   "x": 20,
+   "y": 20,
+   "mods": {
+    "m": "1",
+    "I": "0"
+   }
+  },
+  {
+   "name": "bob2",
+   "class": "PlanarMechanics.Parts.Body",
+   "x": 20,
+   "y": -30,
+   "mods": {
+    "m": "1",
+    "I": "0"
+   }
+  },
+  {
+   "name": "spring",
+   "class": "PlanarMechanics.Parts.Spring",
+   "x": 60,
+   "y": -5,
+   "mods": {
+    "c_x": "8",
+    "c_y": "0",
+    "c_phi": "0",
+    "s_relx0": "0.6",
+    "s_rely0": "0"
+   }
+  }
+ ],
+ "connections": [
+  [
+   "support1.frame",
+   "hinge1.frame_a"
+  ],
+  [
+   "hinge1.frame_b",
+   "rod1.frame_a"
+  ],
+  [
+   "rod1.frame_b",
+   "bob1.frame_a"
+  ],
+  [
+   "support2.frame",
+   "hinge2.frame_a"
+  ],
+  [
+   "hinge2.frame_b",
+   "rod2.frame_a"
+  ],
+  [
+   "rod2.frame_b",
+   "bob2.frame_a"
+  ],
+  [
+   "bob1.frame_a",
+   "spring.frame_a"
+  ],
+  [
+   "bob2.frame_a",
+   "spring.frame_b"
+  ]
+ ]
+}

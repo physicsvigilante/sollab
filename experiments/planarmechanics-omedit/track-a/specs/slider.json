@@ -1,0 +1,76 @@
+{
+  "name": "SollabSlider",
+  "components": [
+    {
+      "name": "planarWorld",
+      "class": "PlanarMechanics.PlanarWorld",
+      "x": -90,
+      "y": 50,
+      "mods": {
+        "animateWorld": "false"
+      }
+    },
+    {
+      "name": "support",
+      "class": "PlanarMechanics.Parts.Fixed",
+      "x": -90,
+      "y": 0
+    },
+    {
+      "name": "slider",
+      "class": "PlanarMechanics.Joints.Prismatic",
+      "x": -40,
+      "y": 0,
+      "mods": {
+        "r": "{1,0}",
+        "s.start": "0.5",
+        "s.fixed": "true",
+        "v.start": "0",
+        "v.fixed": "true"
+      }
+    },
+    {
+      "name": "cart",
+      "class": "PlanarMechanics.Parts.Body",
+      "x": 10,
+      "y": 0,
+      "mods": {
+        "m": "1.5",
+        "I": "0"
+      }
+    },
+    {
+      "name": "spring",
+      "class": "PlanarMechanics.Parts.SpringDamper",
+      "x": -40,
+      "y": -40,
+      "mods": {
+        "c_x": "20",
+        "c_y": "0",
+        "c_phi": "0",
+        "d_x": "0.6",
+        "d_y": "0",
+        "d_phi": "0"
+      }
+    }
+  ],
+  "connections": [
+    [
+      "support.frame",
+      "slider.frame_a"
+    ],
+    [
+      "slider.frame_b",
+      "cart.frame_a"
+    ],
+    [
+      "support.frame",
+      "spring.frame_a"
+    ],
+    [
+      "slider.frame_b",
+      "spring.frame_b"
+    ]
+  ],
+  "experiment": "StartTime = 0, StopTime = 6, Interval = 0.01, Tolerance = 1e-09"
+}

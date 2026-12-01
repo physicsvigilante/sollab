@@ -1,0 +1,97 @@
+{
+ "name": "SollabCartPendulum",
+ "experiment": "StartTime = 0, StopTime = 8, Interval = 0.01, Tolerance = 1e-09",
+ "components": [
+  {
+   "name": "planarWorld",
+   "class": "PlanarMechanics.PlanarWorld",
+   "x": -100,
+   "y": 60,
+   "mods": {
+    "animateWorld": "false"
+   }
+  },
+  {
+   "name": "support",
+   "class": "PlanarMechanics.Parts.Fixed",
+   "x": -100,
+   "y": 0
+  },
+  {
+   "name": "rail",
+   "class": "PlanarMechanics.Joints.Prismatic",
+   "x": -60,
+   "y": 0,
+   "mods": {
+    "r": "{1,0}",
+    "s.start": "0",
+    "s.fixed": "true",
+    "v.start": "0",
+    "v.fixed": "true"
+   }
+  },
+  {
+   "name": "cart",
+   "class": "PlanarMechanics.Parts.Body",
+   "x": -20,
+   "y": 30,
+   "mods": {
+    "m": "2",
+    "I": "0"
+   }
+  },
+  {
+   "name": "hinge",
+   "class": "PlanarMechanics.Joints.Revolute",
+   "x": -20,
+   "y": 0,
+   "mods": {
+    "phi.start": "0.0873",
+    "phi.fixed": "true",
+    "w.start": "0",
+    "w.fixed": "true"
+   }
+  },
+  {
+   "name": "rod",
+   "class": "PlanarMechanics.Parts.FixedTranslation",
+   "x": 20,
+   "y": 0,
+   "mods": {
+    "r": "{0,-0.8}"
+   }
+  },
+  {
+   "name": "bob",
+   "class": "PlanarMechanics.Parts.Body",
+   "x": 60,
+   "y": 0,
+   "mods": {
+    "m": "0.5",
+    "I": "0"
+   }
+  }
+ ],
+ "connections": [
+  [
+   "support.frame",
+   "rail.frame_a"
+  ],
+  [
+   "rail.frame_b",
+   "cart.frame_a"
+  ],
+  [
+   "rail.frame_b",
+   "hinge.frame_a"
+  ],
+  [
+   "hinge.frame_b",
+   "rod.frame_a"
+  ],
+  [
+   "rod.frame_b",
+   "bob.frame_a"
+  ]
+ ]
+}
