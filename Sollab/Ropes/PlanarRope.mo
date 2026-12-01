@@ -1,0 +1,340 @@
+within Sollab.Ropes;
+model PlanarRope
+  "Massless, taut, ideal, explicitly routed planar rope composable with PlanarMechanics.Interfaces.Frame_a"
+  import SI = Modelica.Units.SI;
+  import PM = PlanarMechanics;
+  import Modelica.Constants.pi;
+  import Modelica.Math.atan2;
+
+  // --- Structural parameters (fixed at compile time for Pantelides hygiene) ---
+  parameter Integer nPulleys(min = 0) = 1
+    "Number of guide pulleys along the route (0 = direct taut tether)"
+    annotation(Evaluate = true);
+  parameter Integer s[nPulleys] = fill(-1, nPulleys)
+    "Wrap sense per pulley: +1 = CCW, -1 = CW"
+    annotation(Evaluate = true);
+  parameter Boolean useInitialLength = true
+    "true: infer inextensible length L0 from t=0 pose; false: prescribe L0 = L_fixed"
+    annotation(Evaluate = true);
+  parameter Boolean stopAtDomainBoundary = false
+    "false: fail-closed assert(false) on boundary exit; true: controlled terminate()"
+    annotation(Evaluate = true);
+  parameter Boolean checkTaut = true
+    "Enforce positive rope tension (T > 0)"
+    annotation(Evaluate = true);
+  parameter Boolean animate = true
+    "Enable native 3D visualization of rope spans, wrap arcs, and sheaves"
+    annotation(Evaluate = true);
+  parameter Boolean animateKinematicSpin = false
+    "Opt-in visual-only kinematic pulley marker rotation (zero physical inertia)"
+    annotation(Evaluate = true);
+  parameter Integer nArcSegments(min = 4) = 12
+    "Chord count per pulley wrap arc visual (decoupled from exact arc physics)"
+    annotation(Evaluate = true);
+
+  // --- Runtime-editable numeric parameters (resimulate / -override safe) ---
+  parameter SI.Radius R[nPulleys](each min = 1e-4) = fill(0.25, nPulleys)
+    "Groove centerline radius per pulley";
+  parameter SI.Length L_fixed(min = 1e-4) = 1.0
+    "Prescribed total rope length when useInitialLength = false";
+  parameter SI.Length minLegLength(min = 1e-9) = 1e-4
+    "Minimum straight tangent leg length before geometric degeneracy refusal";
+  parameter SI.Angle minWrap(min = 1e-9, max = 1.5) = 1e-3
+    "Minimum wrap angle margin from 0 (lift-off) and 2*pi (full wrap)";
+  parameter SI.Radius ropeRadius(min = 1e-4) = 0.015
+    "Visual rope cylinder radius (visualization only)";
+  parameter SI.Length sheaveThickness(min = 1e-4) = 0.06
+    "Visual sheave thickness (visualization only)";
+  parameter SI.Position zOffset = 0.0
+    "Out-of-plane z offset for 3D visualization (visualization only)";
+  parameter Real ropeColor[3] = {42, 52, 66}
+    "Visual rope RGB color in [0, 255]";
+  parameter Real sheaveColor[3] = {74, 108, 148}
+    "Visual sheave RGB color in [0, 255]";
+
+  // --- Standard PlanarMechanics connectors (locally balanced, zero custom connectors) ---
+  PM.Interfaces.Frame_a frame_start "Start rope attachment frame";
+  PM.Interfaces.Frame_a frame_end "End rope attachment frame";
+  PM.Interfaces.Frame_a frame_pulley[nPulleys] "Pulley center mount frames in route order";
+
+  // --- Inextensible material length parameter (auto-solved when useInitialLength = true) ---
+  parameter SI.Length L0(fixed = false) "Inextensible total rope length";
+
+  // --- Physical observables & diagnostics ---
+  SI.Force T(start = 10.0) "Uniform scalar rope tension (T > 0 when taut)";
+  SI.Length L_total "Total geometric rope length (straight spans + exact circular arcs)";
+  SI.Velocity L_rate "Kinematic rope length rate from node velocities (must be ~0)";
+  SI.Power totalPower "Total mechanical power delivered by rope to all frames (must be ~0)";
+  SI.Length L_seg[nPulleys + 1] "Straight tangent span lengths";
+  Real u[nPulleys + 1, 2] "Unit tangent vectors along spans in route direction";
+  SI.Position Ta[nPulleys + 1, 2] "Span start tangent contact points in world frame";
+  SI.Position Tb[nPulleys + 1, 2] "Span end tangent contact points in world frame";
+  Real cos_wrap[nPulleys] "Geometric cos(wrap) = u[k] . u[k+1]";
+  Real sin_wrap[nPulleys] "Geometric sin(wrap) = s[k] * (u[k] x u[k+1])";
+  SI.Angle wrap[nPulleys](each fixed = false, each stateSelect = StateSelect.always) "Continuous lifted pulley wrap angle in (0, 2*pi)";
+  SI.Angle wrap_geom[nPulleys] "Instantaneous geometric wrap angle in [0, 2*pi] (diagnostic only)";
+  Real phaseResidual[nPulleys] "Circular phase agreement |(cos(wrap), sin(wrap)) - (cos_wrap, sin_wrap)|";
+  Real unitNormResidual[nPulleys] "Unit-circle norm defect |cos_wrap^2 + sin_wrap^2 - 1|";
+  SI.AngularVelocity w_vis[nPulleys] "Kinematic no-slip pulley angular velocity (one-way diagnostic)";
+  SI.Angle phi_vis[nPulleys](each start = 0, each fixed = true) if animateKinematicSpin
+    "Integrated visual-only pulley rotation angle";
+
+protected
+  SI.Position nodePos[nPulleys + 2, 2];
+  SI.Velocity nodeVel[nPulleys + 2, 2];
+  SI.Radius nodeR[nPulleys + 2];
+  Real nodeS[nPulleys + 2];
+  SI.Position dx[nPulleys + 1], dy[nPulleys + 1];
+  Real d2[nPulleys + 1], offset[nPulleys + 1], radicand[nPulleys + 1];
+  SI.Velocity spanRate[nPulleys + 1];
+  SI.Velocity H_feed[nPulleys];
+  Real sinMinWrap;
+  discrete Boolean wrapExited[nPulleys](each start = false, each fixed = true);
+  SI.Angle thetaIn[nPulleys] if animate;
+
+  Sollab.Visualizers.RodView segVis[nPulleys + 1](
+    each radius = ropeRadius,
+    each color = ropeColor) if animate;
+  Sollab.Visualizers.SheaveView sheaveVis[nPulleys](
+    R = R,
+    each ropeRadius = ropeRadius,
+    each nArcSegments = nArcSegments,
+    each thickness = sheaveThickness,
+    each color = sheaveColor,
+    each showSpoke = animateKinematicSpin,
+    each zOffset = zOffset) if animate;
+  Sollab.Visualizers.ArcWrapView arcVis[nPulleys](
+    R = R,
+    s = s,
+    each nArc = nArcSegments,
+    each ropeRadius = ropeRadius,
+    each color = ropeColor,
+    each zOffset = zOffset) if animate;
+
+initial equation
+  assert(minLegLength > 0, "PlanarRope: minLegLength must be positive");
+  assert(minWrap > 0 and minWrap < pi / 2, "PlanarRope: minWrap must lie in (0, pi/2)");
+  for k in 1:nPulleys loop
+    assert(s[k] == 1 or s[k] == -1,
+      "PlanarRope: wrap sense s[" + String(k) + "] must be +1 (CCW) or -1 (CW)");
+    assert(R[k] > 0,
+      "PlanarRope: pulley radius R[" + String(k) + "] must be positive");
+    // Initialize continuous angle lift once on the smooth (0, 2*pi) chart
+    wrap[k] = pi + atan2(-sin_wrap[k], -cos_wrap[k]);
+    assert(wrap[k] > minWrap and wrap[k] < 2 * pi - minWrap,
+      "PlanarRope: initial wrap angle on pulley " + String(k)
+      + " is outside (minWrap, 2*pi - minWrap)");
+  end for;
+  if not useInitialLength then
+    assert(L_fixed > 0, "PlanarRope: L_fixed must be positive");
+    L0 = L_fixed;
+  end if;
+  if checkTaut then
+    assert(T > 0, "PlanarRope: initial rope tension is non-positive (slack at t=0)");
+  end if;
+
+equation
+  sinMinWrap = sin(minWrap);
+
+  // --- Assemble route node positions, velocities, radii, and wrap senses ---
+  nodePos[1, 1] = frame_start.x;
+  nodePos[1, 2] = frame_start.y;
+  nodeVel[1, 1] = der(frame_start.x);
+  nodeVel[1, 2] = der(frame_start.y);
+  nodeR[1] = 0;
+  nodeS[1] = 0;
+
+  for k in 1:nPulleys loop
+    nodePos[k + 1, 1] = frame_pulley[k].x;
+    nodePos[k + 1, 2] = frame_pulley[k].y;
+    nodeVel[k + 1, 1] = der(frame_pulley[k].x);
+    nodeVel[k + 1, 2] = der(frame_pulley[k].y);
+    nodeR[k + 1] = R[k];
+    nodeS[k + 1] = s[k];
+  end for;
+
+  nodePos[nPulleys + 2, 1] = frame_end.x;
+  nodePos[nPulleys + 2, 2] = frame_end.y;
+  nodeVel[nPulleys + 2, 1] = der(frame_end.x);
+  nodeVel[nPulleys + 2, 2] = der(frame_end.y);
+  nodeR[nPulleys + 2] = 0;
+  nodeS[nPulleys + 2] = 0;
+
+  // --- Pure algebraic signed-radius tangent kernel (zero trig, zero opaque algorithms) ---
+  for i in 1:nPulleys + 1 loop
+    dx[i] = nodePos[i + 1, 1] - nodePos[i, 1];
+    dy[i] = nodePos[i + 1, 2] - nodePos[i, 2];
+    d2[i] = dx[i] * dx[i] + dy[i] * dy[i];
+    offset[i] = nodeS[i + 1] * nodeR[i + 1] - nodeS[i] * nodeR[i];
+    radicand[i] = d2[i] - offset[i] * offset[i];
+    if stopAtDomainBoundary then
+      assert(radicand[i] > 0,
+        "PlanarRope: span " + String(i) + " became geometrically infeasible (d <= |offset|)");
+      when radicand[i] <= minLegLength * minLegLength then
+        terminate("PlanarRope: span " + String(i)
+          + " reached minLegLength boundary (radicand=" + String(radicand[i]) + ")");
+      end when;
+    else
+      assert(radicand[i] > minLegLength * minLegLength,
+        "PlanarRope: degenerate or infeasible tangent geometry on span " + String(i)
+        + " (d <= |offset| or L_seg <= minLegLength)");
+    end if;
+    L_seg[i] = sqrt(radicand[i]);
+    u[i, 1] = (L_seg[i] * dx[i] + offset[i] * dy[i]) / d2[i];
+    u[i, 2] = (L_seg[i] * dy[i] - offset[i] * dx[i]) / d2[i];
+    Ta[i, 1] = nodePos[i, 1] + nodeS[i] * nodeR[i] * u[i, 2];
+    Ta[i, 2] = nodePos[i, 2] - nodeS[i] * nodeR[i] * u[i, 1];
+    Tb[i, 1] = nodePos[i + 1, 1] + nodeS[i + 1] * nodeR[i + 1] * u[i, 2];
+    Tb[i, 2] = nodePos[i + 1, 2] - nodeS[i + 1] * nodeR[i + 1] * u[i, 1];
+    spanRate[i] = u[i, 1] * (nodeVel[i + 1, 1] - nodeVel[i, 1])
+                + u[i, 2] * (nodeVel[i + 1, 2] - nodeVel[i, 2]);
+  end for;
+
+  // --- Continuous angle lift + independent geometric boundary guard ---
+  for k in 1:nPulleys loop
+    cos_wrap[k] = u[k, 1] * u[k + 1, 1] + u[k, 2] * u[k + 1, 2];
+    sin_wrap[k] = s[k] * (u[k, 1] * u[k + 1, 2] - u[k, 2] * u[k + 1, 1]);
+
+    // Continuous angle lift: exact derivative on unit circle, zero atan2 in DAE,
+    // eliminates both 2*pi branch-cut teleportation and OMC old-backend der(atan2) defect (#18553).
+    der(wrap[k]) = (cos_wrap[k] * der(sin_wrap[k]) - sin_wrap[k] * der(cos_wrap[k]))
+                 / (cos_wrap[k] * cos_wrap[k] + sin_wrap[k] * sin_wrap[k]);
+
+    // Purely diagnostic observables (never enter constraints)
+    wrap_geom[k] = noEvent(pi + atan2(-sin_wrap[k], -cos_wrap[k]));
+    phaseResidual[k] = sqrt((cos(wrap[k]) - cos_wrap[k]) ^ 2 + (sin(wrap[k]) - sin_wrap[k]) ^ 2);
+    unitNormResidual[k] = abs(cos_wrap[k] * cos_wrap[k] + sin_wrap[k] * sin_wrap[k] - 1.0);
+
+    // Dual event-generating boundary guard with discrete latch:
+    // Watches BOTH lifted wrap[k] AND independent geometric signed-sine margin near 0 and 2*pi
+    // so coarse tolerances cannot lag past geometric zero wrap, and latches wrapExited[k] so
+    // fail-closed assert(not wrapExited[k]) cannot be swallowed by OMC 1.27.1 event-search retries.
+    if stopAtDomainBoundary then
+      when {
+        wrap[k] < minWrap,
+        wrap[k] > 2 * pi - minWrap,
+        cos_wrap[k] > 0 and wrap[k] < pi and sin_wrap[k] < sinMinWrap,
+        cos_wrap[k] > 0 and wrap[k] > pi and sin_wrap[k] > -sinMinWrap
+      } then
+        wrapExited[k] = true;
+        terminate("PlanarRope: pulley " + String(k)
+          + " reached wrap domain boundary (wrap=" + String(wrap[k])
+          + " rad, geom=" + String(wrap_geom[k])
+          + " rad, minWrap=" + String(minWrap) + " rad)");
+      end when;
+    else
+      when {
+        wrap[k] < minWrap,
+        wrap[k] > 2 * pi - minWrap,
+        cos_wrap[k] > 0 and wrap[k] < pi and sin_wrap[k] < sinMinWrap,
+        cos_wrap[k] > 0 and wrap[k] > pi and sin_wrap[k] > -sinMinWrap
+      } then
+        wrapExited[k] = true;
+      end when;
+      assert(not wrapExited[k],
+        "PlanarRope: pulley " + String(k)
+        + " exited smooth (0, 2*pi) wrap domain (wrap=" + String(wrap[k])
+        + " rad, geom=" + String(wrap_geom[k])
+        + " rad, minWrap=" + String(minWrap) + " rad)");
+    end if;
+
+    // One-way kinematic feed rate and no-slip visual spin diagnostic
+    H_feed[k] = sum(spanRate[i] for i in 1:k);
+    w_vis[k] = -s[k] * H_feed[k] / R[k];
+  end for;
+
+  if animateKinematicSpin then
+    for k in 1:nPulleys loop
+      der(phi_vis[k]) = w_vis[k];
+    end for;
+  end if;
+
+  // --- Holonomic inextensibility constraint ---
+  L_total = sum(L_seg) + sum(R[k] * wrap[k] for k in 1:nPulleys);
+  L_total = L0;
+  L_rate = sum(spanRate);
+
+  // --- Positive tension admissibility ---
+  if checkTaut then
+    if stopAtDomainBoundary then
+      when T <= 0 then
+        terminate("PlanarRope: rope tension reached zero (slack, T=" + String(T) + " N)");
+      end when;
+    else
+      assert(T > 0, "PlanarRope: rope tension became non-positive (slack, T=" + String(T) + " N)");
+    end if;
+  end if;
+
+  // --- Reciprocal world-resolved Frame_a forces (zero couple on massless frictionless guides) ---
+  // Sign convention: connect(body.frame_a, rope.frame_x) => body.f = -rope.frame_x.f.
+  // Start body is pulled along +u[1]  => frame_start.f = -T * u[1].
+  // End body is pulled along -u[N+1]  => frame_end.f   = +T * u[N+1].
+  // Pulley k receives T*(u[k+1]-u[k]) => frame_pulley[k].f = T * (u[k] - u[k+1]).
+  frame_start.fx = -T * u[1, 1];
+  frame_start.fy = -T * u[1, 2];
+  frame_start.t = 0;
+
+  frame_end.fx = T * u[nPulleys + 1, 1];
+  frame_end.fy = T * u[nPulleys + 1, 2];
+  frame_end.t = 0;
+
+  for k in 1:nPulleys loop
+    frame_pulley[k].fx = T * (u[k, 1] - u[k + 1, 1]);
+    frame_pulley[k].fy = T * (u[k, 2] - u[k + 1, 2]);
+    frame_pulley[k].t = 0;
+  end for;
+
+  // Total mechanical power delivered by rope to connected mechanism (identically 0 for ideal rope)
+  totalPower = -(
+      frame_start.fx * nodeVel[1, 1] + frame_start.fy * nodeVel[1, 2]
+    + frame_end.fx * nodeVel[nPulleys + 2, 1] + frame_end.fy * nodeVel[nPulleys + 2, 2]
+    + sum(frame_pulley[k].fx * nodeVel[k + 1, 1] + frame_pulley[k].fy * nodeVel[k + 1, 2]
+          for k in 1:nPulleys));
+
+  // --- Pure one-way 3D visualization bindings (removed cleanly when animate = false) ---
+  if animate then
+    for i in 1:nPulleys + 1 loop
+      segVis[i].A = {Ta[i, 1], Ta[i, 2], zOffset};
+      segVis[i].B = {Tb[i, 1], Tb[i, 2], zOffset};
+    end for;
+    for k in 1:nPulleys loop
+      thetaIn[k] = noEvent(atan2(-s[k] * u[k, 1], s[k] * u[k, 2]));
+      sheaveVis[k].center = {frame_pulley[k].x, frame_pulley[k].y};
+      sheaveVis[k].wrap = wrap[k];
+      if animateKinematicSpin then
+        sheaveVis[k].phi = phi_vis[k];
+      else
+        sheaveVis[k].phi = 0;
+      end if;
+      arcVis[k].center = {frame_pulley[k].x, frame_pulley[k].y};
+      arcVis[k].thetaIn = thetaIn[k];
+      arcVis[k].wrap = wrap[k];
+    end for;
+  end if;
+
+  annotation(
+    Documentation(info = "<html>
+<p><b>PlanarRope</b> models one massless, taut, inextensible, frictionless planar rope
+routed from <code>frame_start</code> around <code>nPulleys</code> explicitly ordered
+circular guide pulleys (<code>frame_pulley[1:nPulleys]</code>) to <code>frame_end</code>.</p>
+<p>Key mathematical and numerical properties:</p>
+<ul>
+  <li><b>100% standard PlanarMechanics frames:</b> Connects directly to <code>Fixed</code>,
+  <code>Body</code>, <code>Prismatic</code>, <code>Revolute</code>, and eccentric
+  <code>FixedTranslation</code> mounts without custom connectors or hand-derived equations of motion.</li>
+  <li><b>Pure algebraic signed-radius tangent kernel:</b> Uniformly handles point-point
+  (<code>nPulleys = 0</code>), point-pulley, external, and internal crossed common tangents
+  without trigonometric branch cuts.</li>
+  <li><b>Continuous wrap angle lift + dual geometric boundary guard:</b> Eliminates both
+  <code>2*pi</code> branch-cut teleportation and OpenModelica's old-backend
+  <code>der(atan2)</code> differentiation defect (OpenModelica#18553), while catching
+  wrap boundary exits even at loose solver tolerances.</li>
+  <li><b>Dual initialization modes:</b> Auto-infers <code>L0</code> from the initial pose
+  (<code>useInitialLength = true</code>) or enforces prescribed <code>L_fixed</code>
+  (<code>useInitialLength = false</code>).</li>
+  <li><b>Fail-closed admissibility:</b> Refuses slackness (<code>T &lt;= 0</code>), degenerate
+  tangent geometry, and wrap boundary exits by default, with optional controlled
+  <code>terminate()</code> via <code>stopAtDomainBoundary = true</code>.</li>
+</ul>
+</html>"));
+end PlanarRope;
