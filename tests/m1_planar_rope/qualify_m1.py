@@ -255,15 +255,15 @@ def validate_trajectory(
     required_cols: list[str],
     *,
     expected_stop: float | None = None,
+    expected_dt: float | None = None,
     min_samples: int = 1,
     tol: float = 1e-6,
 ) -> tuple[bool, str]:
     if not rows:
         return False, "empty trajectory"
-    if len(rows) < min_samples:
-        return False, f"insufficient samples ({len(rows)} < {min_samples})"
     cols = ["time"] + [c for c in required_cols if c != "time"]
     prev_t = -math.inf
+    distinct_t: list[float] = []
     for idx, row in enumerate(rows):
         for c in cols:
             if c not in row:
@@ -275,25 +275,72 @@ def validate_trajectory(
             return False, f"initial time {t} != 0"
         if idx > 0 and t < prev_t - 1e-12:
             return False, f"non-monotonic time at row {idx}: {t} < {prev_t}"
+        if not distinct_t or t - distinct_t[-1] > 1e-12:
+            distinct_t.append(t)
         prev_t = t
-    if expected_stop is not None and rows[-1]["time"] < expected_stop - tol:
-        return False, f"truncated trajectory: t_end={rows[-1]['time']:.6f} < expected {expected_stop:.6f}"
+    if len(distinct_t) < min_samples:
+        return False, f"insufficient distinct timestamps ({len(distinct_t)} < {min_samples})"
+    if expected_stop is not None and distinct_t[-1] < expected_stop - tol:
+        return False, f"truncated trajectory: t_end={distinct_t[-1]:.6f} < expected {expected_stop:.6f}"
+    if expected_dt is not None and expected_stop is not None:
+        if len(distinct_t) < 2:
+            return False, "insufficient distinct timestamps for grid check"
+        max_gap = max(distinct_t[i] - distinct_t[i - 1] for i in range(1, len(distinct_t)))
+        if max_gap > expected_dt + tol:
+            return False, f"time-grid gap {max_gap:.6f} exceeds expected_dt {expected_dt:.6f}"
+        n_steps = int(round(expected_stop / expected_dt))
+        j = 0
+        n_dt = len(distinct_t)
+        for k in range(n_steps + 1):
+            target = k * expected_dt
+            while j < n_dt and distinct_t[j] < target - tol:
+                j += 1
+            if j >= n_dt or abs(distinct_t[j] - target) > tol:
+                return False, f"missing requested grid sample at t={target:.6f}"
     return True, "ok"
+
+
+def _strip_generic_preambles(sim_msg: str, sim_err: str) -> str:
+    """Remove OMC wrapper/model-name preambles and source-file paths before cause matching."""
+    raw = (sim_msg or "") + "\n" + (sim_err or "")
+    cleaned_lines = []
+    for line in raw.splitlines():
+        low = line.lower()
+        if re.match(r"^\s*(?:error:\s*)?simulation execution failed for model\b", low):
+            continue
+        if re.match(r"^\s*simulation process failed\b", low):
+            continue
+        if re.match(r"^\s*failed to build model\b", low):
+            continue
+        # Strip bracketed source-file location tags like [C:/.../SollabQualification.mo:217:5-217:68:writable]
+        line_clean = re.sub(r"\[[^\]]*\.mo:[^\]]*\]", "", line)
+        cleaned_lines.append(line_clean)
+    return "\n".join(cleaned_lines).lower()
 
 
 def check_refusal(
     r: dict[str, Any],
-    expected_keywords: list[str],
+    expected_phrases: list[str],
     *,
     require_dynamic: bool = False,
+    require_init_failure: bool = False,
 ) -> tuple[bool, str]:
     if r.get("success", False):
         return False, "unexpectedly succeeded"
     if r.get("build_failed", False):
         return False, "build/translation failed instead of expected refusal"
-    combined = ((r.get("sim_msg") or "") + "\n" + (r.get("sim_err") or "")).lower()
-    if expected_keywords and not any(kw.lower() in combined for kw in expected_keywords):
-        return False, f"refusal message missing expected keywords {expected_keywords}: {combined[:180]!r}"
+    raw_lower = ((r.get("sim_msg") or "") + "\n" + (r.get("sim_err") or "")).lower()
+    diag = _strip_generic_preambles(r.get("sim_msg") or "", r.get("sim_err") or "")
+    if require_init_failure:
+        if "the initialization finished successfully" in raw_lower:
+            return False, "model finished initialization instead of failing at t=0"
+        res_file = r.get("result_file") or ""
+        if res_file and Path(res_file).exists():
+            rows = load_csv(res_file)
+            if rows and rows[-1]["time"] > 0.0:
+                return False, f"expected initialization refusal, but simulated to t={rows[-1]['time']}"
+    if expected_phrases and not any(ph.lower() in diag for ph in expected_phrases):
+        return False, f"refusal diagnostic missing expected phrase {expected_phrases}: {diag[:200]!r}"
     if require_dynamic:
         res_file = r.get("result_file") or ""
         if not res_file or not Path(res_file).exists():
@@ -535,20 +582,89 @@ def run_self_test() -> dict[str, Any]:
     ok_wc, msg_wc = check_refusal(fake_wrong_cat, ["overlap", "pulleyplane"])
     add("reject_wrong_refusal_category", not ok_wc, f"check_refusal=({ok_wc}, {msg_wc})")
 
-    # 7. Valid trajectory + valid refusal + independent polar length check
-    good_rows = [{"time": 0.0, "y": 1.0}, {"time": 0.5, "y": 1.0}, {"time": 1.0, "y": 1.0}]
-    ok_good, msg_good = validate_trajectory(good_rows, ["y"], expected_stop=1.0, min_samples=3)
+    # 7. Valid trajectory (including extra event rows) + valid refusal + independent polar length check
+    good_rows = [
+        {"time": 0.0, "y": 1.0},
+        {"time": 0.25, "y": 1.0},
+        {"time": 0.5, "y": 1.0},
+        {"time": 0.5, "y": 1.0},  # duplicate event row permitted
+        {"time": 1.0, "y": 1.0},
+    ]
+    ok_good, msg_good = validate_trajectory(good_rows, ["y"], expected_stop=1.0, expected_dt=0.5, min_samples=3)
     fake_valid_ref = {
         "success": False,
         "build_failed": False,
-        "sim_msg": "Assertion failed: PlanarRope: initial pulley disk overlap between pulleys 1 and 2 on plane 1",
+        "sim_msg": 'Assertion failed: ((...)) --> "PlanarRope: initial pulley disk overlap between pulleys 1 and 2 on plane 1"',
         "sim_err": "",
         "result_file": "",
     }
-    ok_vr, msg_vr = check_refusal(fake_valid_ref, ["overlap", "pulleyplane"])
+    ok_vr, msg_vr = check_refusal(fake_valid_ref, ["initial pulley disk overlap between pulleys"], require_init_failure=True)
     L_polar = two_pulley_oblique_polar_length(1.3, 1.4)
     add("accept_valid_inputs_and_polar_length", ok_good and ok_vr and math.isfinite(L_polar) and L_polar > 5.0,
         f"traj=({ok_good}, {msg_good}), refusal=({ok_vr}, {msg_vr}), L_polar(1.3,1.4)={L_polar:.6f}")
+
+    # 8. R1 regression: real OMC wrapper-name preamble with unrelated division-by-zero must FAIL Q17
+    fake_q17_wrong = {
+        "success": False,
+        "build_failed": False,
+        "sim_msg": (
+            "LOG_SUCCESS | info | The initialization finished successfully without homotopy method.\n"
+            "LOG_ASSERT | error | division by zero at time 0.500000\n"
+            "Simulation execution failed for model: Wrap_q17_upper_assert\n"
+        ),
+        "sim_err": "",
+        "result_file": "",
+    }
+    ok_q17w, msg_q17w = check_refusal(fake_q17_wrong, ["exited smooth (0, 2*pi) wrap domain"])
+    add("reject_wrapper_name_collision_q17", not ok_q17w, f"check_refusal=({ok_q17w}, {msg_q17w})")
+
+    # 9. R1 regression: real OMC wrapper-name preamble with unrelated division-by-zero must FAIL Q19
+    fake_q19_wrong = {
+        "success": False,
+        "build_failed": False,
+        "sim_msg": (
+            "LOG_SUCCESS | info | The initialization finished successfully without homotopy method.\n"
+            "LOG_ASSERT | error | division by zero at time 0.250000\n"
+            "Simulation execution failed for model: Wrap_q19_slack_assert\n"
+        ),
+        "sim_err": "",
+        "result_file": "",
+    }
+    ok_q19w, msg_q19w = check_refusal(fake_q19_wrong, ["rope tension became non-positive (slack"])
+    add("reject_wrapper_name_collision_q19", not ok_q19w, f"check_refusal=({ok_q19w}, {msg_q19w})")
+
+    # 10. R1 regression: Q21 initializing cleanly then failing at t=0.02 must FAIL require_init_failure
+    fake_q21_post_init = {
+        "success": False,
+        "build_failed": False,
+        "sim_msg": (
+            "LOG_SUCCESS | info | The initialization finished successfully without homotopy method.\n"
+            "LOG_ASSERT | error | division by zero at time 0.020000\n"
+            "Simulation execution failed for model: Wrap_q21_fixed_bad\n"
+        ),
+        "sim_err": "",
+        "result_file": "",
+    }
+    ok_q21w, msg_q21w = check_refusal(
+        fake_q21_post_init,
+        ["assertion failed during initialization", "terminated by an assertion at initialization", "error in initialization"],
+        require_init_failure=True,
+    )
+    add("reject_q21_post_init_runtime_error", not ok_q21w, f"check_refusal=({ok_q21w}, {msg_q21w})")
+
+    # 11. R2 regression: 2,000 duplicate copies of t=0 plus one row at t=100 must FAIL 100 s grid coverage
+    padded_rows = [{"time": 0.0, "y": 1.0} for _ in range(2000)] + [{"time": 100.0, "y": 1.0}]
+    ok_pad, msg_pad = validate_trajectory(padded_rows, ["y"], expected_stop=100.0, expected_dt=0.05, min_samples=2001)
+    add("reject_duplicate_timestamp_padding", not ok_pad, f"validate=({ok_pad}, {msg_pad})")
+
+    # 12. R2 regression: missing interior grid sample (t=50.0) even with extra event rows must FAIL
+    missing_mid_rows = [{"time": round(k * 0.05, 6), "y": 1.0} for k in range(2001) if k != 1000]
+    # Add 5 extra non-grid event rows near t=1.0 so total distinct count >= 2001, yet t=50.0 is missing
+    for eps in (0.001, 0.002, 0.003, 0.004, 0.005):
+        missing_mid_rows.append({"time": 1.0 + eps, "y": 1.0})
+    missing_mid_rows.sort(key=lambda r: r["time"])
+    ok_mid, msg_mid = validate_trajectory(missing_mid_rows, ["y"], expected_stop=100.0, expected_dt=0.05, min_samples=2001)
+    add("reject_missing_interior_grid_point", not ok_mid, f"validate=({ok_mid}, {msg_mid})")
 
     passed = sum(1 for c in cases if c["passed"])
     return {
@@ -606,7 +722,7 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
     if r["success"]:
         rows = load_csv(r["result_file"])
         v_ok, v_msg = validate_trajectory(rows, ["totalEnergy", "rope.T", "T_analytic", "rope.totalPower"],
-                                          expected_stop=2.0, min_samples=201)
+                                          expected_stop=2.0, expected_dt=0.01, min_samples=201)
         if v_ok:
             e0 = rows[0]["totalEnergy"]
             de = finite_max(abs(x["totalEnergy"] - e0) for x in rows)
@@ -768,7 +884,7 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
                 abs(row["N_side"] - 2.5),
                 abs(row["N_bottom"] - 70.0),
             ])
-            sep_ok, sep_msg = check_refusal(r_slk, ["separated", "n_side"])
+            sep_ok, sep_msg = check_refusal(r_slk, ["side wall contact separated (n_side <= 0)"], require_init_failure=True)
             ok = check_finite_bound(mx, 1e-10) and sep_ok and r_nom["sim_err"] == ""
             det = f"t=0 nominal max_err={mx:.2e}, separation(a=1,b=2,N_side=-560/359) refused={sep_ok} ({sep_msg})"
         else:
@@ -867,8 +983,8 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
     if r_eq["success"] and r_osc["success"]:
         eq_rows = load_csv(r_eq["result_file"])
         osc_rows = load_csv(r_osc["result_file"])
-        v1, m1 = validate_trajectory(eq_rows, ["q_A", "q_B", "rope.T"], expected_stop=0.5, min_samples=51)
-        v2, m2 = validate_trajectory(osc_rows, ["q_A", "q_B", "rope.T"], expected_stop=5.0, min_samples=501)
+        v1, m1 = validate_trajectory(eq_rows, ["q_A", "q_B", "rope.T"], expected_stop=0.5, expected_dt=0.01, min_samples=51)
+        v2, m2 = validate_trajectory(osc_rows, ["q_A", "q_B", "rope.T"], expected_stop=5.0, expected_dt=0.01, min_samples=501)
         if v1 and v2:
             eq_err = finite_max(
                 finite_max([abs(x["q_A"] - 1.0), abs(x["q_B"] - 0.5), abs(x["rope.T"] - 20.0)])
@@ -902,7 +1018,7 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
             rows = load_csv(r["result_file"])
             req = ["rigidR.r[1]", "rigidR.r[2]", "rigidR.phi", "particleP.r[1]", "particleP.r[2]",
                    "rigidR.v[1]", "rigidR.v[2]", "rigidR.w", "particleP.v[1]", "particleP.v[2]", "rope.T"]
-            v_ok, v_msg = validate_trajectory(rows, req, expected_stop=0.125, min_samples=129)
+            v_ok, v_msg = validate_trajectory(rows, req, expected_stop=0.125, expected_dt=1.0 / 1024.0, min_samples=129)
             if v_ok:
                 by_t = {round(x["time"], 10): x for x in rows}
                 q_errs, v_errs, t_errs = [], [], []
@@ -953,13 +1069,13 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
         rows_rev = load_csv(r_rev["result_file"])
         rows100 = load_csv(r_100s["result_file"])
         v_checks = [
-            validate_trajectory(rows_on, ["y1", "y2", "rope.T"], expected_stop=2.0, min_samples=201),
-            validate_trajectory(rows_sp, ["y1", "y2", "rope.T"], expected_stop=2.0, min_samples=201),
-            validate_trajectory(rows_off, ["y1", "y2", "rope.T"], expected_stop=2.0, min_samples=201),
-            validate_trajectory(rows_rev, ["y1", "y2", "rope.T"], expected_stop=2.0, min_samples=201),
+            validate_trajectory(rows_on, ["y1", "y2", "rope.T"], expected_stop=2.0, expected_dt=0.01, min_samples=201),
+            validate_trajectory(rows_sp, ["y1", "y2", "rope.T"], expected_stop=2.0, expected_dt=0.01, min_samples=201),
+            validate_trajectory(rows_off, ["y1", "y2", "rope.T"], expected_stop=2.0, expected_dt=0.01, min_samples=201),
+            validate_trajectory(rows_rev, ["y1", "y2", "rope.T"], expected_stop=2.0, expected_dt=0.01, min_samples=201),
             validate_trajectory(rows100, ["y1", "y2", "totalEnergy", "rope.phaseResidual[1]",
                                           "rope.phaseResidual[2]", "rope.unitNormResidual[1]", "rope.unitNormResidual[2]"],
-                                expected_stop=100.0, min_samples=2001),
+                                expected_stop=100.0, expected_dt=0.05, min_samples=2001),
         ]
         if all(v[0] for v in v_checks):
             a = {round(x["time"], 6): x for x in rows_on}
@@ -975,7 +1091,7 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
                                               abs(b[t]["rope.T"] - c[t]["rope.T"])]) for t in ts)
             if r_leg["success"]:
                 rows_leg = load_csv(r_leg["result_file"])
-                v_leg, _ = validate_trajectory(rows_leg, ["y1", "y2"], expected_stop=2.0, min_samples=201)
+                v_leg, _ = validate_trajectory(rows_leg, ["y1", "y2"], expected_stop=2.0, expected_dt=0.01, min_samples=201)
                 if v_leg:
                     d = {round(x["time"], 6): x for x in rows_leg}
                     ts_leg = sorted(set(b) & set(d))
@@ -1035,7 +1151,7 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
     if r_6new["success"]:
         rows6 = load_csv(r_6new["result_file"])
         req6 = ["y0", "totalEnergy"] + [f"rope.phaseResidual[{k}]" for k in range(1, 7)]
-        v_ok, v_msg = validate_trajectory(rows6, req6, expected_stop=1.1, min_samples=111)
+        v_ok, v_msg = validate_trajectory(rows6, req6, expected_stop=1.1, expected_dt=0.01, min_samples=111)
         if v_ok:
             rn = {round(x["time"], 6): x for x in rows6}
             e0 = rn[0.0]["totalEnergy"]
@@ -1044,7 +1160,7 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
             y0_end_err = abs(rn[1.1]["y0"] - (-1.4916551))
             if r_6leg["success"]:
                 rows6l = load_csv(r_6leg["result_file"])
-                v_leg, _ = validate_trajectory(rows6l, ["y0"], expected_stop=1.1, min_samples=111)
+                v_leg, _ = validate_trajectory(rows6l, ["y0"], expected_stop=1.1, expected_dt=0.01, min_samples=111)
                 if v_leg:
                     rl = {round(x["time"], 6): x for x in rows6l}
                     ts = sorted(set(rn) & set(rl))
@@ -1087,7 +1203,7 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
             case_ok = (r["success"] and r["terminated"] and v_ok
                        and (1.08 <= t_end <= 1.095) and math.isfinite(min_sin2) and min_sin2 >= 0.0005)
         else:
-            ref_ok, _ = check_refusal(r, ["exited smooth", "wrap"], require_dynamic=True)
+            ref_ok, _ = check_refusal(r, ["exited smooth (0, 2*pi) wrap domain"], require_dynamic=True)
             case_ok = (ref_ok and v_ok and (1.08 <= t_end <= 1.095)
                        and math.isfinite(min_sin2) and min_sin2 >= 0.0005)
         lift_ok = lift_ok and case_ok
@@ -1100,7 +1216,7 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
                                       extra_mod="stopAtDomainBoundary=false")
     r_u_term = runner.simulate_case("q17_upper_term", "SollabQualification.T11_UpperBoundary2Pi",
                                     extra_mod="stopAtDomainBoundary=true")
-    ref_u_ok, ref_u_msg = check_refusal(r_u_assert, ["exited smooth", "wrap"], require_dynamic=True)
+    ref_u_ok, ref_u_msg = check_refusal(r_u_assert, ["exited smooth (0, 2*pi) wrap domain"], require_dynamic=True)
     rows_ut = load_csv(r_u_term["result_file"]) if r_u_term["result_file"] else []
     v_ut, _ = validate_trajectory(rows_ut, ["rope.wrap[1]"], min_samples=2) if rows_ut else (False, "no csv")
     t_ut = rows_ut[-1]["time"] if v_ut else math.nan
@@ -1126,7 +1242,7 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
                                       extra_mod="stopAtDomainBoundary=false")
     r_s_term = runner.simulate_case("q19_slack_term", "SollabQualification.T13_DynamicSlack",
                                     extra_mod="stopAtDomainBoundary=true")
-    ref_s_ok, ref_s_msg = check_refusal(r_s_assert, ["slack", "non-positive"], require_dynamic=True)
+    ref_s_ok, ref_s_msg = check_refusal(r_s_assert, ["rope tension became non-positive (slack"], require_dynamic=True)
     rows_st = load_csv(r_s_term["result_file"]) if r_s_term["result_file"] else []
     v_st, _ = validate_trajectory(rows_st, ["bob.r[2]"], min_samples=2) if rows_st else (False, "no csv")
     t_st = rows_st[-1]["time"] if v_st else math.nan
@@ -1142,8 +1258,16 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
                                  extra_mod="stopAtDomainBoundary=false")
     r_ddt = runner.simulate_case("q20_deg_dyn_term", "SollabQualification.T14b_DegenerateLegDynamic",
                                  extra_mod="stopAtDomainBoundary=true")
-    ref_ds_ok, ref_ds_msg = check_refusal(r_ds, ["degenerate", "infeasible", "minleglength"])
-    ref_dda_ok, ref_dda_msg = check_refusal(r_dda, ["degenerate", "infeasible", "minleglength"], require_dynamic=True)
+    ref_ds_ok, ref_ds_msg = check_refusal(
+        r_ds,
+        ["argument of sqrt(rope.radicand[", "degenerate or infeasible tangent geometry"],
+        require_init_failure=True,
+    )
+    ref_dda_ok, ref_dda_msg = check_refusal(
+        r_dda,
+        ["degenerate or infeasible tangent geometry on span"],
+        require_dynamic=True,
+    )
     rows_dt = load_csv(r_ddt["result_file"]) if r_ddt["result_file"] else []
     v_dt, _ = validate_trajectory(rows_dt, ["rope.L_seg[1]"], min_samples=2) if rows_dt else (False, "no csv")
     l1_end = rows_dt[-1]["rope.L_seg[1]"] if v_dt else math.nan
@@ -1171,7 +1295,16 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
                 abs(row["rope.T"] - 64.0 / 19.0),
                 abs(row["alpha_carrier"] - 32.0 / 19.0),
             ])
-            ref_bad_ok, ref_bad_msg = check_refusal(r_fx_bad, ["initialization", "nonlinear", "assert", "degenerate", "failed"])
+            ref_bad_ok, ref_bad_msg = check_refusal(
+                r_fx_bad,
+                [
+                    "assertion failed during initialization",
+                    "terminated by an assertion at initialization",
+                    "error in initialization",
+                    "while solving non-linear system an assertion failed during initialization",
+                ],
+                require_init_failure=True,
+            )
             ok = check_finite_bound(mx, 1e-10) and ref_bad_ok
             det = (f"xB(0)={row['massB.r[1]']:.8f} (4.8), T={row['rope.T']:.8f} (64/19), "
                    f"alpha={row['alpha_carrier']:.8f} (32/19), bad_L1_refused={ref_bad_ok} ({ref_bad_msg})")
@@ -1202,7 +1335,7 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
         )
         if proc.returncode == 0 and ovr_csv.exists():
             rows_ovr = load_csv(str(ovr_csv))
-            v_ok, v_msg = validate_trajectory(rows_ovr, ["totalEnergy", "y1", "y2"], expected_stop=1.0, min_samples=100)
+            v_ok, v_msg = validate_trajectory(rows_ovr, ["totalEnergy", "y1", "y2"], expected_stop=1.0, expected_dt=0.01, min_samples=101)
             if v_ok:
                 e0 = rows_ovr[0]["totalEnergy"]
                 de_ovr = finite_max(abs(x["totalEnergy"] - e0) for x in rows_ovr)
@@ -1254,7 +1387,7 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
     if r_2r["success"]:
         rows = load_csv(r_2r["result_file"])
         v_ok, v_msg = validate_trajectory(rows, ["ropeUpper.T", "ropeLower.T", "a1", "ac", "a3", "a4"],
-                                          expected_stop=0.1, min_samples=11)
+                                          expected_stop=0.1, expected_dt=0.01, min_samples=11)
         if v_ok:
             mx = finite_max(
                 finite_max([
@@ -1285,13 +1418,13 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
     r_ov_def = runner.simulate_case("q25_overlap_default", "SollabQualification.T19_OverlappingDisks")
     r_ov_ex = runner.simulate_case("q25_overlap_plane2", "SollabQualification.T19_OverlappingDisks",
                                    extra_mod="plane2=2")
-    ref_ov_ok, ref_ov_msg = check_refusal(r_ov_def, ["overlap", "pulleyplane"])
+    ref_ov_ok, ref_ov_msg = check_refusal(r_ov_def, ["initial pulley disk overlap between pulleys"], require_init_failure=True)
     ex_ok = False
     ex_err = math.nan
     ex_det = r_ov_ex["sim_msg"]
     if r_ov_ex["success"]:
         rows = load_csv(r_ov_ex["result_file"])
-        v_ok, v_msg = validate_trajectory(rows, ["rope.T", "aA", "aB"], expected_stop=0.1, min_samples=11)
+        v_ok, v_msg = validate_trajectory(rows, ["rope.T", "aA", "aB"], expected_stop=0.1, expected_dt=0.01, min_samples=11)
         if v_ok:
             ex_err = finite_max(
                 finite_max([abs(x["rope.T"] - 15.0), abs(x["aA"] - 5.0), abs(x["aB"] + 5.0)])
@@ -1311,8 +1444,8 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
     r_obs = runner.simulate_case("q26_obstruction", "SollabQualification.T20_NonincidentObstruction")
     r_3m_unex = runner.simulate_case("q26_threemov_unexempt", "Sollab.Examples.ThreeMovablePulley",
                                      extra_mod="animate=false, rope(endMountPulley=0)")
-    ref_obs_ok, ref_obs_msg = check_refusal(r_obs, ["penetrates", "nonincident"])
-    ref_3m_ok, ref_3m_msg = check_refusal(r_3m_unex, ["penetrates", "nonincident"])
+    ref_obs_ok, ref_obs_msg = check_refusal(r_obs, ["penetrates pulley"], require_init_failure=True)
+    ref_3m_ok, ref_3m_msg = check_refusal(r_3m_unex, ["penetrates pulley"], require_init_failure=True)
     ok = ref_obs_ok and ref_3m_ok
     det = (f"CE-B obstruction refused={ref_obs_ok} ({ref_obs_msg}); "
            f"ThreeMovablePulley(endMountPulley=0) refused={ref_3m_ok} ({ref_3m_msg})")
