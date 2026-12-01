@@ -3,7 +3,10 @@
 
 Runs headless against any OpenModelica CLI (1.27.1 or 1.28-dev), verifies all analytical,
 mech_sb, independent polar-RK4 transient oracle, admissibility/boundary, invariance,
-initialization, warm-override, and matched-cost checks, and writes a JSON report.
+initialization, warm-override, matched-cost, and F1-F5 acceptance checks, and writes a JSON report.
+
+Use `--self-test` to verify harness fail-closed guards against synthetic NaN, Inf,
+truncated trajectories, non-monotonic timestamps, and build/translation failures.
 
 Mathematical benchmark specs and polar-RK4 transient oracle formulations are reused with
 owner approval from physicsvigilante/mech_sb (see docs/REUSE-AND-ATTRIBUTION.md).
@@ -16,7 +19,6 @@ import json
 import math
 import os
 import re
-import shutil
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
@@ -170,6 +172,141 @@ def run_polar_rk4_oracle(name: str) -> list[tuple[float, tuple[float, ...], floa
     return out
 
 
+def two_pulley_oblique_polar_length(
+    y1: float,
+    y2: float,
+    *,
+    C1: tuple[float, float] = (0.0, 2.8),
+    A_end: tuple[float, float] = (2.4, 2.6),
+    x1: float = -1.0,
+    x2: float = 1.1,
+    R1: float = 0.35,
+    R2: float = 0.25,
+) -> float:
+    """Independent polar-circle geometric rope length for TwoPulleyOblique (s = {-1, +1}).
+
+    Computed purely from exported coordinates (y1, y2) and fixed geometry using atan2/acos,
+    without reading any PlanarRope internal variables.
+    """
+    P1 = (x1, y1)
+    C2 = (x2, y2)
+
+    # Span 1: point P1 -> pulley 1 (s1 = -1, CW)
+    dv1 = _sub(P1, C1)
+    D1 = math.hypot(*dv1)
+    L1 = math.sqrt(D1 * D1 - R1 * R1)
+    th1_in = math.atan2(dv1[1], dv1[0]) + (-1.0) * math.acos(R1 / D1)
+
+    # Span 2: internal common tangent pulley 1 (s1 = -1) -> pulley 2 (s2 = +1)
+    dv12 = _sub(C2, C1)
+    D12 = math.hypot(*dv12)
+    L12 = math.sqrt(D12 * D12 - (R1 + R2) ** 2)
+    phi12 = math.atan2(dv12[1], dv12[0])
+    alpha12 = math.acos((R1 + R2) / D12)
+    th1_out = phi12 - (-1.0) * alpha12
+    th2_in = th1_out + math.pi
+
+    # Span 3: pulley 2 (s2 = +1, CCW) -> fixed point A_end
+    dv3 = _sub(A_end, C2)
+    D3 = math.hypot(*dv3)
+    L3 = math.sqrt(D3 * D3 - R2 * R2)
+    th2_out = math.atan2(dv3[1], dv3[0]) - (+1.0) * math.acos(R2 / D3)
+
+    w1 = ((-1.0) * (th1_out - th1_in)) % (2.0 * math.pi)
+    w2 = ((+1.0) * (th2_out - th2_in)) % (2.0 * math.pi)
+    return L1 + R1 * w1 + L12 + R2 * w2 + L3
+
+
+# ---------------------------------------------------------------------------
+# Fail-closed trajectory & refusal validation helpers (F2)
+# ---------------------------------------------------------------------------
+def finite_max(values) -> float:
+    """Return max of values, or NaN immediately if empty or any element is non-finite."""
+    mx = -math.inf
+    found = False
+    for v in values:
+        if not math.isfinite(v):
+            return math.nan
+        if v > mx:
+            mx = v
+        found = True
+    return mx if found else math.nan
+
+
+def finite_min(values) -> float:
+    """Return min of values, or NaN immediately if empty or any element is non-finite."""
+    mn = math.inf
+    found = False
+    for v in values:
+        if not math.isfinite(v):
+            return math.nan
+        if v < mn:
+            mn = v
+        found = True
+    return mn if found else math.nan
+
+
+def check_finite_bound(val: float, limit: float) -> bool:
+    return math.isfinite(val) and val < limit
+
+
+def validate_trajectory(
+    rows: list[dict[str, float]],
+    required_cols: list[str],
+    *,
+    expected_stop: float | None = None,
+    min_samples: int = 1,
+    tol: float = 1e-6,
+) -> tuple[bool, str]:
+    if not rows:
+        return False, "empty trajectory"
+    if len(rows) < min_samples:
+        return False, f"insufficient samples ({len(rows)} < {min_samples})"
+    cols = ["time"] + [c for c in required_cols if c != "time"]
+    prev_t = -math.inf
+    for idx, row in enumerate(rows):
+        for c in cols:
+            if c not in row:
+                return False, f"missing column '{c}' at row {idx}"
+            if not math.isfinite(row[c]):
+                return False, f"non-finite value in '{c}' at row {idx} (t={row.get('time')})"
+        t = row["time"]
+        if idx == 0 and abs(t) > tol:
+            return False, f"initial time {t} != 0"
+        if idx > 0 and t < prev_t - 1e-12:
+            return False, f"non-monotonic time at row {idx}: {t} < {prev_t}"
+        prev_t = t
+    if expected_stop is not None and rows[-1]["time"] < expected_stop - tol:
+        return False, f"truncated trajectory: t_end={rows[-1]['time']:.6f} < expected {expected_stop:.6f}"
+    return True, "ok"
+
+
+def check_refusal(
+    r: dict[str, Any],
+    expected_keywords: list[str],
+    *,
+    require_dynamic: bool = False,
+) -> tuple[bool, str]:
+    if r.get("success", False):
+        return False, "unexpectedly succeeded"
+    if r.get("build_failed", False):
+        return False, "build/translation failed instead of expected refusal"
+    combined = ((r.get("sim_msg") or "") + "\n" + (r.get("sim_err") or "")).lower()
+    if expected_keywords and not any(kw.lower() in combined for kw in expected_keywords):
+        return False, f"refusal message missing expected keywords {expected_keywords}: {combined[:180]!r}"
+    if require_dynamic:
+        res_file = r.get("result_file") or ""
+        if not res_file or not Path(res_file).exists():
+            return False, "dynamic refusal produced no partial trajectory CSV"
+        rows = load_csv(res_file)
+        ok_tr, reason = validate_trajectory(rows, ["time"], min_samples=1)
+        if not ok_tr:
+            return False, f"dynamic refusal invalid partial CSV ({reason})"
+        if rows[-1]["time"] <= 0.0:
+            return False, f"dynamic refusal failed at t={rows[-1]['time']} (expected t > 0)"
+    return True, "ok"
+
+
 # ---------------------------------------------------------------------------
 # OpenModelica runner utilities
 # ---------------------------------------------------------------------------
@@ -213,6 +350,12 @@ class OmcRunner:
         lines.append("getErrorString();")
         return "\n".join(lines) + "\n"
 
+    def _clean_tag_artifacts(self, tag: str) -> None:
+        for name in (f"{tag}_res.csv", f"{tag}_init.xml", f"{tag}.exe", tag):
+            p = self.workdir / name
+            if p.exists() and p.is_file():
+                p.unlink()
+
     def run_mos(self, name: str, body: str, load_legacy: bool = False, timeout: int = 180) -> tuple[int, str]:
         script = self.workdir / f"{name}.mos"
         script.write_text(self._preamble(load_legacy=load_legacy) + body, encoding="utf-8")
@@ -238,6 +381,7 @@ class OmcRunner:
         extra_mod: str | None = None,
         load_legacy: bool = False,
     ) -> dict[str, Any]:
+        self._clean_tag_artifacts(tag)
         cls = model
         setup = ""
         if extra_mod:
@@ -280,10 +424,17 @@ class OmcRunner:
         sim_err = grab("SIM_ERR_START", "SIM_ERR_END")
         chk_err = grab("CHK_ERR_START", "CHK_ERR_END")
         csv_path = Path(res_file) if res_file and Path(res_file).exists() else (self.workdir / f"{tag}_res.csv")
+        exe_exists = (self.workdir / f"{tag}.exe").exists() or (self.workdir / tag).exists()
+        build_failed = (
+            "failed to build model" in sim_msg.lower()
+            or "translation failed" in sim_err.lower()
+            or (not exe_exists)
+        )
         return {
             "rc": rc,
             "result_file": str(csv_path) if csv_path.exists() else "",
-            "success": "The simulation finished successfully." in sim_msg and bool(res_file),
+            "success": (not build_failed) and ("The simulation finished successfully." in sim_msg) and bool(res_file) and csv_path.exists(),
+            "build_failed": build_failed,
             "terminated": "Simulation terminated" in sim_msg or "terminate" in sim_msg.lower(),
             "sim_msg": sim_msg,
             "sim_err": sim_err,
@@ -305,10 +456,6 @@ def load_csv(path: str) -> list[dict[str, float]]:
         return rows
 
 
-def approx_eq(a: float, b: float, tol: float = 1e-8) -> bool:
-    return abs(a - b) <= tol
-
-
 def rope_length(row: dict[str, float], radii: tuple[float, ...], prefix: str = "rope") -> float:
     if f"{prefix}.L_total" in row:
         return row[f"{prefix}.L_total"]
@@ -318,8 +465,103 @@ def rope_length(row: dict[str, float], radii: tuple[float, ...], prefix: str = "
     return seg_sum + arc_sum
 
 
+def count_model_lines(file_path: Path, model_name: str) -> int:
+    lines = file_path.read_text(encoding="utf-8").splitlines()
+    start = None
+    for i, line in enumerate(lines):
+        if re.match(rf"^\s*model\s+{re.escape(model_name)}\b", line):
+            start = i
+        elif start is not None and re.match(rf"^\s*end\s+{re.escape(model_name)}\s*;", line):
+            return i - start + 1
+    return 0
+
+
 # ---------------------------------------------------------------------------
-# Qualification checks
+# Harness fail-closed self-test (--self-test)
+# ---------------------------------------------------------------------------
+def run_self_test() -> dict[str, Any]:
+    cases: list[dict[str, Any]] = []
+
+    def add(name: str, passed: bool, detail: str):
+        status = "PASS" if passed else "FAIL"
+        print(f"[SELF-TEST {status}] {name} — {detail}")
+        cases.append({"name": name, "passed": passed, "detail": detail})
+
+    # 1. NaN rejection in trajectory & finite_max
+    nan_rows = [
+        {"time": 0.0, "y": 1.0},
+        {"time": 0.5, "y": float("nan")},
+        {"time": 1.0, "y": 1.0},
+    ]
+    ok_nan, msg_nan = validate_trajectory(nan_rows, ["y"], expected_stop=1.0, min_samples=3)
+    mx_nan = finite_max([0.0, abs(float("nan") - 1.0)])
+    add("reject_nan_dataset", (not ok_nan) and (not check_finite_bound(mx_nan, 1e-6)),
+        f"validate=({ok_nan}, {msg_nan}), finite_max={mx_nan}")
+
+    # 2. Inf rejection
+    inf_rows = [{"time": 0.0, "y": 0.0}, {"time": 1.0, "y": float("inf")}]
+    ok_inf, msg_inf = validate_trajectory(inf_rows, ["y"], expected_stop=1.0, min_samples=2)
+    add("reject_inf_dataset", not ok_inf, f"validate=({ok_inf}, {msg_inf})")
+
+    # 3. Truncated 100 s run (stops at 0.01 s)
+    trunc_rows = [{"time": 0.0, "y": 1.0}, {"time": 0.01, "y": 1.0}]
+    ok_tr, msg_tr = validate_trajectory(trunc_rows, ["y"], expected_stop=100.0, min_samples=2001)
+    add("reject_truncated_100s_dataset", not ok_tr, f"validate=({ok_tr}, {msg_tr})")
+
+    # 4. Non-monotonic timestamps
+    nonmono_rows = [{"time": 0.0, "y": 1.0}, {"time": 0.5, "y": 1.0}, {"time": 0.4, "y": 1.0}]
+    ok_nm, msg_nm = validate_trajectory(nonmono_rows, ["y"], expected_stop=0.4, min_samples=3)
+    add("reject_nonmonotonic_time", not ok_nm, f"validate=({ok_nm}, {msg_nm})")
+
+    # 5. Build/translation error must NOT pass a negative refusal check
+    fake_build_fail = {
+        "success": False,
+        "build_failed": True,
+        "sim_msg": "Failed to build model: SollabQualification.T19_OverlappingDisks",
+        "sim_err": "Error: Translation failed",
+        "result_file": "",
+    }
+    ok_bf, msg_bf = check_refusal(fake_build_fail, ["overlap", "pulleyplane"])
+    add("reject_build_failure_as_refusal", not ok_bf, f"check_refusal=({ok_bf}, {msg_bf})")
+
+    # 6. Unrelated runtime error must NOT pass a specific refusal check
+    fake_wrong_cat = {
+        "success": False,
+        "build_failed": False,
+        "sim_msg": "Simulation execution failed: division by zero",
+        "sim_err": "",
+        "result_file": "",
+    }
+    ok_wc, msg_wc = check_refusal(fake_wrong_cat, ["overlap", "pulleyplane"])
+    add("reject_wrong_refusal_category", not ok_wc, f"check_refusal=({ok_wc}, {msg_wc})")
+
+    # 7. Valid trajectory + valid refusal + independent polar length check
+    good_rows = [{"time": 0.0, "y": 1.0}, {"time": 0.5, "y": 1.0}, {"time": 1.0, "y": 1.0}]
+    ok_good, msg_good = validate_trajectory(good_rows, ["y"], expected_stop=1.0, min_samples=3)
+    fake_valid_ref = {
+        "success": False,
+        "build_failed": False,
+        "sim_msg": "Assertion failed: PlanarRope: initial pulley disk overlap between pulleys 1 and 2 on plane 1",
+        "sim_err": "",
+        "result_file": "",
+    }
+    ok_vr, msg_vr = check_refusal(fake_valid_ref, ["overlap", "pulleyplane"])
+    L_polar = two_pulley_oblique_polar_length(1.3, 1.4)
+    add("accept_valid_inputs_and_polar_length", ok_good and ok_vr and math.isfinite(L_polar) and L_polar > 5.0,
+        f"traj=({ok_good}, {msg_good}), refusal=({ok_vr}, {msg_vr}), L_polar(1.3,1.4)={L_polar:.6f}")
+
+    passed = sum(1 for c in cases if c["passed"])
+    return {
+        "self_test": True,
+        "passed": passed,
+        "total": len(cases),
+        "all_passed": passed == len(cases),
+        "cases": cases,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Qualification checks (Q01 - Q26)
 # ---------------------------------------------------------------------------
 def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
     results: list[dict[str, Any]] = []
@@ -339,16 +581,22 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
     ok = False
     det = r["sim_msg"]
     if r["success"]:
-        row = load_csv(r["result_file"])[0]
-        errs = [
-            abs(row["L_ext"] - 12.0), abs(row["u_ext[1]"] - 12 / 13), abs(row["u_ext[2]"] + 5 / 13),
-            abs(row["L_int"] - 4.0), abs(row["u_int[1]"] - 4 / 5), abs(row["u_int[2]"] - 3 / 5),
-            abs(row["L_pp"] - 5.0), abs(row["u_pp[1]"] - 3 / 5), abs(row["u_pp[2]"] - 4 / 5),
-            abs(row["w_90"] - math.pi / 2), abs(row["w_180"] - math.pi), abs(row["w_270"] - 1.5 * math.pi),
-        ]
-        mx = max(errs)
-        ok = mx < 1e-12 and r["sim_err"] == "" and r["chk_err"] == ""
-        det = f"max_err={mx:.2e}, warnings={len(r['sim_err'])}"
+        rows = load_csv(r["result_file"])
+        req = ["L_ext", "u_ext[1]", "u_ext[2]", "L_int", "u_int[1]", "u_int[2]",
+               "L_pp", "u_pp[1]", "u_pp[2]", "w_90", "w_180", "w_270"]
+        v_ok, v_msg = validate_trajectory(rows, req, expected_stop=0.01, min_samples=2)
+        if v_ok:
+            row = rows[0]
+            mx = finite_max([
+                abs(row["L_ext"] - 12.0), abs(row["u_ext[1]"] - 12 / 13), abs(row["u_ext[2]"] + 5 / 13),
+                abs(row["L_int"] - 4.0), abs(row["u_int[1]"] - 4 / 5), abs(row["u_int[2]"] - 3 / 5),
+                abs(row["L_pp"] - 5.0), abs(row["u_pp[1]"] - 3 / 5), abs(row["u_pp[2]"] - 4 / 5),
+                abs(row["w_90"] - math.pi / 2), abs(row["w_180"] - math.pi), abs(row["w_270"] - 1.5 * math.pi),
+            ])
+            ok = check_finite_bound(mx, 1e-12) and r["sim_err"] == "" and r["chk_err"] == ""
+            det = f"max_err={mx:.2e}, warnings={len(r['sim_err'])}"
+        else:
+            det = v_msg
     record("Q01", "Sollab.Geometry signedTangent & wrapSweep", ok, det, r["sim_err"])
 
     # Q02: Direct taut tether (nPulleys = 0)
@@ -357,15 +605,21 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
     det = r["sim_msg"]
     if r["success"]:
         rows = load_csv(r["result_file"])
-        e0 = rows[0]["totalEnergy"]
-        de = max(abs(x["totalEnergy"] - e0) for x in rows)
-        dtens = max(abs(x["rope.T"] - x["T_analytic"]) for x in rows)
-        dpow = max(abs(x["rope.totalPower"]) for x in rows)
-        ok = de < 1e-6 and dtens < 1e-8 and dpow < 1e-10 and r["sim_err"] == ""
-        det = f"max|dE|={de:.2e} J, max|T-T_exact|={dtens:.2e} N, max|P|={dpow:.2e} W"
-    record("Q02", "Direct taut tether (nPulleys=0)", ok, det, r["sim_err"])
+        v_ok, v_msg = validate_trajectory(rows, ["totalEnergy", "rope.T", "T_analytic", "rope.totalPower"],
+                                          expected_stop=2.0, min_samples=201)
+        if v_ok:
+            e0 = rows[0]["totalEnergy"]
+            de = finite_max(abs(x["totalEnergy"] - e0) for x in rows)
+            dtens = finite_max(abs(x["rope.T"] - x["T_analytic"]) for x in rows)
+            dpow = finite_max(abs(x["rope.totalPower"]) for x in rows)
+            ok = (check_finite_bound(de, 1e-6) and check_finite_bound(dtens, 1e-8)
+                  and check_finite_bound(dpow, 1e-10) and r["sim_err"] == "")
+            det = f"2s ({len(rows)} rows): max|dE|={de:.2e} J, max|T-T_exact|={dtens:.2e} N, max|P|={dpow:.2e} W"
+        else:
+            det = v_msg
+    record("Q02", "Direct taut tether (nPulleys=0, 2s transient)", ok, det, r["sim_err"])
 
-    # Q03: Atwood + transverse velocity bias + route reversal (4 cases)
+    # Q03: Atwood + transverse velocity bias + route reversal (4 initial-snapshot variants)
     errs_q03 = []
     warns_q03 = []
     for moving in (False, True):
@@ -374,12 +628,19 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
             mod = f"vx_light={1.0 if moving else 0.0}, reverseRoute={'true' if rev else 'false'}"
             r = runner.simulate_case(tag, "SollabQualification.T02_AtwoodTransverseBias", extra_mod=mod)
             if not r["success"]:
-                errs_q03.append(1e9)
+                errs_q03.append(math.nan)
+                continue
+            rows = load_csv(r["result_file"])
+            v_ok, _ = validate_trajectory(rows, ["rope.T", "a_light[2]", "a_heavy[2]",
+                                                 "mountForceWorld[1]", "mountForceWorld[2]", "rope.totalPower"],
+                                          expected_stop=0.05, min_samples=2)
+            if not v_ok:
+                errs_q03.append(math.nan)
                 continue
             warns_q03.append(r["sim_err"])
-            row = load_csv(r["result_file"])[0]
+            row = rows[0]
             T_exp = 303.0 / 20.0 if moving else 15.0
-            e = max(
+            e = finite_max([
                 abs(row["rope.T"] - T_exp),
                 abs(rope_length(row, (0.5,)) - (9.0 + math.pi / 2.0)),
                 abs(row["a_light[2]"] - (T_exp - 10.0)),
@@ -387,66 +648,88 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
                 abs(row["mountForceWorld[1]"]),
                 abs(row["mountForceWorld[2]"] + 2.0 * T_exp),
                 abs(row["rope.totalPower"]),
-            )
+            ])
             errs_q03.append(e)
-    mx = max(errs_q03)
+    mx = finite_max(errs_q03)
     w_all = " ".join(w for w in warns_q03 if w)
-    record("Q03", "mech_sb Atwood transverse bias (15 vs 303/20) & route reversal",
-           mx < 1e-10 and w_all == "", f"4/4 variants max_err={mx:.2e}", w_all)
+    record("Q03", "mech_sb Atwood transverse bias (15 vs 303/20) & reversal (t=0 snapshot)",
+           check_finite_bound(mx, 1e-10) and w_all == "", f"4/4 variants max_err={mx:.2e}", w_all)
 
-    # Q04: External unequal-radius common tangent (R=(6,1), T=53/11)
+    # Q04: External unequal-radius common tangent (R=(6,1), T=53/11, t=0 snapshot)
     r = runner.simulate_case("q04_ext", "SollabQualification.T03_TwoPulleyExternal")
     ok = False
     det = r["sim_msg"]
     if r["success"]:
-        row = load_csv(r["result_file"])[0]
-        mx = max(
-            abs(row["rope.T"] - 53 / 11),
-            abs(row["a_zbase[1]"] - 159 / 143),
-            abs(row["a_zbase[2]"] + 3337 / 286),
-            abs(row["a_B[1]"]),
-            abs(row["a_B[2]"] + 57 / 11),
-            abs(row["rope.u[2,1]"] - 12 / 13),
-            abs(row["rope.u[2,2]"] + 5 / 13),
-            abs(row["rope.totalPower"]),
-        )
-        ok = mx < 1e-10 and r["sim_err"] == ""
-        det = f"T={row['rope.T']:.10f} (53/11), max_err={mx:.2e}"
-    record("Q04", "mech_sb external unequal-radius common tangent (53/11)", ok, det, r["sim_err"])
+        rows = load_csv(r["result_file"])
+        v_ok, v_msg = validate_trajectory(rows, ["rope.T", "a_zbase[1]", "a_zbase[2]", "a_B[1]", "a_B[2]",
+                                                 "rope.u[2,1]", "rope.u[2,2]", "rope.totalPower"],
+                                          expected_stop=0.05, min_samples=2)
+        if v_ok:
+            row = rows[0]
+            mx = finite_max([
+                abs(row["rope.T"] - 53 / 11),
+                abs(row["a_zbase[1]"] - 159 / 143),
+                abs(row["a_zbase[2]"] + 3337 / 286),
+                abs(row["a_B[1]"]),
+                abs(row["a_B[2]"] + 57 / 11),
+                abs(row["rope.u[2,1]"] - 12 / 13),
+                abs(row["rope.u[2,2]"] + 5 / 13),
+                abs(row["rope.totalPower"]),
+            ])
+            ok = check_finite_bound(mx, 1e-10) and r["sim_err"] == ""
+            det = f"t=0: T={row['rope.T']:.10f} (53/11), max_err={mx:.2e}"
+        else:
+            det = v_msg
+    record("Q04", "mech_sb external unequal-radius common tangent (53/11, t=0 snapshot)", ok, det, r["sim_err"])
 
-    # Q05: Internal unequal-radius crossed common tangent (R=(2,1), T=50/3)
+    # Q05: Internal unequal-radius crossed common tangent (R=(2,1), T=50/3, t=0 snapshot)
     r = runner.simulate_case("q05_int", "SollabQualification.T04_TwoPulleyInternal")
     ok = False
     det = r["sim_msg"]
     if r["success"]:
-        row = load_csv(r["result_file"])[0]
-        mx = max(
-            abs(row["rope.T"] - 50 / 3),
-            abs(row["a_zbase[1]"] - 10 / 3),
-            abs(row["a_zbase[2]"] + 10 / 3),
-            abs(row["a_B[1]"]),
-            abs(row["a_B[2]"] - 20 / 3),
-            abs(row["rope.u[2,1]"] - 4 / 5),
-            abs(row["rope.u[2,2]"] - 3 / 5),
-            abs(row["rope.L_seg[2]"] - 4.0),
-            abs(row["rope.totalPower"]),
-        )
-        ok = mx < 1e-10 and r["sim_err"] == ""
-        det = f"T={row['rope.T']:.10f} (50/3), max_err={mx:.2e}"
-    record("Q05", "mech_sb internal crossed common tangent (50/3)", ok, det, r["sim_err"])
+        rows = load_csv(r["result_file"])
+        v_ok, v_msg = validate_trajectory(rows, ["rope.T", "a_zbase[1]", "a_zbase[2]", "a_B[1]", "a_B[2]",
+                                                 "rope.u[2,1]", "rope.u[2,2]", "rope.L_seg[2]", "rope.totalPower"],
+                                          expected_stop=0.05, min_samples=2)
+        if v_ok:
+            row = rows[0]
+            mx = finite_max([
+                abs(row["rope.T"] - 50 / 3),
+                abs(row["a_zbase[1]"] - 10 / 3),
+                abs(row["a_zbase[2]"] + 10 / 3),
+                abs(row["a_B[1]"]),
+                abs(row["a_B[2]"] - 20 / 3),
+                abs(row["rope.u[2,1]"] - 4 / 5),
+                abs(row["rope.u[2,2]"] - 3 / 5),
+                abs(row["rope.L_seg[2]"] - 4.0),
+                abs(row["rope.totalPower"]),
+            ])
+            ok = check_finite_bound(mx, 1e-10) and r["sim_err"] == ""
+            det = f"t=0: T={row['rope.T']:.10f} (50/3), max_err={mx:.2e}"
+        else:
+            det = v_msg
+    record("Q05", "mech_sb internal crossed common tangent (50/3, t=0 snapshot)", ok, det, r["sim_err"])
 
-    # Q06: Eccentric rotating carrier (phi0=0 and relabeled phi0=pi/2)
+    # Q06: Eccentric rotating carrier (phi0=0 and relabeled phi0=pi/2, t=0 snapshot)
     errs_q06 = []
     warns_q06 = []
     for tag, mod in [("q06_ecc0", "animate=false"),
                      ("q06_ecc90", f"animate=false, phi0={math.pi/2:.17g}, r_mount_local={{0.0, -1.0}}")]:
         r = runner.simulate_case(tag, "Sollab.Examples.EccentricCarrierRope", extra_mod=mod)
         if not r["success"]:
-            errs_q06.append(1e9)
+            errs_q06.append(math.nan)
+            continue
+        rows = load_csv(r["result_file"])
+        v_ok, _ = validate_trajectory(rows, ["rope.T", "alpha_carrier", "a_B[1]", "a_B[2]",
+                                             "hingeForceOnCarrier[1]", "hingeForceOnCarrier[2]",
+                                             "mountPower", "rope.totalPower"],
+                                      expected_stop=0.1, min_samples=2)
+        if not v_ok:
+            errs_q06.append(math.nan)
             continue
         warns_q06.append(r["sim_err"])
-        row = load_csv(r["result_file"])[0]
-        errs_q06.append(max(
+        row = rows[0]
+        errs_q06.append(finite_max([
             abs(row["rope.T"] - 10 / 3),
             abs(row["alpha_carrier"] - 5 / 3),
             abs(row["a_B[1]"] + 10 / 3),
@@ -455,97 +738,126 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
             abs(row["hingeForceOnCarrier[2]"] - 50 / 3),
             abs(row["mountPower"] - 20 / 3),
             abs(row["rope.totalPower"]),
-        ))
-    mx = max(errs_q06)
+        ]))
+    mx = finite_max(errs_q06)
     w_all = " ".join(w for w in warns_q06 if w)
-    record("Q06", "mech_sb eccentric rotating carrier (10/3, 5/3) & relabeling",
-           mx < 1e-10 and w_all == "", f"both labelings max_err={mx:.2e}", w_all)
+    record("Q06", "mech_sb eccentric rotating carrier (10/3, 5/3) & relabeling (t=0 snapshot)",
+           check_finite_bound(mx, 1e-10) and w_all == "", f"both labelings max_err={mx:.2e}", w_all)
 
-    # Q07: Translating wedge + pulley (nominal T=15 + slack refusal a=1,b=2)
+    # Q07: Translating wedge + pulley (nominal T=15 t=0 snapshot + contact separation refusal a=1,b=2)
     r_nom = runner.simulate_case("q07_wedge_nom", "SollabQualification.T06_TranslatingWedgePulley")
     r_slk = runner.simulate_case("q07_wedge_slack", "SollabQualification.T06_TranslatingWedgePulley",
                                  extra_mod="a_mass=1.0, b_mass=2.0")
     ok = False
     det = r_nom["sim_msg"]
     if r_nom["success"]:
-        row = load_csv(r_nom["result_file"])[0]
-        mx = max(
-            abs(row["rope.T"] - 15.0),
-            abs(row["a_wedge_x"] - 2.5),
-            abs(row["a_A[1]"] + 1.5),
-            abs(row["a_A[2]"] + 3.0),
-            abs(row["a_B[1]"] - 2.5),
-            abs(row["a_B[2]"] - 5.0),
-            abs(row["N_upper"] - 32.5),
-            abs(row["N_side"] - 2.5),
-            abs(row["N_bottom"] - 70.0),
-        )
-        sep_refused = (not r_slk["success"]) and ("separated" in r_slk["sim_msg"].lower() or "n_side" in r_slk["sim_msg"].lower())
-        ok = mx < 1e-10 and sep_refused and r_nom["sim_err"] == ""
-        det = f"nominal max_err={mx:.2e}, separation(a=1,b=2,N_side=-560/359) refused={sep_refused}"
-    record("Q07", "mech_sb translating wedge + pulley (T=15 & contact separation refusal)", ok, det, r_nom["sim_err"])
+        rows = load_csv(r_nom["result_file"])
+        v_ok, v_msg = validate_trajectory(rows, ["rope.T", "a_wedge_x", "a_A[1]", "a_A[2]",
+                                                 "a_B[1]", "a_B[2]", "N_upper", "N_side", "N_bottom"],
+                                          expected_stop=0.05, min_samples=2)
+        if v_ok:
+            row = rows[0]
+            mx = finite_max([
+                abs(row["rope.T"] - 15.0),
+                abs(row["a_wedge_x"] - 2.5),
+                abs(row["a_A[1]"] + 1.5),
+                abs(row["a_A[2]"] + 3.0),
+                abs(row["a_B[1]"] - 2.5),
+                abs(row["a_B[2]"] - 5.0),
+                abs(row["N_upper"] - 32.5),
+                abs(row["N_side"] - 2.5),
+                abs(row["N_bottom"] - 70.0),
+            ])
+            sep_ok, sep_msg = check_refusal(r_slk, ["separated", "n_side"])
+            ok = check_finite_bound(mx, 1e-10) and sep_ok and r_nom["sim_err"] == ""
+            det = f"t=0 nominal max_err={mx:.2e}, separation(a=1,b=2,N_side=-560/359) refused={sep_ok} ({sep_msg})"
+        else:
+            det = v_msg
+    record("Q07", "mech_sb translating wedge + pulley (t=0 T=15 & contact separation refusal)", ok, det, r_nom["sim_err"])
 
-    # Q08: Two independent ropes sharing one pulley groove
+    # Q08: Two independent ropes sharing one fixed pulley hub (t=0 snapshot; see Q24 for dynamically coupled two-rope)
     r = runner.simulate_case("q08_two_ropes", "SollabQualification.T07_TwoRopesOneGroove")
     ok = False
     det = r["sim_msg"]
     if r["success"]:
-        row = load_csv(r["result_file"])[0]
-        mx = max(abs(row["rope1.T"] - 15.0), abs(row["rope2.T"] - 30.0),
-                 abs(row["totalHubForceOnWorld[1]"]), abs(row["totalHubForceOnWorld[2]"] + 90.0))
-        ok = mx < 1e-10 and r["sim_err"] == ""
-        det = f"T1={row['rope1.T']:.6f}, T2={row['rope2.T']:.6f}, hubFy={row['totalHubForceOnWorld[2]']:.6f}"
-    record("Q08", "mech_sb two independent ropes on one pulley hub", ok, det, r["sim_err"])
+        rows = load_csv(r["result_file"])
+        v_ok, v_msg = validate_trajectory(rows, ["rope1.T", "rope2.T", "totalHubForceOnWorld[1]", "totalHubForceOnWorld[2]"],
+                                          expected_stop=0.05, min_samples=2)
+        if v_ok:
+            row = rows[0]
+            mx = finite_max([abs(row["rope1.T"] - 15.0), abs(row["rope2.T"] - 30.0),
+                             abs(row["totalHubForceOnWorld[1]"]), abs(row["totalHubForceOnWorld[2]"] + 90.0)])
+            ok = check_finite_bound(mx, 1e-10) and r["sim_err"] == ""
+            det = f"t=0: T1={row['rope1.T']:.6f}, T2={row['rope2.T']:.6f}, hubFy={row['totalHubForceOnWorld[2]']:.6f}"
+        else:
+            det = v_msg
+    record("Q08", "mech_sb two independent ropes on one fixed pulley hub (t=0 snapshot)", ok, det, r["sim_err"])
 
-    # Q09: Two grooves sharing one translating carrier + Galilean boost + reversal
+    # Q09: Two grooves sharing one translating carrier + Galilean boost + reversal (t=0 snapshot)
     errs_q09 = []
+    warns_q09 = []
     for tag, mod in [("q09_fwd_v2", "vx_boost=2.0, reverseRoute=false"),
                      ("q09_fwd_v0", "vx_boost=0.0, reverseRoute=false"),
                      ("q09_rev_v2", "vx_boost=2.0, reverseRoute=true")]:
         r = runner.simulate_case(tag, "SollabQualification.T08_TwoGroovesOneCarrier", extra_mod=mod)
         if not r["success"]:
-            errs_q09.append(1e9)
+            errs_q09.append(math.nan)
             continue
-        row = load_csv(r["result_file"])[0]
+        rows = load_csv(r["result_file"])
+        v_ok, _ = validate_trajectory(rows, ["rope.T", "rightPulleyForce[1]", "rightPulleyForce[2]",
+                                             "leftPulleyForce[1]", "leftPulleyForce[2]"],
+                                      expected_stop=0.05, min_samples=2)
+        if not v_ok:
+            errs_q09.append(math.nan)
+            continue
+        warns_q09.append(r["sim_err"])
+        row = rows[0]
         t_exp = 36.0 / 11.0
-        errs_q09.append(max(
+        errs_q09.append(finite_max([
             abs(row["rope.T"] - t_exp),
             abs(row["rightPulleyForce[1]"] - t_exp),
             abs(row["rightPulleyForce[2]"] + t_exp),
             abs(row["leftPulleyForce[1]"] + t_exp),
             abs(row["leftPulleyForce[2]"] + t_exp),
-        ))
-    mx = max(errs_q09)
-    record("Q09", "mech_sb two grooves one carrier (36/11), boost & reversal",
-           mx < 1e-10, f"3/3 variants max_err={mx:.2e}")
+        ]))
+    mx = finite_max(errs_q09)
+    w_all = " ".join(w for w in warns_q09 if w)
+    record("Q09", "mech_sb two grooves one carrier (36/11), boost & reversal (t=0 snapshot)",
+           check_finite_bound(mx, 1e-10) and w_all == "", f"3/3 variants max_err={mx:.2e}", w_all)
 
-    # Q10: 4-pulley Y_center_end self-anchor (ThreeMovablePulley)
+    # Q10: 4-pulley Y_center_end self-anchor (ThreeMovablePulley with explicit endMountPulley=2, t=0 snapshot)
     r = runner.simulate_case("q10_threemov", "Sollab.Examples.ThreeMovablePulley", extra_mod="animate=false")
     ok = False
     det = r["sim_msg"]
     if r["success"]:
-        row = load_csv(r["result_file"])[0]
-        L_ref = (
-            -3 * math.atan(16 / 7 - 3 * math.sqrt(23) / 7)
-            - math.atan(8 / 15 - math.sqrt(19) / 15)
-            - math.atan(16 / 63 - math.sqrt(67) / 63)
-            - 3 * math.atan(8 / 7 - 3 * math.sqrt(11) / 7)
-            + math.sqrt(11) + math.sqrt(19) + math.sqrt(23) + math.sqrt(67)
-            + 2 * math.sqrt(17) + 5 * math.pi
-        )
-        L_actual = rope_length(row, (1.0, 2.0, 1.0, 1.0))
-        mx = max(
-            abs(L_actual - L_ref),
-            abs(row["a_X"] - 1.576188657673507),
-            abs(row["a_Y"] - 12.08046329277209),
-            abs(row["a_Z"] - 4.415993714890841),
-            abs(row["rope.T"] - 8.614539830697494),
-        )
-        ok = mx < 1e-10 and r["sim_err"] == ""
-        det = f"L0_err={abs(L_actual-L_ref):.2e}, max_acc_T_err={mx:.2e}"
-    record("Q10", "mech_sb 4-pulley Y_center_end self-anchor (ThreeMovablePulley)", ok, det, r["sim_err"])
+        rows = load_csv(r["result_file"])
+        v_ok, v_msg = validate_trajectory(rows, ["a_X", "a_Y", "a_Z", "rope.T"],
+                                          expected_stop=0.1, min_samples=2)
+        if v_ok:
+            row = rows[0]
+            L_ref = (
+                -3 * math.atan(16 / 7 - 3 * math.sqrt(23) / 7)
+                - math.atan(8 / 15 - math.sqrt(19) / 15)
+                - math.atan(16 / 63 - math.sqrt(67) / 63)
+                - 3 * math.atan(8 / 7 - 3 * math.sqrt(11) / 7)
+                + math.sqrt(11) + math.sqrt(19) + math.sqrt(23) + math.sqrt(67)
+                + 2 * math.sqrt(17) + 5 * math.pi
+            )
+            L_actual = rope_length(row, (1.0, 2.0, 1.0, 1.0))
+            mx = finite_max([
+                abs(L_actual - L_ref),
+                abs(row["a_X"] - 1.576188657673507),
+                abs(row["a_Y"] - 12.08046329277209),
+                abs(row["a_Z"] - 4.415993714890841),
+                abs(row["rope.T"] - 8.614539830697494),
+            ])
+            ok = check_finite_bound(mx, 1e-10) and r["sim_err"] == ""
+            det = f"t=0 (endMountPulley=2): L0_err={abs(L_actual-L_ref):.2e}, max_acc_T_err={mx:.2e}"
+        else:
+            det = v_msg
+    record("Q10", "mech_sb 4-pulley Y_center_end self-anchor (ThreeMovablePulley, t=0 snapshot)", ok, det, r["sim_err"])
 
-    # Q11: Redirected movable pulley + spring (equilibrium & exact harmonic trajectory)
+    # Q11: Redirected movable pulley + spring (equilibrium & exact 5s harmonic trajectory)
     r_eq = runner.simulate_case("q11_redir_eq", "Sollab.Examples.RedirectedPulleySpring",
                                 extra_mod="animate=false, qA0=1.0, qB0=0.5", stop_time=0.5, intervals=50)
     r_osc = runner.simulate_case("q11_redir_osc", "Sollab.Examples.RedirectedPulleySpring",
@@ -554,20 +866,28 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
     det = r_osc["sim_msg"]
     if r_eq["success"] and r_osc["success"]:
         eq_rows = load_csv(r_eq["result_file"])
-        eq_err = max(max(abs(x["q_A"] - 1.0), abs(x["q_B"] - 0.5), abs(x["rope.T"] - 20.0)) for x in eq_rows)
-        w = math.sqrt(20.0 / 11.0)
         osc_rows = load_csv(r_osc["result_file"])
-        osc_err = max(
-            max(
-                abs(x["q_A"] - (1.0 + 0.5 * math.cos(w * x["time"]))),
-                abs(x["q_B"] - (0.5 + 0.25 * math.cos(w * x["time"]))),
-                abs(x["rope.T"] - (20.0 + (20.0 / 11.0) * math.cos(w * x["time"]))),
+        v1, m1 = validate_trajectory(eq_rows, ["q_A", "q_B", "rope.T"], expected_stop=0.5, min_samples=51)
+        v2, m2 = validate_trajectory(osc_rows, ["q_A", "q_B", "rope.T"], expected_stop=5.0, min_samples=501)
+        if v1 and v2:
+            eq_err = finite_max(
+                finite_max([abs(x["q_A"] - 1.0), abs(x["q_B"] - 0.5), abs(x["rope.T"] - 20.0)])
+                for x in eq_rows
             )
-            for x in osc_rows
-        )
-        ok = eq_err < 1e-10 and osc_err < 5e-7 and r_osc["sim_err"] == ""
-        det = f"eq_err={eq_err:.2e}, 5s_harmonic_max_err={osc_err:.2e}"
-    record("Q11", "mech_sb redirected movable pulley + spring (w^2=20/11)", ok, det, r_osc["sim_err"])
+            w = math.sqrt(20.0 / 11.0)
+            osc_err = finite_max(
+                finite_max([
+                    abs(x["q_A"] - (1.0 + 0.5 * math.cos(w * x["time"]))),
+                    abs(x["q_B"] - (0.5 + 0.25 * math.cos(w * x["time"]))),
+                    abs(x["rope.T"] - (20.0 + (20.0 / 11.0) * math.cos(w * x["time"]))),
+                ])
+                for x in osc_rows
+            )
+            ok = check_finite_bound(eq_err, 1e-10) and check_finite_bound(osc_err, 5e-7) and r_osc["sim_err"] == ""
+            det = f"eq_err={eq_err:.2e}, 5s_harmonic_max_err={osc_err:.2e}"
+        else:
+            det = f"traj invalid: eq={m1}, osc={m2}"
+    record("Q11", "mech_sb redirected movable pulley + spring (w^2=20/11, 5s transient)", ok, det, r_osc["sim_err"])
 
     # Q12 & Q13: Independent polar RK4 transient oracle (primary & mounted_primary)
     for cid, oname, tag, model in [
@@ -580,25 +900,37 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
         if r["success"]:
             ref = run_polar_rk4_oracle(oname)
             rows = load_csv(r["result_file"])
-            # Match by timestamp (CSV may include extra event/output duplicates at same t)
-            by_t = {round(x["time"], 10): x for x in rows}
-            max_q = 0.0
-            max_v = 0.0
-            max_T = 0.0
-            for t_ref, z_ref, T_ref in ref:
-                row = by_t[round(t_ref, 10)]
-                q_sim = (row["rigidR.r[1]"], row["rigidR.r[2]"], row["rigidR.phi"],
-                         row["particleP.r[1]"], row["particleP.r[2]"])
-                v_sim = (row["rigidR.v[1]"], row["rigidR.v[2]"], row["rigidR.w"],
-                         row["particleP.v[1]"], row["particleP.v[2]"])
-                max_q = max(max_q, *(abs(a - b) for a, b in zip(q_sim, z_ref[:5])))
-                max_v = max(max_v, *(abs(a - b) for a, b in zip(v_sim, z_ref[5:])))
-                max_T = max(max_T, abs(row["rope.T"] - T_ref))
-            ok = max_q < 1e-8 and max_v < 1e-7 and max_T < 1e-7 and r["sim_err"] == ""
-            det = f"129 samples max|dq|={max_q:.2e}, max|dv|={max_v:.2e}, max|dT|={max_T:.2e}"
+            req = ["rigidR.r[1]", "rigidR.r[2]", "rigidR.phi", "particleP.r[1]", "particleP.r[2]",
+                   "rigidR.v[1]", "rigidR.v[2]", "rigidR.w", "particleP.v[1]", "particleP.v[2]", "rope.T"]
+            v_ok, v_msg = validate_trajectory(rows, req, expected_stop=0.125, min_samples=129)
+            if v_ok:
+                by_t = {round(x["time"], 10): x for x in rows}
+                q_errs, v_errs, t_errs = [], [], []
+                missing_t = 0
+                for t_ref, z_ref, T_ref in ref:
+                    row = by_t.get(round(t_ref, 10))
+                    if row is None:
+                        missing_t += 1
+                        continue
+                    q_sim = (row["rigidR.r[1]"], row["rigidR.r[2]"], row["rigidR.phi"],
+                             row["particleP.r[1]"], row["particleP.r[2]"])
+                    v_sim = (row["rigidR.v[1]"], row["rigidR.v[2]"], row["rigidR.w"],
+                             row["particleP.v[1]"], row["particleP.v[2]"])
+                    q_errs.extend(abs(a - b) for a, b in zip(q_sim, z_ref[:5]))
+                    v_errs.extend(abs(a - b) for a, b in zip(v_sim, z_ref[5:]))
+                    t_errs.append(abs(row["rope.T"] - T_ref))
+                max_q = finite_max(q_errs)
+                max_v = finite_max(v_errs)
+                max_T = finite_max(t_errs)
+                ok = (missing_t == 0 and check_finite_bound(max_q, 1e-8)
+                      and check_finite_bound(max_v, 1e-7) and check_finite_bound(max_T, 1e-7)
+                      and r["sim_err"] == "")
+                det = f"129 samples (missing={missing_t}) max|dq|={max_q:.2e}, max|dv|={max_v:.2e}, max|dT|={max_T:.2e}"
+            else:
+                det = v_msg
         record(cid, f"Independent polar-RK4 transient oracle ({oname})", ok, det, r["sim_err"])
 
-    # Q14: TwoPulleyOblique nominal + 100 s long-run + visual-on/off + route-reversal + legacy parity
+    # Q14: TwoPulleyOblique nominal + 100 s long-run + independent polar length + visual/spin/reversal/legacy parity
     r_vis_on = runner.simulate_case("q14_2p_vison", "Sollab.Examples.TwoPulleyOblique",
                                     extra_mod="animate=true, animateKinematicSpin=false", stop_time=2.0, intervals=200, tolerance=1e-8)
     r_vis_spin = runner.simulate_case("q14_2p_visspin", "Sollab.Examples.TwoPulleyOblique",
@@ -613,41 +945,87 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
                                   extra_mod="animate=false", stop_time=100.0, intervals=2000, tolerance=1e-10)
     ok = False
     det = "run failed"
+    q14_metrics: dict[str, Any] = {"new_backend_s": r_vis_on["time_backend"], "legacy_backend_s": r_leg["time_backend"]}
     if all(x["success"] for x in (r_vis_on, r_vis_spin, r_vis_off, r_rev, r_100s)):
-        a = {round(x["time"], 6): x for x in load_csv(r_vis_on["result_file"])}
-        a_sp = {round(x["time"], 6): x for x in load_csv(r_vis_spin["result_file"])}
-        b = {round(x["time"], 6): x for x in load_csv(r_vis_off["result_file"])}
-        c = {round(x["time"], 6): x for x in load_csv(r_rev["result_file"])}
-        ts = sorted(set(a) & set(a_sp) & set(b) & set(c))
-        vis_diff = max(max(abs(a[t]["y1"] - b[t]["y1"]), abs(a[t]["y2"] - b[t]["y2"]),
-                           abs(a[t]["rope.T"] - b[t]["rope.T"])) for t in ts)
-        spin_diff = max(max(abs(a_sp[t]["y1"] - b[t]["y1"]), abs(a_sp[t]["y2"] - b[t]["y2"]),
-                            abs(a_sp[t]["rope.T"] - b[t]["rope.T"])) for t in ts)
-        rev_diff = max(max(abs(b[t]["y1"] - c[t]["y1"]), abs(b[t]["y2"] - c[t]["y2"]),
-                           abs(b[t]["rope.T"] - c[t]["rope.T"])) for t in ts)
-        if r_leg["success"]:
-            d = {round(x["time"], 6): x for x in load_csv(r_leg["result_file"])}
-            ts_leg = sorted(set(b) & set(d))
-            leg_diff = max(max(abs(b[t]["y1"] - d[t]["y1"]), abs(b[t]["y2"] - d[t]["y2"])) for t in ts_leg)
-            leg_ok = leg_diff < 1e-5
-            leg_str = f"legacy_diff={leg_diff:.2e}"
-        else:
-            leg_ok = True
-            leg_str = "legacy_build_failed_on_omc"
+        rows_on = load_csv(r_vis_on["result_file"])
+        rows_sp = load_csv(r_vis_spin["result_file"])
+        rows_off = load_csv(r_vis_off["result_file"])
+        rows_rev = load_csv(r_rev["result_file"])
         rows100 = load_csv(r_100s["result_file"])
-        e0 = rows100[0]["totalEnergy"]
-        de100 = max(abs(x["totalEnergy"] - e0) for x in rows100)
-        ph100 = max(max(x["rope.phaseResidual[1]"], x["rope.phaseResidual[2]"]) for x in rows100)
-        un100 = max(max(x["rope.unitNormResidual[1]"], x["rope.unitNormResidual[2]"]) for x in rows100)
-        ok = (vis_diff < 1e-12 and spin_diff < 1e-5 and rev_diff < 1e-5 and leg_ok
-              and de100 < 1e-5 and ph100 < 1e-5 and un100 < 1e-13 and r_vis_on["sim_err"] == "")
-        det = (f"vis_diff={vis_diff:.2e}, spin_diff={spin_diff:.2e}, rev_diff={rev_diff:.2e}, "
-               f"{leg_str}, 100s:|dE|={de100:.2e} J, phaseRes={ph100:.2e} rad, unitNorm={un100:.2e}")
-    record("Q14", "TwoPulleyOblique invariance (visual/spin/reversal/legacy) & 100s drift",
-           ok, det, r_vis_on["sim_err"],
-           metrics={"new_backend_s": r_vis_on["time_backend"], "legacy_backend_s": r_leg["time_backend"]})
+        v_checks = [
+            validate_trajectory(rows_on, ["y1", "y2", "rope.T"], expected_stop=2.0, min_samples=201),
+            validate_trajectory(rows_sp, ["y1", "y2", "rope.T"], expected_stop=2.0, min_samples=201),
+            validate_trajectory(rows_off, ["y1", "y2", "rope.T"], expected_stop=2.0, min_samples=201),
+            validate_trajectory(rows_rev, ["y1", "y2", "rope.T"], expected_stop=2.0, min_samples=201),
+            validate_trajectory(rows100, ["y1", "y2", "totalEnergy", "rope.phaseResidual[1]",
+                                          "rope.phaseResidual[2]", "rope.unitNormResidual[1]", "rope.unitNormResidual[2]"],
+                                expected_stop=100.0, min_samples=2001),
+        ]
+        if all(v[0] for v in v_checks):
+            a = {round(x["time"], 6): x for x in rows_on}
+            a_sp = {round(x["time"], 6): x for x in rows_sp}
+            b = {round(x["time"], 6): x for x in rows_off}
+            c = {round(x["time"], 6): x for x in rows_rev}
+            ts = sorted(set(a) & set(a_sp) & set(b) & set(c))
+            vis_diff = finite_max(finite_max([abs(a[t]["y1"] - b[t]["y1"]), abs(a[t]["y2"] - b[t]["y2"]),
+                                              abs(a[t]["rope.T"] - b[t]["rope.T"])]) for t in ts)
+            spin_diff = finite_max(finite_max([abs(a_sp[t]["y1"] - b[t]["y1"]), abs(a_sp[t]["y2"] - b[t]["y2"]),
+                                               abs(a_sp[t]["rope.T"] - b[t]["rope.T"])]) for t in ts)
+            rev_diff = finite_max(finite_max([abs(b[t]["y1"] - c[t]["y1"]), abs(b[t]["y2"] - c[t]["y2"]),
+                                              abs(b[t]["rope.T"] - c[t]["rope.T"])]) for t in ts)
+            if r_leg["success"]:
+                rows_leg = load_csv(r_leg["result_file"])
+                v_leg, _ = validate_trajectory(rows_leg, ["y1", "y2"], expected_stop=2.0, min_samples=201)
+                if v_leg:
+                    d = {round(x["time"], 6): x for x in rows_leg}
+                    ts_leg = sorted(set(b) & set(d))
+                    leg_diff = finite_max(finite_max([abs(b[t]["y1"] - d[t]["y1"]), abs(b[t]["y2"] - d[t]["y2"])]) for t in ts_leg)
+                    leg_ok = len(ts_leg) >= 201 and check_finite_bound(leg_diff, 1e-5)
+                    leg_str = f"legacy_y1y2_diff={leg_diff:.2e}"
+                else:
+                    leg_ok = False
+                    leg_str = "legacy_traj_invalid"
+            else:
+                leg_ok = True
+                leg_str = "legacy_unavailable_on_omc"
 
-    # Q15: SixPulleyOblique parity with legacy + zero warnings + energy/phase
+            e0 = rows100[0]["totalEnergy"]
+            de100 = finite_max(abs(x["totalEnergy"] - e0) for x in rows100)
+            ph100 = finite_max(finite_max([x["rope.phaseResidual[1]"], x["rope.phaseResidual[2]"]]) for x in rows100)
+            un100 = finite_max(finite_max([x["rope.unitNormResidual[1]"], x["rope.unitNormResidual[2]"]]) for x in rows100)
+
+            # Independent polar-circle geometric length reconstruction across all 2001+ samples of 100 s run
+            L_polar_0 = two_pulley_oblique_polar_length(rows100[0]["y1"], rows100[0]["y2"])
+            L_polar_init_err = abs(L_polar_0 - rope_length(rows100[0], (0.35, 0.25)))
+            L_polar_drift = finite_max(
+                abs(two_pulley_oblique_polar_length(x["y1"], x["y2"]) - L_polar_0) for x in rows100
+            )
+
+            q14_metrics.update({
+                "samples_100s": len(rows100),
+                "de100_J": de100,
+                "phaseResidual_chord": ph100,
+                "unitNormResidual": un100,
+                "polar_L0_err_m": L_polar_init_err,
+                "polar_L_drift_100s_m": L_polar_drift,
+            })
+            ok = (len(ts) >= 201 and check_finite_bound(vis_diff, 1e-12) and check_finite_bound(spin_diff, 1e-5)
+                  and check_finite_bound(rev_diff, 1e-5) and leg_ok
+                  and check_finite_bound(de100, 1e-5) and check_finite_bound(ph100, 1e-5)
+                  and check_finite_bound(un100, 1e-13)
+                  and check_finite_bound(L_polar_init_err, 1e-12)
+                  and check_finite_bound(L_polar_drift, 1e-5)
+                  and r_vis_on["sim_err"] == "")
+            det = (f"vis_diff={vis_diff:.2e}, spin_diff={spin_diff:.2e}, rev_diff={rev_diff:.2e}, "
+                   f"{leg_str}, 100s({len(rows100)} rows):|dE|={de100:.2e} J, "
+                   f"phaseRes={ph100:.2e} (chord), unitNorm={un100:.2e}, "
+                   f"polar|dL|={L_polar_drift:.2e} m (t0_err={L_polar_init_err:.2e} m)")
+        else:
+            det = "; ".join(m for ok_v, m in v_checks if not ok_v)
+    record("Q14", "TwoPulleyOblique invariance, 100s drift & independent polar length",
+           ok, det, r_vis_on["sim_err"], metrics=q14_metrics)
+
+    # Q15: SixPulleyOblique y0 parity with legacy (when buildable) + zero warnings + energy/phase
     r_6new = runner.simulate_case("q15_6p_new", "Sollab.Examples.SixPulleyOblique",
                                   stop_time=1.1, intervals=110, tolerance=1e-8)
     r_6leg = runner.simulate_case("q15_6p_legacy", "SollabRope.SixPulleyOblique",
@@ -655,23 +1033,37 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
     ok = False
     det = r_6new["sim_msg"]
     if r_6new["success"]:
-        rn = {round(x["time"], 6): x for x in load_csv(r_6new["result_file"])}
-        e0 = rn[0.0]["totalEnergy"]
-        de6 = max(abs(rn[t]["totalEnergy"] - e0) for t in rn)
-        ph6 = max(max(rn[t][f"rope.phaseResidual[{k}]"] for k in range(1, 7)) for t in rn)
-        y0_end_err = abs(rn[1.1]["y0"] - (-1.4916551))
-        if r_6leg["success"]:
-            rl = {round(x["time"], 6): x for x in load_csv(r_6leg["result_file"])}
-            ts = sorted(set(rn) & set(rl))
-            diff6 = max(abs(rn[t]["y0"] - rl[t]["y0"]) for t in ts)
-            leg_ok = diff6 < 1e-5
-            leg_str = f"legacy_diff={diff6:.2e}, legacy_backend={r_6leg['time_backend']:.2f}s"
+        rows6 = load_csv(r_6new["result_file"])
+        req6 = ["y0", "totalEnergy"] + [f"rope.phaseResidual[{k}]" for k in range(1, 7)]
+        v_ok, v_msg = validate_trajectory(rows6, req6, expected_stop=1.1, min_samples=111)
+        if v_ok:
+            rn = {round(x["time"], 6): x for x in rows6}
+            e0 = rn[0.0]["totalEnergy"]
+            de6 = finite_max(abs(rn[t]["totalEnergy"] - e0) for t in rn)
+            ph6 = finite_max(finite_max(rn[t][f"rope.phaseResidual[{k}]"] for k in range(1, 7)) for t in rn)
+            y0_end_err = abs(rn[1.1]["y0"] - (-1.4916551))
+            if r_6leg["success"]:
+                rows6l = load_csv(r_6leg["result_file"])
+                v_leg, _ = validate_trajectory(rows6l, ["y0"], expected_stop=1.1, min_samples=111)
+                if v_leg:
+                    rl = {round(x["time"], 6): x for x in rows6l}
+                    ts = sorted(set(rn) & set(rl))
+                    diff6 = finite_max(abs(rn[t]["y0"] - rl[t]["y0"]) for t in ts)
+                    leg_ok = len(ts) >= 111 and check_finite_bound(diff6, 1e-5)
+                    leg_str = f"legacy_y0_diff={diff6:.2e}, legacy_backend={r_6leg['time_backend']:.2f}s"
+                else:
+                    leg_ok = False
+                    leg_str = "legacy_traj_invalid"
+            else:
+                leg_ok = check_finite_bound(y0_end_err, 1e-5)
+                leg_str = f"y0(1.1)={rn[1.1]['y0']:.7f} (legacy_unavailable_on_omc)"
+            ok = (leg_ok and check_finite_bound(de6 / abs(e0), 1e-6)
+                  and check_finite_bound(ph6, 1e-5) and r_6new["sim_err"] == "")
+            det = (f"{leg_str}, |dE|={de6:.2e} J (rel={de6/abs(e0):.2e}), "
+                   f"phaseRes={ph6:.2e} (chord), backend={r_6new['time_backend']:.2f}s")
         else:
-            leg_ok = y0_end_err < 1e-5
-            leg_str = f"y0(1.1)={rn[1.1]['y0']:.7f} (legacy_build_failed_on_omc)"
-        ok = leg_ok and (de6 / abs(e0)) < 1e-6 and ph6 < 1e-5 and r_6new["sim_err"] == ""
-        det = f"{leg_str}, |dE|={de6:.2e} J (rel={de6/abs(e0):.2e}), phaseRes={ph6:.2e}, backend={r_6new['time_backend']:.2f}s"
-    record("Q15", "SixPulleyOblique parity, energy, phase & cost vs legacy",
+            det = v_msg
+    record("Q15", "SixPulleyOblique y0 parity, energy, phase & cost vs legacy",
            ok, det, r_6new["sim_err"],
            metrics={"new_backend_s": r_6new["time_backend"], "legacy_backend_s": r_6leg["time_backend"],
                     "legacy_warning_lines": len(r_6leg["sim_err"].splitlines())})
@@ -687,15 +1079,19 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
             stop_time=2.0, intervals=200, tolerance=tol,
         )
         rows = load_csv(r["result_file"]) if r["result_file"] else []
-        t_end = rows[-1]["time"] if rows else -1.0
-        # For coarse tol=1e-4, check independent geometric guard stopped before sin_wrap[2] crossed below 0
-        min_sin2 = min((x["rope.sin_wrap[2]"] for x in rows), default=-1.0)
+        v_ok, _ = validate_trajectory(rows, ["rope.sin_wrap[2]"], min_samples=2) if rows else (False, "no csv")
+        t_end = rows[-1]["time"] if v_ok else math.nan
+        # Exact sin(minWrap) = sin(1e-3) ~ 0.001; require stopping strictly before sin_wrap[2] < 0.0005
+        min_sin2 = finite_min(x["rope.sin_wrap[2]"] for x in rows) if v_ok else math.nan
         if stop_mode:
-            case_ok = r["success"] and r["terminated"] and (1.08 <= t_end <= 1.095) and min_sin2 >= -1e-4
+            case_ok = (r["success"] and r["terminated"] and v_ok
+                       and (1.08 <= t_end <= 1.095) and math.isfinite(min_sin2) and min_sin2 >= 0.0005)
         else:
-            case_ok = (not r["success"]) and ("exited smooth" in r["sim_msg"].lower() or "wrap" in r["sim_msg"].lower()) and (1.08 <= t_end <= 1.095) and min_sin2 >= -1e-4
+            ref_ok, _ = check_refusal(r, ["exited smooth", "wrap"], require_dynamic=True)
+            case_ok = (ref_ok and v_ok and (1.08 <= t_end <= 1.095)
+                       and math.isfinite(min_sin2) and min_sin2 >= 0.0005)
         lift_ok = lift_ok and case_ok
-        lift_parts.append(f"tol={tol}/term={stop_mode}:t={t_end:.4f}s,minSin={min_sin2:.4f}({'OK' if case_ok else 'BAD'})")
+        lift_parts.append(f"tol={tol}/term={stop_mode}:t={t_end:.4f}s,minSin={min_sin2:.5f}({'OK' if case_ok else 'BAD'})")
     record("Q16", "TwoPulley lift-off (m1=3.0) across tol 1e-4..1e-10 (assert & terminate)",
            lift_ok, "; ".join(lift_parts))
 
@@ -704,20 +1100,24 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
                                       extra_mod="stopAtDomainBoundary=false")
     r_u_term = runner.simulate_case("q17_upper_term", "SollabQualification.T11_UpperBoundary2Pi",
                                     extra_mod="stopAtDomainBoundary=true")
+    ref_u_ok, ref_u_msg = check_refusal(r_u_assert, ["exited smooth", "wrap"], require_dynamic=True)
     rows_ut = load_csv(r_u_term["result_file"]) if r_u_term["result_file"] else []
-    t_ut = rows_ut[-1]["time"] if rows_ut else -1.0
-    w_ut = rows_ut[-1]["rope.wrap[1]"] if rows_ut else -1.0
-    ok = (not r_u_assert["success"]) and r_u_term["success"] and r_u_term["terminated"] and (0.5 < t_ut < 3.5) and (abs(w_ut - (2 * math.pi - 1e-3)) < 0.02)
+    v_ut, _ = validate_trajectory(rows_ut, ["rope.wrap[1]"], min_samples=2) if rows_ut else (False, "no csv")
+    t_ut = rows_ut[-1]["time"] if v_ut else math.nan
+    w_ut = rows_ut[-1]["rope.wrap[1]"] if v_ut else math.nan
+    ok = (ref_u_ok and r_u_term["success"] and r_u_term["terminated"] and v_ut
+          and (0.5 < t_ut < 3.5) and check_finite_bound(abs(w_ut - (2 * math.pi - 1e-3)), 2e-3))
     record("Q17", "Upper 2*pi wrap boundary (assert & terminate)",
-           ok, f"assert_refused={not r_u_assert['success']}, term_t={t_ut:.4f}s, wrap={w_ut:.5f} rad")
+           ok, f"assert_refused={ref_u_ok} ({ref_u_msg}), term_t={t_ut:.4f}s, wrap={w_ut:.5f} rad")
 
     # Q18: Grazing / brief departure followed by re-entry (caught on FIRST crossing!)
     r_gr = runner.simulate_case("q18_grazing", "SollabQualification.T12_GrazingReentry",
                                 stop_time=1.0, intervals=20, tolerance=1e-8)
     rows_gr = load_csv(r_gr["result_file"]) if r_gr["result_file"] else []
-    t_gr = rows_gr[-1]["time"] if rows_gr else -1.0
+    v_gr, _ = validate_trajectory(rows_gr, ["time"], min_samples=2) if rows_gr else (False, "no csv")
+    t_gr = rows_gr[-1]["time"] if v_gr else math.nan
     t_exp = math.asin(0.08 / 0.095) / math.pi
-    ok = r_gr["success"] and r_gr["terminated"] and abs(t_gr - t_exp) < 1e-3
+    ok = r_gr["success"] and r_gr["terminated"] and v_gr and check_finite_bound(abs(t_gr - t_exp), 1e-3)
     record("Q18", "Grazing / brief boundary dip caught on first crossing",
            ok, f"t_stop={t_gr:.5f}s (exact first crossing {t_exp:.5f}s)")
 
@@ -726,12 +1126,15 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
                                       extra_mod="stopAtDomainBoundary=false")
     r_s_term = runner.simulate_case("q19_slack_term", "SollabQualification.T13_DynamicSlack",
                                     extra_mod="stopAtDomainBoundary=true")
+    ref_s_ok, ref_s_msg = check_refusal(r_s_assert, ["slack", "non-positive"], require_dynamic=True)
     rows_st = load_csv(r_s_term["result_file"]) if r_s_term["result_file"] else []
-    t_st = rows_st[-1]["time"] if rows_st else -1.0
-    y_st = rows_st[-1]["bob.r[2]"] if rows_st else -99.0  # exact slack at cos(theta)=-0.5 => y = +0.5 m!
-    ok = (not r_s_assert["success"]) and r_s_term["success"] and r_s_term["terminated"] and abs(y_st - 0.5) < 1e-3
+    v_st, _ = validate_trajectory(rows_st, ["bob.r[2]"], min_samples=2) if rows_st else (False, "no csv")
+    t_st = rows_st[-1]["time"] if v_st else math.nan
+    y_st = rows_st[-1]["bob.r[2]"] if v_st else math.nan  # exact slack at cos(theta)=-0.5 => y = +0.5 m
+    ok = (ref_s_ok and r_s_term["success"] and r_s_term["terminated"] and v_st
+          and check_finite_bound(abs(y_st - 0.5), 1e-3))
     record("Q19", "Dynamic slack transition (T->0, assert & terminate)",
-           ok, f"assert_refused={not r_s_assert['success']}, term_t={t_st:.4f}s, y_slack={y_st:.6f} (exact 0.5)")
+           ok, f"assert_refused={ref_s_ok} ({ref_s_msg}), term_t={t_st:.4f}s, y_slack={y_st:.6f} (exact 0.5)")
 
     # Q20: Degenerate tangent leg (static & dynamic)
     r_ds = runner.simulate_case("q20_deg_static", "SollabQualification.T14a_DegenerateLegStatic")
@@ -739,11 +1142,15 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
                                  extra_mod="stopAtDomainBoundary=false")
     r_ddt = runner.simulate_case("q20_deg_dyn_term", "SollabQualification.T14b_DegenerateLegDynamic",
                                  extra_mod="stopAtDomainBoundary=true")
+    ref_ds_ok, ref_ds_msg = check_refusal(r_ds, ["degenerate", "infeasible", "minleglength"])
+    ref_dda_ok, ref_dda_msg = check_refusal(r_dda, ["degenerate", "infeasible", "minleglength"], require_dynamic=True)
     rows_dt = load_csv(r_ddt["result_file"]) if r_ddt["result_file"] else []
-    l1_end = rows_dt[-1]["rope.L_seg[1]"] if rows_dt else -1.0
-    ok = (not r_ds["success"]) and (not r_dda["success"]) and r_ddt["success"] and r_ddt["terminated"] and abs(l1_end - 0.05) < 2e-3
+    v_dt, _ = validate_trajectory(rows_dt, ["rope.L_seg[1]"], min_samples=2) if rows_dt else (False, "no csv")
+    l1_end = rows_dt[-1]["rope.L_seg[1]"] if v_dt else math.nan
+    ok = (ref_ds_ok and ref_dda_ok and r_ddt["success"] and r_ddt["terminated"] and v_dt
+          and check_finite_bound(abs(l1_end - 0.05), 2e-3))
     record("Q20", "Degenerate tangent leg refusal (static & dynamic)",
-           ok, f"static_refused={not r_ds['success']}, dyn_assert_refused={not r_dda['success']}, term_L1={l1_end:.5f} (0.05)")
+           ok, f"static_refused={ref_ds_ok} ({ref_ds_msg}), dyn_assert_refused={ref_dda_ok} ({ref_dda_msg}), term_L1={l1_end:.5f} (0.05)")
 
     # Q21: Fixed-length initialization (seeded valid + infeasible refusal)
     # At x_B = 4.8 (L_2 = 3.8), exact curvature bias is 4 + 4/3.8 = 96/19 => T = 64/19, alpha = 32/19
@@ -753,18 +1160,26 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
     ok = False
     det = r_fx["sim_msg"]
     if r_fx["success"]:
-        row = load_csv(r_fx["result_file"])[0]
-        mx = max(
-            abs(row["massB.r[1]"] - 4.8),
-            abs(row["massB.v[1]"] - 2.0),
-            abs(row["rope.T"] - 64.0 / 19.0),
-            abs(row["alpha_carrier"] - 32.0 / 19.0),
-        )
-        ok = mx < 1e-10 and (not r_fx_bad["success"])
-        det = f"xB(0)={row['massB.r[1]']:.8f} (4.8), T={row['rope.T']:.8f} (64/19), alpha={row['alpha_carrier']:.8f} (32/19), bad_L1_refused={not r_fx_bad['success']}"
+        rows = load_csv(r_fx["result_file"])
+        v_ok, v_msg = validate_trajectory(rows, ["massB.r[1]", "massB.v[1]", "rope.T", "alpha_carrier"],
+                                          expected_stop=0.1, min_samples=2)
+        if v_ok:
+            row = rows[0]
+            mx = finite_max([
+                abs(row["massB.r[1]"] - 4.8),
+                abs(row["massB.v[1]"] - 2.0),
+                abs(row["rope.T"] - 64.0 / 19.0),
+                abs(row["alpha_carrier"] - 32.0 / 19.0),
+            ])
+            ref_bad_ok, ref_bad_msg = check_refusal(r_fx_bad, ["initialization", "nonlinear", "assert", "degenerate", "failed"])
+            ok = check_finite_bound(mx, 1e-10) and ref_bad_ok
+            det = (f"xB(0)={row['massB.r[1]']:.8f} (4.8), T={row['rope.T']:.8f} (64/19), "
+                   f"alpha={row['alpha_carrier']:.8f} (32/19), bad_L1_refused={ref_bad_ok} ({ref_bad_msg})")
+        else:
+            det = v_msg
     record("Q21", "Fixed-length initialization (seeded valid & infeasible refusal)", ok, det, r_fx["sim_err"])
 
-    # Q22: Warm -override & _init.xml parameter editability on compiled TwoPulleyOblique
+    # Q22: Warm -override & _init.xml parameter editability on compiled TwoPulleyOblique (auto-L0 mode)
     init_xml = runner.workdir / "q14_2p_vison_init.xml"
     exe_path = runner.workdir / "q14_2p_vison.exe"
     if not exe_path.exists():
@@ -779,49 +1194,159 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
             if name in ("m1", "m2", "R1", "R2"):
                 changeable[name] = sv.attrib.get("isValueChangeable") == "true"
         ovr_csv = runner.workdir / "q22_override_res.csv"
+        if ovr_csv.exists():
+            ovr_csv.unlink()
         proc = subprocess.run(
             [str(exe_path), "-override=m1=2.0,R1=0.40", "-stopTime=1.0", f"-r={ovr_csv}"],
             cwd=str(runner.workdir), capture_output=True, text=True, env=runner.env, timeout=60,
         )
         if proc.returncode == 0 and ovr_csv.exists():
             rows_ovr = load_csv(str(ovr_csv))
-            e0 = rows_ovr[0]["totalEnergy"]
-            de_ovr = max(abs(x["totalEnergy"] - e0) for x in rows_ovr)
-            L0_orig = rope_length(load_csv(r_vis_on["result_file"])[0], (0.35, 0.25))
-            L0_ovr = rope_length(rows_ovr[0], (0.40, 0.25))
-            t_end_ovr = rows_ovr[-1]["time"]
-            ok = all(changeable.values()) and len(changeable) == 4 and (de_ovr / abs(e0)) < 1e-6 and abs(L0_ovr - L0_orig) > 0.05 and abs(t_end_ovr - 1.0) < 1e-6
-            det = f"changeable={changeable}, L0:{L0_orig:.4f}->{L0_ovr:.4f}, stopTime={t_end_ovr:.2f}, |dE|={de_ovr:.2e} (rel={de_ovr/abs(e0):.2e})"
+            v_ok, v_msg = validate_trajectory(rows_ovr, ["totalEnergy", "y1", "y2"], expected_stop=1.0, min_samples=100)
+            if v_ok:
+                e0 = rows_ovr[0]["totalEnergy"]
+                de_ovr = finite_max(abs(x["totalEnergy"] - e0) for x in rows_ovr)
+                L0_orig = rope_length(load_csv(r_vis_on["result_file"])[0], (0.35, 0.25))
+                L0_ovr = rope_length(rows_ovr[0], (0.40, 0.25))
+                t_end_ovr = rows_ovr[-1]["time"]
+                ok = (all(changeable.values()) and len(changeable) == 4
+                      and check_finite_bound(de_ovr / abs(e0), 1e-6)
+                      and math.isfinite(L0_ovr) and abs(L0_ovr - L0_orig) > 0.05
+                      and abs(t_end_ovr - 1.0) < 1e-6)
+                det = (f"auto-L0 sweep (m1=2.0, R1=0.40): changeable={changeable}, "
+                       f"L0:{L0_orig:.4f}->{L0_ovr:.4f}, stopTime={t_end_ovr:.2f}, "
+                       f"|dE|={de_ovr:.2e} (rel={de_ovr/abs(e0):.2e})")
+            else:
+                det = v_msg
         else:
             det = f"override rc={proc.returncode}: {(proc.stdout + proc.stderr)[:200]}"
-    record("Q22", "Warm -override & -stopTime without recompilation (isValueChangeable)", ok, det)
+    record("Q22", "Warm -override & -stopTime without recompilation (auto-L0 mode)", ok, det)
 
-    # Q23: Matched authoring & translation cost summary (informational + assert 0 warnings on Sollab)
+    # Q23: Matched authoring & translation cost summary (single-model LOC + full-package LOC)
     two_loc = len((repo_root / "Sollab/Examples/TwoPulleyOblique.mo").read_text(encoding="utf-8").splitlines())
     six_loc = len((repo_root / "Sollab/Examples/SixPulleyOblique.mo").read_text(encoding="utf-8").splitlines())
-    leg_loc = len(runner.legacy_rope_mo.read_text(encoding="utf-8").splitlines())
+    leg_pkg_loc = len(runner.legacy_rope_mo.read_text(encoding="utf-8").splitlines())
+    leg_two_loc = count_model_lines(runner.legacy_rope_mo, "TwoPulleyOblique")
+    leg_six_loc = count_model_lines(runner.legacy_rope_mo, "SixPulleyOblique")
+    leg6_cost = (
+        f"legacy {r_6leg['time_backend']:.2f}s ({len(r_6leg['sim_err'].splitlines())} warn lines)"
+        if r_6leg["success"]
+        else "legacy unavailable (failed build on OMC)"
+    )
     ok = r_vis_on["sim_err"] == "" and r_6new["sim_err"] == ""
-    det = (f"LOC: TwoPulley={two_loc}, SixPulley={six_loc} vs legacy SollabRope={leg_loc}; "
-           f"6-pulley backend {r_6new['time_backend']:.2f}s (0 warns) vs legacy {r_6leg['time_backend']:.2f}s "
-           f"({len(r_6leg['sim_err'].splitlines())} warn lines)")
-    record("Q23", "Matched authoring & translation cost (Sollab vs legacy SollabRope)", ok, det,
+    det = (f"LOC: TwoPulley={two_loc} (legacy model={leg_two_loc}), SixPulley={six_loc} (legacy model={leg_six_loc}, "
+           f"full legacy SollabRope pkg={leg_pkg_loc}); "
+           f"6-pulley backend {r_6new['time_backend']:.2f}s (0 warns) vs {leg6_cost}")
+    record("Q23", "Matched authoring & translation cost (model vs model + full legacy pkg)", ok, det,
            metrics={
-               "two_pulley_loc": two_loc, "six_pulley_loc": six_loc, "legacy_sollabrope_loc": leg_loc,
+               "two_pulley_loc": two_loc, "legacy_two_model_loc": leg_two_loc,
+               "six_pulley_loc": six_loc, "legacy_six_model_loc": leg_six_loc,
+               "legacy_sollabrope_pkg_loc": leg_pkg_loc,
                "two_new_backend_s": r_vis_on["time_backend"], "two_leg_backend_s": r_leg["time_backend"],
                "six_new_backend_s": r_6new["time_backend"], "six_leg_backend_s": r_6leg["time_backend"],
            })
+
+    # Q24: Dynamically interacting two-rope compound Atwood (ChatGPT Pro independent benchmark, full 0.1s)
+    r_2r = runner.simulate_case("q24_two_ropes_coupled", "SollabQualification.T18_InteractingTwoRopes")
+    ok = False
+    det = r_2r["sim_msg"]
+    q24_metrics: dict[str, Any] = {}
+    if r_2r["success"]:
+        rows = load_csv(r_2r["result_file"])
+        v_ok, v_msg = validate_trajectory(rows, ["ropeUpper.T", "ropeLower.T", "a1", "ac", "a3", "a4"],
+                                          expected_stop=0.1, min_samples=11)
+        if v_ok:
+            mx = finite_max(
+                finite_max([
+                    abs(x["ropeUpper.T"] - 280.0 / 11.0),
+                    abs(x["ropeLower.T"] - 120.0 / 11.0),
+                    abs(x["a1"] - 30.0 / 11.0),
+                    abs(x["ac"] + 30.0 / 11.0),
+                    abs(x["a3"] - 10.0 / 11.0),
+                    abs(x["a4"] + 70.0 / 11.0),
+                ])
+                for x in rows
+            )
+            ok = check_finite_bound(mx, 1e-10) and r_2r["sim_err"] == ""
+            q24_metrics = {
+                "samples": len(rows),
+                "T_upper": rows[-1]["ropeUpper.T"],
+                "T_lower": rows[-1]["ropeLower.T"],
+                "max_err": mx,
+            }
+            det = (f"0.1s ({len(rows)} rows): T_up={rows[-1]['ropeUpper.T']:.8f} (280/11), "
+                   f"T_lo={rows[-1]['ropeLower.T']:.8f} (120/11), max_err={mx:.2e}")
+        else:
+            det = v_msg
+    record("Q24", "Dynamically interacting two-rope compound Atwood (Pro benchmark, 0.1s)",
+           ok, det, r_2r["sim_err"], metrics=q24_metrics)
+
+    # Q25: Overlapping pulley disks (Pro Counterexample A: default refusal + explicit pulleyPlane={1,2} exemption)
+    r_ov_def = runner.simulate_case("q25_overlap_default", "SollabQualification.T19_OverlappingDisks")
+    r_ov_ex = runner.simulate_case("q25_overlap_plane2", "SollabQualification.T19_OverlappingDisks",
+                                   extra_mod="plane2=2")
+    ref_ov_ok, ref_ov_msg = check_refusal(r_ov_def, ["overlap", "pulleyplane"])
+    ex_ok = False
+    ex_err = math.nan
+    ex_det = r_ov_ex["sim_msg"]
+    if r_ov_ex["success"]:
+        rows = load_csv(r_ov_ex["result_file"])
+        v_ok, v_msg = validate_trajectory(rows, ["rope.T", "aA", "aB"], expected_stop=0.1, min_samples=11)
+        if v_ok:
+            ex_err = finite_max(
+                finite_max([abs(x["rope.T"] - 15.0), abs(x["aA"] - 5.0), abs(x["aB"] + 5.0)])
+                for x in rows
+            )
+            ex_ok = check_finite_bound(ex_err, 1e-10) and r_ov_ex["sim_err"] == ""
+            ex_det = f"plane2=2 max_err={ex_err:.2e} (T=15, a=+-5)"
+        else:
+            ex_det = v_msg
+    ok = ref_ov_ok and ex_ok
+    det = f"default(plane={{1,1}}) refused={ref_ov_ok} ({ref_ov_msg}); exempted(plane={{1,2}}): {ex_det}"
+    record("Q25", "Same-plane overlapping pulley disk refusal & pulleyPlane exemption (Pro CE-A)",
+           ok, det, r_ov_ex["sim_err"],
+           metrics={"default_refused": ref_ov_ok, "exempted_max_err": ex_err})
+
+    # Q26: Nonincident pulley obstruction (Pro Counterexample B) + ThreeMovablePulley unexempted refusal
+    r_obs = runner.simulate_case("q26_obstruction", "SollabQualification.T20_NonincidentObstruction")
+    r_3m_unex = runner.simulate_case("q26_threemov_unexempt", "Sollab.Examples.ThreeMovablePulley",
+                                     extra_mod="animate=false, rope(endMountPulley=0)")
+    ref_obs_ok, ref_obs_msg = check_refusal(r_obs, ["penetrates", "nonincident"])
+    ref_3m_ok, ref_3m_msg = check_refusal(r_3m_unex, ["penetrates", "nonincident"])
+    ok = ref_obs_ok and ref_3m_ok
+    det = (f"CE-B obstruction refused={ref_obs_ok} ({ref_obs_msg}); "
+           f"ThreeMovablePulley(endMountPulley=0) refused={ref_3m_ok} ({ref_3m_msg})")
+    record("Q26", "Nonincident span-pulley obstruction refusal & narrow mount exemption (Pro CE-B)",
+           ok, det, metrics={"ce_b_refused": ref_obs_ok, "threemov_unexempt_refused": ref_3m_ok})
 
     return results
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="Qualify Sollab Milestone 1 package.")
-    ap.add_argument("--omc", required=True, help="Path to omc executable")
-    ap.add_argument("--planar", required=True, help="Path to PlanarMechanics/package.mo")
-    ap.add_argument("--sollab", required=True, help="Path to Sollab/package.mo")
+    ap.add_argument("--self-test", action="store_true", help="Run harness fail-closed self-tests (no OMC needed)")
+    ap.add_argument("--omc", default=None, help="Path to omc executable")
+    ap.add_argument("--planar", default=None, help="Path to PlanarMechanics/package.mo")
+    ap.add_argument("--sollab", default=None, help="Path to Sollab/package.mo")
     ap.add_argument("--appdata", default=None, help="Optional APPDATA override for isolated OMC profile")
-    ap.add_argument("--out", required=True, help="Scratch directory for simulation outputs and JSON report")
+    ap.add_argument("--out", default=None, help="Scratch directory for simulation outputs and JSON report")
     args = ap.parse_args()
+
+    if args.self_test:
+        rep = run_self_test()
+        if args.out:
+            out_dir = Path(args.out)
+            out_dir.mkdir(parents=True, exist_ok=True)
+            out_path = out_dir / "self_test_report.json"
+            out_path.write_text(json.dumps(rep, indent=2), encoding="utf-8")
+            print(f"=== SELF-TEST SUMMARY: {rep['passed']}/{rep['total']} PASSED (report: {out_path}) ===")
+        else:
+            print(f"=== SELF-TEST SUMMARY: {rep['passed']}/{rep['total']} PASSED ===")
+        return 0 if rep["all_passed"] else 1
+
+    missing = [name for name in ("omc", "planar", "sollab", "out") if getattr(args, name) is None]
+    if missing:
+        ap.error(f"missing required arguments (unless --self-test): {', '.join('--' + m for m in missing)}")
 
     here = Path(__file__).resolve().parent
     repo_root = here.parents[1]

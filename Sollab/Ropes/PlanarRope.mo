@@ -31,6 +31,15 @@ model PlanarRope
   parameter Integer nArcSegments(min = 4) = 12
     "Chord count per pulley wrap arc visual (decoupled from exact arc physics)"
     annotation(Evaluate = true);
+  parameter Integer pulleyPlane[nPulleys] = fill(1, nPulleys)
+    "Axial plane ID per pulley; pulleys sharing a plane must remain disjoint and unobstructed"
+    annotation(Evaluate = true);
+  parameter Integer startMountPulley(min = 0, max = nPulleys) = 0
+    "Optional pulley index (1..nPulleys) whose carrier hub hosts frame_start (exempts span 1 vs that pulley only)"
+    annotation(Evaluate = true);
+  parameter Integer endMountPulley(min = 0, max = nPulleys) = 0
+    "Optional pulley index (1..nPulleys) whose carrier hub hosts frame_end (exempts last span vs that pulley only)"
+    annotation(Evaluate = true);
 
   // --- Runtime-editable numeric parameters (resimulate / -override safe) ---
   parameter SI.Radius R[nPulleys](each min = 1e-4) = fill(0.25, nPulleys)
@@ -41,6 +50,8 @@ model PlanarRope
     "Minimum straight tangent leg length before geometric degeneracy refusal";
   parameter SI.Angle minWrap(min = 1e-9, max = 1.5) = 1e-3
     "Minimum wrap angle margin from 0 (lift-off) and 2*pi (full wrap)";
+  parameter SI.Length clearanceTol(min = 0) = 1e-6
+    "Geometric grazing tolerance for same-plane pulley disk separation and nonincident span clearance";
   parameter SI.Radius ropeRadius(min = 1e-4) = 0.015
     "Visual rope cylinder radius (visualization only)";
   parameter SI.Length sheaveThickness(min = 1e-4) = 0.06
@@ -76,10 +87,27 @@ model PlanarRope
   Real phaseResidual[nPulleys] "Circular phase agreement |(cos(wrap), sin(wrap)) - (cos_wrap, sin_wrap)|";
   Real unitNormResidual[nPulleys] "Unit-circle norm defect |cos_wrap^2 + sin_wrap^2 - 1|";
   SI.AngularVelocity w_vis[nPulleys] "Kinematic no-slip pulley angular velocity (one-way diagnostic)";
-  SI.Angle phi_vis[nPulleys](each start = 0, each fixed = true) if animateKinematicSpin
+  SI.Angle phi_vis[nPulleys](each start = 0, each fixed = true) if animate and animateKinematicSpin
     "Integrated visual-only pulley rotation angle";
 
 protected
+  function segmentPointDist2
+    "Squared Euclidean distance from point C to line segment [A, A + L*u] with |u| = 1"
+    input SI.Position A[2];
+    input Real u[2];
+    input SI.Length L;
+    input SI.Position C[2];
+    output Real dist2;
+  protected
+    Real sProj, sClamp, rx, ry;
+  algorithm
+    sProj := (C[1] - A[1]) * u[1] + (C[2] - A[2]) * u[2];
+    sClamp := min(L, max(0.0, sProj));
+    rx := C[1] - (A[1] + sClamp * u[1]);
+    ry := C[2] - (A[2] + sClamp * u[2]);
+    dist2 := rx * rx + ry * ry;
+    annotation(Inline = true);
+  end segmentPointDist2;
   SI.Position nodePos[nPulleys + 2, 2];
   SI.Velocity nodeVel[nPulleys + 2, 2];
   SI.Radius nodeR[nPulleys + 2];
@@ -114,17 +142,48 @@ protected
 initial equation
   assert(minLegLength > 0, "PlanarRope: minLegLength must be positive");
   assert(minWrap > 0 and minWrap < pi / 2, "PlanarRope: minWrap must lie in (0, pi/2)");
+  assert(clearanceTol >= 0, "PlanarRope: clearanceTol must be non-negative");
   for k in 1:nPulleys loop
     assert(s[k] == 1 or s[k] == -1,
       "PlanarRope: wrap sense s[" + String(k) + "] must be +1 (CCW) or -1 (CW)");
-    assert(R[k] > 0,
-      "PlanarRope: pulley radius R[" + String(k) + "] must be positive");
+    assert(R[k] > clearanceTol,
+      "PlanarRope: pulley radius R[" + String(k) + "] must exceed clearanceTol");
     // Initialize continuous angle lift once on the smooth (0, 2*pi) chart
     wrap[k] = pi + atan2(-sin_wrap[k], -cos_wrap[k]);
     assert(wrap[k] > minWrap and wrap[k] < 2 * pi - minWrap,
       "PlanarRope: initial wrap angle on pulley " + String(k)
       + " is outside (minWrap, 2*pi - minWrap)");
   end for;
+  // Initial same-plane geometric admissibility (disk separation & nonincident span clearance)
+  if nPulleys >= 2 then
+    for j in 1:nPulleys - 1 loop
+      for k in j + 1:nPulleys loop
+        if pulleyPlane[j] == pulleyPlane[k] then
+          assert(
+            (frame_pulley[k].x - frame_pulley[j].x) ^ 2 + (frame_pulley[k].y - frame_pulley[j].y) ^ 2
+              > (R[j] + R[k] - clearanceTol) ^ 2,
+            "PlanarRope: initial pulley disk overlap between pulleys " + String(j) + " and " + String(k)
+            + " on plane " + String(pulleyPlane[j]) + " (use distinct pulleyPlane entries for axial-groove projections)");
+        end if;
+      end for;
+    end for;
+    for i in 1:nPulleys + 1 loop
+      for k in 1:nPulleys loop
+        if k <> i - 1 and k <> i
+           and not (i == 1 and startMountPulley == k)
+           and not (i == nPulleys + 1 and endMountPulley == k)
+           and (if i == 1 then (pulleyPlane[k] == pulleyPlane[1])
+                elseif i == nPulleys + 1 then (pulleyPlane[k] == pulleyPlane[nPulleys])
+                else (pulleyPlane[k] == pulleyPlane[max(1, i - 1)] or pulleyPlane[k] == pulleyPlane[min(nPulleys, i)])) then
+          assert(
+            noEvent(segmentPointDist2(Ta[i, :], u[i, :], L_seg[i], {frame_pulley[k].x, frame_pulley[k].y}))
+              > (R[k] - clearanceTol) ^ 2,
+            "PlanarRope: initial nonincident span " + String(i) + " penetrates pulley " + String(k)
+            + " on plane " + String(pulleyPlane[k]));
+        end if;
+      end for;
+    end for;
+  end if;
   if not useInitialLength then
     assert(L_fixed > 0, "PlanarRope: L_fixed must be positive");
     L0 = L_fixed;
@@ -243,9 +302,57 @@ equation
     w_vis[k] = -s[k] * H_feed[k] / R[k];
   end for;
 
-  if animateKinematicSpin then
+  if animate and animateKinematicSpin then
     for k in 1:nPulleys loop
       der(phi_vis[k]) = w_vis[k];
+    end for;
+  end if;
+
+  // --- Runtime same-plane geometric admissibility (disk separation & nonincident span clearance) ---
+  if nPulleys >= 2 then
+    for j in 1:nPulleys - 1 loop
+      for k in j + 1:nPulleys loop
+        if pulleyPlane[j] == pulleyPlane[k] then
+          if stopAtDomainBoundary then
+            when (frame_pulley[k].x - frame_pulley[j].x) ^ 2 + (frame_pulley[k].y - frame_pulley[j].y) ^ 2
+                 <= (R[j] + R[k] - clearanceTol) ^ 2 then
+              terminate("PlanarRope: pulley disk overlap between pulleys " + String(j) + " and " + String(k)
+                + " on plane " + String(pulleyPlane[j]));
+            end when;
+          else
+            assert(
+              (frame_pulley[k].x - frame_pulley[j].x) ^ 2 + (frame_pulley[k].y - frame_pulley[j].y) ^ 2
+                > (R[j] + R[k] - clearanceTol) ^ 2,
+              "PlanarRope: pulley disk overlap between pulleys " + String(j) + " and " + String(k)
+              + " on plane " + String(pulleyPlane[j]) + " (use distinct pulleyPlane entries for axial-groove projections)");
+          end if;
+        end if;
+      end for;
+    end for;
+
+    for i in 1:nPulleys + 1 loop
+      for k in 1:nPulleys loop
+        if k <> i - 1 and k <> i
+           and not (i == 1 and startMountPulley == k)
+           and not (i == nPulleys + 1 and endMountPulley == k)
+           and (if i == 1 then (pulleyPlane[k] == pulleyPlane[1])
+                elseif i == nPulleys + 1 then (pulleyPlane[k] == pulleyPlane[nPulleys])
+                else (pulleyPlane[k] == pulleyPlane[max(1, i - 1)] or pulleyPlane[k] == pulleyPlane[min(nPulleys, i)])) then
+          if stopAtDomainBoundary then
+            when noEvent(segmentPointDist2(Ta[i, :], u[i, :], L_seg[i], {frame_pulley[k].x, frame_pulley[k].y}))
+                 <= (R[k] - clearanceTol) ^ 2 then
+              terminate("PlanarRope: nonincident span " + String(i) + " penetrated pulley " + String(k)
+                + " on plane " + String(pulleyPlane[k]));
+            end when;
+          else
+            assert(
+              noEvent(segmentPointDist2(Ta[i, :], u[i, :], L_seg[i], {frame_pulley[k].x, frame_pulley[k].y}))
+                > (R[k] - clearanceTol) ^ 2,
+              "PlanarRope: nonincident span " + String(i) + " penetrates pulley " + String(k)
+              + " on plane " + String(pulleyPlane[k]));
+          end if;
+        end if;
+      end for;
     end for;
   end if;
 
@@ -332,9 +439,14 @@ circular guide pulleys (<code>frame_pulley[1:nPulleys]</code>) to <code>frame_en
   <li><b>Dual initialization modes:</b> Auto-infers <code>L0</code> from the initial pose
   (<code>useInitialLength = true</code>) or enforces prescribed <code>L_fixed</code>
   (<code>useInitialLength = false</code>).</li>
-  <li><b>Fail-closed admissibility:</b> Refuses slackness (<code>T &lt;= 0</code>), degenerate
-  tangent geometry, and wrap boundary exits by default, with optional controlled
-  <code>terminate()</code> via <code>stopAtDomainBoundary = true</code>.</li>
+  <li><b>Fail-closed admissibility &amp; scope boundary:</b> Refuses slackness (<code>T &lt;= 0</code>),
+  degenerate tangent geometry, wrap boundary exits, same-plane pulley disk overlap, and same-plane
+  nonincident span-to-pulley penetration by default (with optional controlled <code>terminate()</code>
+  via <code>stopAtDomainBoundary = true</code>). Use <code>pulleyPlane</code> to declare intentional
+  offset-plane / axial-groove projections and <code>startMountPulley</code> / <code>endMountPulley</code>
+  to declare a terminal attached directly to a pulley carrier hub. Unlisted solid-body contacts,
+  rope-rope collisions, finite rope thickness, slack evolution, and automatic re-routing are outside
+  this fixed-topology ideal-string model.</li>
 </ul>
 </html>"));
 end PlanarRope;

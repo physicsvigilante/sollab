@@ -564,4 +564,102 @@ package SollabQualification
     connect(mass1.frame_a, rope.frame_end);
     annotation(experiment(StartTime = 0, StopTime = 2.0, Interval = 0.01, Tolerance = 1e-08));
   end T17_TwoPulleyReversed;
+
+  // T18: Dynamically interacting two-rope compound Atwood (ChatGPT Pro independent composition benchmark)
+  // Upper rope: m1=2 kg, carrier mc=0.5 kg; lower rope on carrier: m3=1 kg, m4=3 kg; g=10 m/s^2.
+  // Exact: T_upper = 280/11 N, T_lower = 120/11 N, upward a = (30, -30, 10, -70)/11 m/s^2.
+  model T18_InteractingTwoRopes
+    inner PM.PlanarWorld planarWorld(constantGravity = {0, -10.0}, enableAnimation = false, animateWorld = false);
+    PM.Parts.Fixed topHub(r = {0.0, 5.0});
+    PM.Parts.Fixed r1Base(r = {-0.5, 0.0});
+    PM.Parts.Fixed rcBase(r = {0.5, 0.0});
+    PM.Parts.Fixed r3Base(r = {0.2, 0.0});
+    PM.Parts.Fixed r4Base(r = {0.8, 0.0});
+
+    PM.Joints.Prismatic rail1(r = {0, 1}, s(start = 2.0, fixed = true), v(start = 0, fixed = false), animate = false);
+    PM.Joints.Prismatic railC(r = {0, 1}, s(start = 3.0, fixed = true), v(start = 0, fixed = true), stateSelect = StateSelect.always, animate = false);
+    PM.Joints.Prismatic rail3(r = {0, 1}, s(start = 0.5, fixed = true), v(start = 0, fixed = false), animate = false);
+    PM.Joints.Prismatic rail4(r = {0, 1}, s(start = 0.5, fixed = true), v(start = 0, fixed = true), stateSelect = StateSelect.always, animate = false);
+
+    PM.Parts.Body m1(m = 2.0, I = 0, animate = false);
+    PM.Parts.Body mc(m = 0.5, I = 0, animate = false);
+    PM.Parts.Body m3(m = 1.0, I = 0, animate = false);
+    PM.Parts.Body m4(m = 3.0, I = 0, animate = false);
+
+    Sollab.Ropes.PlanarRope ropeUpper(nPulleys = 1, R = {0.5}, s = {-1}, animate = false);
+    Sollab.Ropes.PlanarRope ropeLower(nPulleys = 1, R = {0.3}, s = {-1}, animate = false);
+
+    SI.Acceleration a1 = der(rail1.v);
+    SI.Acceleration ac = der(railC.v);
+    SI.Acceleration a3 = der(rail3.v);
+    SI.Acceleration a4 = der(rail4.v);
+  equation
+    connect(r1Base.frame, rail1.frame_a); connect(rail1.frame_b, m1.frame_a);
+    connect(rcBase.frame, railC.frame_a); connect(railC.frame_b, mc.frame_a);
+    connect(r3Base.frame, rail3.frame_a); connect(rail3.frame_b, m3.frame_a);
+    connect(r4Base.frame, rail4.frame_a); connect(rail4.frame_b, m4.frame_a);
+
+    connect(m1.frame_a, ropeUpper.frame_start);
+    connect(topHub.frame, ropeUpper.frame_pulley[1]);
+    connect(mc.frame_a, ropeUpper.frame_end);
+
+    connect(m3.frame_a, ropeLower.frame_start);
+    connect(mc.frame_a, ropeLower.frame_pulley[1]);
+    connect(m4.frame_a, ropeLower.frame_end);
+    annotation(experiment(StartTime = 0, StopTime = 0.1, Interval = 0.01, Tolerance = 1e-10));
+  end T18_InteractingTwoRopes;
+
+  // T19: Overlapping pulley disks (ChatGPT Pro Counterexample A: C1=(0,0), C2=(1.5,0), R=(1,1), s=(-1,-1))
+  // plane2 = 1 (default): refused fail-closed for same-plane disk overlap; plane2 = 2: explicitly exempted axial projection
+  model T19_OverlappingDisks
+    parameter Integer plane2 = 1 annotation(Evaluate = true);
+    inner PM.PlanarWorld planarWorld(constantGravity = {0, -10.0}, enableAnimation = false, animateWorld = false);
+    PM.Parts.Fixed fixC1(r = {0.0, 0.0});
+    PM.Parts.Fixed fixC2(r = {1.5, 0.0});
+    PM.Parts.Fixed railABase(r = {-1.0, 0.0});
+    PM.Parts.Fixed railBBase(r = {2.5, 0.0});
+    PM.Joints.Prismatic railA(r = {0, 1}, s(start = -3.0, fixed = true), v(start = 0, fixed = false), animate = false);
+    PM.Joints.Prismatic railB(r = {0, 1}, s(start = -3.0, fixed = true), v(start = 0, fixed = true), stateSelect = StateSelect.always, animate = false);
+    PM.Parts.Body massA(m = 1.0, I = 0, animate = false);
+    PM.Parts.Body massB(m = 3.0, I = 0, animate = false);
+    Sollab.Ropes.PlanarRope rope(
+      nPulleys = 2, R = {1.0, 1.0}, s = {-1, -1},
+      pulleyPlane = {1, plane2}, animate = false);
+    SI.Acceleration aA = der(railA.v);
+    SI.Acceleration aB = der(railB.v);
+  equation
+    connect(railABase.frame, railA.frame_a); connect(railA.frame_b, massA.frame_a);
+    connect(railBBase.frame, railB.frame_a); connect(railB.frame_b, massB.frame_a);
+    connect(massA.frame_a, rope.frame_start);
+    connect(fixC1.frame, rope.frame_pulley[1]);
+    connect(fixC2.frame, rope.frame_pulley[2]);
+    connect(massB.frame_a, rope.frame_end);
+    annotation(experiment(StartTime = 0, StopTime = 0.1, Interval = 0.01, Tolerance = 1e-10));
+  end T19_OverlappingDisks;
+
+  // T20: Nonincident pulley obstruction (ChatGPT Pro Counterexample B: C1=(0,0), C2=(6,0), C3=(3,1), R=(1,1,0.5))
+  // Span 2 from (0,1) to (6,1) passes straight through pulley 3's center (3,1) -> refused fail-closed
+  model T20_NonincidentObstruction
+    inner PM.PlanarWorld planarWorld(constantGravity = {0, -10.0}, enableAnimation = false, animateWorld = false);
+    PM.Parts.Fixed fixC1(r = {0.0, 0.0});
+    PM.Parts.Fixed fixC2(r = {6.0, 0.0});
+    PM.Parts.Fixed fixC3(r = {3.0, 1.0});
+    PM.Parts.Fixed railABase(r = {-1.0, 0.0});
+    PM.Parts.Fixed railBBase(r = {2.5, 0.0});
+    PM.Joints.Prismatic railA(r = {0, 1}, s(start = -3.0, fixed = true), v(start = 0, fixed = false), animate = false);
+    PM.Joints.Prismatic railB(r = {0, 1}, s(start = -3.0, fixed = true), v(start = 0, fixed = true), stateSelect = StateSelect.always, animate = false);
+    PM.Parts.Body massA(m = 1.0, I = 0, animate = false);
+    PM.Parts.Body massB(m = 3.0, I = 0, animate = false);
+    Sollab.Ropes.PlanarRope rope(
+      nPulleys = 3, R = {1.0, 1.0, 0.5}, s = {-1, -1, 1}, animate = false);
+  equation
+    connect(railABase.frame, railA.frame_a); connect(railA.frame_b, massA.frame_a);
+    connect(railBBase.frame, railB.frame_a); connect(railB.frame_b, massB.frame_a);
+    connect(massA.frame_a, rope.frame_start);
+    connect(fixC1.frame, rope.frame_pulley[1]);
+    connect(fixC2.frame, rope.frame_pulley[2]);
+    connect(fixC3.frame, rope.frame_pulley[3]);
+    connect(massB.frame_a, rope.frame_end);
+    annotation(experiment(StartTime = 0, StopTime = 0.1, Interval = 0.01, Tolerance = 1e-10));
+  end T20_NonincidentObstruction;
 end SollabQualification;

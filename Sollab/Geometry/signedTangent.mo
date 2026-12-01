@@ -21,6 +21,10 @@ protected
   Real d2, offset, radicand;
 
 algorithm
+  assert((R1 == 0 and s1 == 0) or (R1 > 0 and (s1 == 1 or s1 == -1)),
+    "Sollab.Geometry.signedTangent: node 1 requires (R1=0, s1=0) for a point or (R1>0, s1 in {-1,+1}) for a pulley");
+  assert((R2 == 0 and s2 == 0) or (R2 > 0 and (s2 == 1 or s2 == -1)),
+    "Sollab.Geometry.signedTangent: node 2 requires (R2=0, s2=0) for a point or (R2>0, s2 in {-1,+1}) for a pulley");
   dx := p2[1] - p1[1];
   dy := p2[2] - p1[2];
   d2 := dx * dx + dy * dy;

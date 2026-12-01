@@ -45,10 +45,12 @@ model ThreeMovablePulley
   PM.Parts.Body bodyZ(m = m_A, I = 0, animate = false);
 
   // Route: ceiling_end -> X(R=1,CCW) -> Y(R=2,CW) -> Z(R=1,CCW) -> P(R=1,CCW) -> Y_center_end
+  // endMountPulley = 2 explicitly declares that frame_end attaches to movable pulley Y's carrier hub.
   Sollab.Ropes.PlanarRope rope(
     nPulleys = 4,
     R = {1.0, 2.0, 1.0, 1.0},
     s = {1, -1, 1, 1},
+    endMountPulley = 2,
     ropeRadius = 0.05,
     sheaveThickness = 0.16,
     animate = animate);

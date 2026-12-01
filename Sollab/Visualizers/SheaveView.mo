@@ -57,8 +57,11 @@ protected
 equation
   // Chord-sagitta clearance (Roll2RollDynamics WebWrap technique):
   // Inscribed nArcSegments chords over wrap <= 2*pi dip to radius R*cos(wrap/(2*nArcSegments)).
-  // Keep drawn disc inside chordMidRadius - ropeRadius so rope chords never clip into the sheave.
+  // Keep drawn disc inside chordMidRadius - ropeRadius when R and nArcSegments support the 0.2*R floor.
   chordMidRadius = R * cos(min(max(abs(wrap), 0.0), 2 * pi) / (2 * nArcSegments));
+  assert(chordMidRadius - ropeRadius >= 0.2 * R,
+    "SheaveView: visual ropeRadius is too large relative to R and nArcSegments for sagitta clearance; increase nArcSegments or reduce ropeRadius",
+    AssertionLevel.warning);
   discRadius = max(chordMidRadius - 1.1 * ropeRadius, 0.2 * R);
   hubRadius = min(0.2 * discRadius, 0.05);
 
@@ -66,6 +69,7 @@ equation
     Documentation(info = "<html>
 <p>Renders a planar pulley sheave disc and axle pin centered at <code>center</code>.
 Applies chord-sagitta clearance (adapted from Roll2RollDynamics <code>WebWrap</code>)
-so the chord-tessellated rope wrap never penetrates the rendered sheave cylinder.</p>
+to avoid chord penetration whenever <code>R*cos(wrap/(2*nArcSegments)) - ropeRadius &gt;= 0.2*R</code>
+(warns if the minimum disc-size floor overrides clearance).</p>
 </html>"));
 end SheaveView;

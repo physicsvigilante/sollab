@@ -8,7 +8,7 @@ All Sollab Modelica packages and models are designed to be ordinary, independent
 
 ## Reuse from `mech_sb`
 
-The owner of both `physicsvigilante/sollab` and `physicsvigilante/mech_sb` approved (2026-12-01) reusing relevant mathematical formulations and benchmark specifications from `mech_sb` in Sollab, subject to respecting all third-party rights.
+The owner of both `physicsvigilante/sollab` and `physicsvigilante/mech_sb` approved (2026-12-01) reusing relevant mathematical formulations and benchmark specifications from `mech_sb` (pinned reference commit `6a677d8bfd2b0785b39efb36ad414145045e949d`) in Sollab, subject to respecting all third-party rights.
 
 - **What is reused:** Planar tangent invariants (`local_geometry.py`), smooth wrap-angle and tangency-cancellation/virtual-work identities (`_planar_string_producer.py`, `planar_string_routes.py`), rolling contact admissibility diagnostics (`planar_rolling_contacts.py`), and independent analytical benchmark specifications (`tests/`).
 - **What is not reused:** `mech_sb`'s Python/SymPy solver, symbolic reducer, automatic route-search engine, JSON snapshot DSL, or web display stack. OpenModelica and `PlanarMechanics` provide the native simulation, composition, and visualization foundation.
