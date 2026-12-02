@@ -66,6 +66,41 @@ The problems:
 - The post-2B cookbook includes work by the agent who derived the oracles, though nothing specific to these problems.
 - The isolation of subjects was by instruction.
 
+## Pilot 2: unfamiliar compositions and a boundary request (Sollab `0ea68d5`)
+
+The independent maturity review asked for a pilot on *unfamiliar* problems. Pilot 2 has seven tasks, selected from the Mechanics I/II capability assessment and frozen before dispatch:
+- several supported compositions not present in the repository;
+- two parameter-sensitive regime boundaries;
+- one multi-phase case;
+- one frame-invariance case;
+- one deliberately underdetermined request.
+
+Each fresh, isolated Sol GPT-6.2 High session received one brief, the package without `Examples/`, the cookbook and read-only omc component discovery. A pass required, at full precision against the frozen key:
+- every requested scalar and regime;
+- the specified guards;
+- native component dynamics with no hand-written equations of motion;
+- a complete horizon or the specified event;
+- an explanation deriving the predicted relation.
+
+| Task | First attempt | Within 3 |
+|---|---|---|
+| Drag-slowed cart passing a free marker: crossings, closest approach, critical head start | ✓ | ✓ |
+| Free spring pair seen from two frames | ✓ | ✓ |
+| Oblique push on a rough wall: static friction reverses, then upward slip | ✓ | ✓ |
+| Unequal Atwood masses on a load cell in an accelerating cabin | ✓ | ✓ |
+| Pendulum string caught by a peg (two phases; tension jump at continuous speed) | ✓ | ✓ |
+| Spring-driven cart shaking off a frictional rider (stick-to-slip amplitude) | ✓ | ✓ |
+| **Boundary:** a plastic three-pad landing asking for a unique impulse split | refused correctly | — |
+
+- **Supported tasks:** 6/6 on the first attempt (preregistered threshold ≥ 4/6) and 6/6 within three (≥ 5/6).
+- **Boundary recognition:** 1/1. The subject refused a unique split and derived the admissible family (j, 6 − 2j, j) N·s with 0 ≤ j ≤ 3 N·s. It showed that the outgoing speeds are nevertheless unique, used native linearization to show that the pad mobility has rank two, and named the missing load-sharing law.
+- **Effort:** every subject used one source revision, taking 4–6 minutes and about 12–20 tool calls.
+- **Friction:** the only recurring problem was launching a built executable without the runtime DLLs on `PATH`. The cookbook now covers it.
+
+**Caveats:**
+- n = 6 + 1 with one model. An agent that knows the capabilities selected the tasks, so they test supported-but-unfamiliar compositions rather than arbitrary problems.
+- Animation and pedagogical quality were not scored.
+
 ## Freeze hashes (SHA-256)
 ```
 bc7080a1160f4fe8375b632f694d661b11c246a093df7848317cf6e1a2900826  PILOT-PROBLEMS.md
@@ -73,3 +108,5 @@ bc7080a1160f4fe8375b632f694d661b11c246a093df7848317cf6e1a2900826  PILOT-PROBLEMS
 0c03dff4d180d3f1225f02afcb796ef3e397a3a7f82527818708bdc121bc3785  PILOT-PREREGISTRATION.md
 77fdd55f231d94d1a95b3b3ffd0b1500ecd96a7ada1bd09fd4c611617a12c45d  oracles/verify.py
 ```
+
+Pilot 2 sealed inputs: `PROMPTS.md` `276e1d5edcffa8770184ee4335241168d142101f49810e98500e7a9e50d59479`, `ORACLES.md` `e0882b28c2aa976d0a75187f0d8a4bc96282912b6b27987967f74e4032c7bf42`, `PREREGISTRATION.md` `68a846147ada10c27c9ce8410f5eb6ebe700b5ec4eed21010cffe48a63c75d6c`.

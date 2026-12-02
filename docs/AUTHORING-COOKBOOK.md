@@ -23,6 +23,8 @@ Concise reference for LLM agents and human authors composing physics models in S
 
 **Inspect before connecting.** Before you use a library class you have not used in this session, query its interface in omc: `getComponents(PlanarMechanics.Parts.Fixed)` lists the connectors and parameters declared in that class. For `Fixed` these are `r`, `phi` and `frame`. `list(PlanarMechanics.Parts.Fixed)` prints its source, including any `extends` clauses, and inherited components come from those base classes. Connect only connector names that appear there, and modify only parameters that appear there. In the [authoring pilot](AUTHORING-PILOT.md), every first-attempt failure was a guessed connector name or modifier, and no first-attempt failure was a physics error.
 
+**Running a built model directly on Windows.** A generated simulation executable needs the OpenModelica runtime DLLs. Without them it exits before initialization, for example with code `-1073741515` (`0xC0000135`). Either run the `.bat` launcher that OMC generates next to the executable, or prepend `%OPENMODELICAHOME%\bin`, `lib\omc`, `tools\msys\ucrt64\bin` and `tools\msys\mingw64\bin` to `PATH`, which is what `tools/native_toolchain.environment()` does.
+
 | Pattern / Pitfall | Rule to Follow |
 |---|---|
 | **`PlanarWorld` gravity** | `PlanarWorld.g` is a variable bound to `constantGravity`. Modify **`constantGravity = {0, -9.81}`**, never `g = ...`. |
