@@ -115,14 +115,14 @@ Proven pure-component composition patterns (zero hand-written equations of motio
 ### 7.1 Reusable Composition Recipes
 
 1. **Load-dependent Coulomb friction (`Prismatic` normal reaction → MSL `Brake`):**
-   - Connect `Prismatic(useFlange = true)` (`flange_a`, `support`) to `Translational.Components.Brake(useSupport = true, useHeatPort = true)` with `cgeo = 1.0`, `mu_pos = [0, mu_k; 1, mu_k]`, `peak = mu_s / mu_k`, and a positive reference scale `fn_max` (e.g., `m * g`).
+   - Connect `Prismatic(useFlange = true)` (`flange_a`, `support`) to `Translational.Components.Brake(useSupport = true)` with `cgeo = 1.0`, `mu_pos = [0, mu_k; 1, mu_k]`, `peak = mu_s / mu_k`, and a positive reference scale `fn_max` (e.g., `m * g`).
    - PlanarMechanics cut forces are world-resolved. For a rail with fixed world orientation and world unit direction `e0`, the normal `(-e0[2], e0[1])` points left of the rail direction. Rotate a local rail direction into the world frame first, and flip the normal if the supported side is on the right. For left-side support, the guide reaction on the body is `N = (-frame_b.fx)*(-e0[2]) + (-frame_b.fy)*e0[1]` (on a horizontal `+x` rail, simply `N = -frame_b.fy`), and wire `brake.f_normalized = N / fn_max`. `Brake` computes `fn = fn_max * f_normalized` without clamping `f_normalized` to `[0, 1]`; the signed friction force acting *on* the sliding body along `+e0` is `-brake.f`.
    - **`fn <= 0` "free" pitfall:** When `N <= 0`, `Brake` enters `mode == Free` (`f = 0`) while the bilateral `Prismatic` still holds the body on the surface with a tensile reaction `N < 0`. Always pair `Brake` with explicit unilateral normal-force refusals (`N > 0` at initialization and `when N <= 0` at runtime).
 2. **Nested `Prismatic` for relative motion on a moving body:**
    - Mount a child `Prismatic(useFlange = true)` directly on a moving parent `Prismatic.frame_b` (optionally through a geometric offset `FixedTranslation(animate = false)`).
    - `childRail.s` is then natively the relative coordinate (`x_child - x_parent`), and the prismatic cut-force balance (`frame_a.f + frame_b.f = 0`) automatically delivers equal-and-opposite tangential forces (`+f` on the child, `-f` on the moving parent) without writing reaction equations.
 3. **Carrying the 1-D rolling/slip chain into a `PlanarMechanics` frame tree:**
-   - Chain `parentRail -> [FixedTranslation] -> childRail(useFlange = true) -> childSpin(useFlange = true) -> childBody`, then bridge the two flanges with `Rotational.Components.IdealGearR2T(ratio = +1/R, useSupportT = true)` (`childSpin.flange_a -> flangeR`, `childRail.flange_a -> supportT`) driving `Translational.Components.SupportFriction(useSupport = false, useHeatPort = true)` (`flangeT -> flange_a`).
+   - Chain `parentRail -> [FixedTranslation] -> childRail(useFlange = true) -> childSpin(useFlange = true) -> childBody`, then bridge the two flanges with `Rotational.Components.IdealGearR2T(ratio = +1/R, useSupportT = true)` (`childSpin.flange_a -> flangeR`, `childRail.flange_a -> supportT`) driving `Translational.Components.SupportFriction(useSupport = false)` (`flangeT -> flange_a`).
    - Because `childRail.s` is already relative to the carrier, `contact.v` equals the exact material contact-point slip velocity `u = v_child + R*omega - v_parent`, `SupportFriction` locks natively into pure rolling (`mode == 0`) with zero manual mode equations, and a `PlanarRope` can connect directly to the axle frame (`childRail.frame_b`).
 4. **Refusal-guard pattern (initialization + runtime, `stopOnRefusal` switchable):**
    - Put initialization guards in a single **`initial algorithm`** block so assertions execute in guaranteed sequential order (e.g., geometric and well-posedness checks before `assert(N > 0)`), and avoid `==` on `Real` in non-function contexts (write `not (v0 > 0.0 or v0 < 0.0)` instead of `v0 == 0.0`).
@@ -136,7 +136,7 @@ Proven pure-component composition patterns (zero hand-written equations of motio
 | Pitfall | Mechanism & Mitigation |
 |---|---|
 | **`PlanarRope.animateKinematicSpin = true` perturbs step control** | Enabling kinematic sheave spin adds continuous ODE states `der(phi_vis[k])` only when `animate = true`, altering the solver's error-norm scaling and breaking exact `animate = false` invariance (up to `~3e-6 N` drift across stick-slip reversals). Keep `animateKinematicSpin = false` by default. |
-| **`SpringView` missing `noEvent`** | `Sollab.Visualizers.SpringView` uses `max(rawL, 1e-6)` and `if rawL > 1e-6` without `noEvent(...)`, registering extra zero-crossing slots when `animate = true` that can slightly shift event timestamps (`~1e-11 s`). Wrap purely visual clamps/branches in `noEvent(...)` in custom visualizers. |
+| **Visual spring clamps and solver tolerance** | Wrap the coil-length clamp and fallback-axis comparison in `noEvent`, as in `SpringView`. On 1.28-dev the CS1a on/off maximum across the six compared channels remained 1.30e-8 at solver tolerance 1e-10 and 1.71e-12 at 1e-11. Keep a matched-grid invariance check across friction reversals. |
 | **`HeatCapacitor.T` `nominal = 300 K` scaling** | `SI.Temperature` has default `nominal = 300 K`, so the integrator scales friction-calorimeter integration error by `300 * Tolerance` (`~1.5e-6 J` drift at `Tolerance = 1e-9`). Overriding `T(nominal = 1.0)` alone triggers an OMC alias-nominal conflict warning against `port.T`; instead keep default `nominal` and use `Tolerance = 1e-10`–`1e-11` for zero warnings and verify energy-budget drift against the scenario tolerance. |
 
 
@@ -186,17 +186,27 @@ Use mech_sb independently from the same written physics for supported particles,
 
 ## 10. Energy, power and heat accounting
 
-For a supported assembly, export the instantiated class tree alongside the unfiltered native MAT result. In the same OMC session as the build, run `writeFile("case.instance.json", getModelInstance(MyCase));`. Keep event samples enabled. Then use the analysis environment from section 8.
+Use the mechanical ledger for new supported assemblies. It reads a full native MAT trajectory with event samples enabled. In the **same build session**, export the class tree and the native assembly equation inventory.
 
 ```python
-from sollab_analysis import energy_ledger
+from sollab_analysis import export_energy_instance, energy_ledger
 
-ledger = energy_ledger("MyCase_res.mat", "case.instance.json",
-                       energy_tol=1e-6, rope_power_tol=1e-8)
+instance = export_energy_instance(model, "MyCase", "case.instance.json")
+ledger = energy_ledger("MyCase_res.mat", instance, energy_tol=1e-6, rope_power_tol=1e-8)
 ```
 
-The returned arrays share `ledger.time`. In joules, `budget = kinetic + gravity + elastic + heat - work` and `residual = budget - budget[0]`. Gravitational energy uses the planar world origin. Heat and supplied work start at zero at the first sample. The tolerances bound peak absolute residual (J) and each ideal rope's native net power (W). Check the simulation log, final time and contact/rope admissibility separately. Refine the output interval until the heat and work lines converge. CS1a needed 0.25 ms to meet its 1 microjoule criterion with trapezoidal heat integration.
+| Supported domain | Contribution |
+|---|---|
+| PlanarMechanics Body in constant world gravity, translational Mass, rotational Inertia | Kinetic energy and planar gravitational potential |
+| Translational and rotational Spring | Linear elastic potential relative to rest displacement |
+| Translational SupportFriction, rotational BearingFriction, translational and rotational Brake and Damper | Cumulative heat from native `lossPower` |
+| Translational Force and rotational Torque | Supplied work relative to the support |
+| PlanarRope | Net power must be within tolerance |
+| PlanarWorld, planar Fixed, FixedTranslation, Prismatic, Revolute, 1-D Fixed, IdealGearR2T, Power/PowerSensor, Sollab Box/Rod/Spring/Disk/Weight views | Ideal constraints, environment, sensors and displays |
+| HeatCapacitor directly receiving heat from supported dissipators | Calorimeter only. Its heat is already counted at the dissipator. Enable heat ports when temperature or heat transfer is a teaching observable. |
 
-This route discovers scalar component instances, including inherited declarations. It covers PlanarMechanics bodies in uniform gravity, MSL translational masses and rotational inertias, linear springs, selected MSL friction/dampers, and ideal PlanarRope. MSL Force and Torque inputs supply work through displacement relative to their support. New assemblies in this family need no energy equations or calorimeter for the ledger. Keep heat ports and thermal components when temperature or downstream heat flow is part of the teaching problem.
+The exact class names are in `SUPPORTED_ENERGY_CLASSES` and every result's `supported_classes`. The ledger refuses unlisted physical classes, nested custom assemblies, physical component arrays and unresolved component conditions, unavailable gravity or result channels, and excess rope power or energy residual. Inactive components contribute nothing. The budget covers the pinned library implementations and scalar assemblies within this table.
 
-Use only for assemblies whose physical equations use the supported components. Review custom equations once for imposed motion, impact resets, extra storage or boundary work. These cases, spatial MultiBody dynamics, arrays of physical components and nested custom subassemblies are outside this recipe. Unknown component classes or missing required result channels raise an error. A small residual alone cannot establish coverage of arbitrary Modelica equations.
+OMC 1.28-dev omits equation sections from plain `getModelInstance` JSON. The exporter walks each assembly and its bases and collects whole native equation and algorithm sections, including initial sections. Simple connection-only sections need no audit. Other sections, nonparameter declaration bindings and working-variable modifiers require an explicit review. The default refuses them and lists the required items. Supply the **reviewed exact strings** as `audited_equations=[...]`; the result echoes them as `ledger.audited_equations`. Review again after an equation changes. A bare class tree, a missing item or a stale audit is refused. Approval means every listed equation is an initial condition, diagnostic, guard or signal to a counted component. A model that adds work, storage, prescribed motion or impact outside the table requires its own analysis.
+
+All arrays share `ledger.time`. In joules, `budget = kinetic + gravity + elastic + heat - work` and `residual = budget - budget[0]`. Heat and supplied work start at zero. Inspect the simulation log, final time and contact boundaries. At a terminating refusal the last native sample ends the budget; the ledger rejects a history extending beyond a latched `t_refusal`. Refine the output interval until heat and work converge. CS1a met its 1 µJ target at 0.25 ms, and CS1b B1/B2 at 0.125 ms.

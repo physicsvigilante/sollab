@@ -15,7 +15,7 @@ existing tools, then the smallest missing layer.
 | Parameter dependence | One compiled model with `setParameters`; seed tables for branches; re-initialized two-sided branch derivatives (IDA sensitivities only for trajectories) | §8 Recipe B | Bistable branch derivative O(h²); pendulum bifurcation |
 | Energy, power and heat | `energy_ledger` on native results plus the model instance; fails closed on unsupported classes | 0 ledger equations in the model; 1 call | §10; CS1a, CS2, wedge closure ≤ 1.8e-7 J |
 
-The helper `tools/sollab_analysis.py` is about 260 lines over OMPython, NumPy and SciPy: no new
+The helper `tools/sollab_analysis.py` is a thin layer over OMPython, NumPy and SciPy: no new
 solver, parser or eigensolver. Effort reductions measured: bistable investigation 97 → 56 lines;
 wedge 50 → 26; energy bookkeeping 5 ledger equations plus a calorimeter → 0.
 
@@ -31,8 +31,7 @@ wedge 50 → 26; energy bookkeeping 5 ledger equations plus a calorimeter → 0.
 - Linearization is unsafe near guards (derivative samples can cross them) and across
   friction/contact modes. Use nonlinear simulation there.
 - Native IDA sensitivities do not give equilibrium-branch derivatives.
-- `energy_ledger` cannot see custom top-level equations that do work. MSL `Brake` is not yet
-  allow-listed. Heat accuracy depends on the output grid.
+- The mechanical ledger requires the supported classes and an explicit assembly equation audit. Brake heat is counted through lift-off. Heat accuracy depends on the output grid. See cookbook §10.
 - `Modelica_LinearSystems2` (LAPACK resolution), CasADi import, OMSens (not shipped; needs
   Python ≥ 3.12) and PyFMI (no Windows wheel) were not usable on this toolchain. Their
   functions are covered by the routes above.
@@ -40,10 +39,7 @@ wedge 50 → 26; energy bookkeeping 5 ledger equations plus a calorimeter → 0.
 ## Suggested next steps
 1. Exercise the cookbook and helper end-to-end on real Mechanics II problems. This measures
    practical authorability and the remaining LLM effort.
-2. Small hygiene items when convenient:
-   - allow-list `Brake` in the ledger;
-   - add `noEvent` to `SpringView`;
-   - retire hand-written ledgers and calorimeters from new examples.
+2. Use the [tested quickstart](QUICKSTART.md) for equilibrium, modes, sweeps and a dynamic energy check.
 3. Milestone 4 candidate with demonstrated need: an inertial-pulley / wound-drum rope
    (per-segment tension), which is the established `PlanarRope` limitation.
 4. Merge `lab/m3-native-analysis` into `main` after Phase 2B is merged, optionally after a
