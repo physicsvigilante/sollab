@@ -3,7 +3,11 @@ import ast
 import json
 import sys
 from pathlib import Path
+from subprocess import CalledProcessError
+
 import numpy as np
+from OMPython.model_execution import ModelExecutionException
+from OMPython.modelica_system_abc import ModelicaSystemError
 from scipy.io import loadmat
 
 REPO = Path(__file__).resolve().parents[2]
@@ -79,6 +83,24 @@ def run_audited_ledger(mat_path, inst_path, energy_tol=1e-5, rope_power_tol=1e-8
             ledger, items = attempt(norm_path)
             return ledger, items, True
         raise
+
+
+def require_initial_refusal(model, mat_path, diagnostic):
+    """Require the pinned OMPython runtime error and the model's diagnostic."""
+    try:
+        model.simulate(resultfile=mat_path)
+    except ModelicaSystemError as exc:
+        # OMPython 4.1.0 keeps native stdout/stderr on the chained process error.
+        run_error = exc.__cause__
+        if not isinstance(run_error, ModelExecutionException) or not isinstance(run_error.__cause__, CalledProcessError):
+            raise
+        cause = run_error.__cause__
+        output = f"{cause.stdout}\n{cause.stderr}"
+        if diagnostic not in output or "The initialization finished successfully" in output:
+            raise AssertionError(f"Expected initialization refusal: {diagnostic}\n{output}") from exc
+        print(f"  Confirmed native initialization refusal: {diagnostic}")
+    else:
+        raise AssertionError(f"Simulation unexpectedly succeeded; expected initialization refusal: {diagnostic}")
 
 
 def test_control1(out_dir):
@@ -159,11 +181,7 @@ def test_control1(out_dir):
         mat_slip = out / "spool_slip.mat"
         model.setParameters(r_inner=0.20, mu_floor=0.05)
         model.setSimulationOptions(stopTime=0.5, stepSize=0.002, tolerance=1e-10)
-        try:
-            model.simulate(resultfile=mat_slip)
-            print("  WARNING: low mu_floor did not fail!")
-        except Exception as exc:
-            print("  Low mu_floor refused as expected:", type(exc).__name__)
+        require_initial_refusal(model, mat_slip, "Initial static rolling friction exceeded")
 
         # Runtime refusal check: long run hits edgeMargin <= 0 and terminates cleanly
         mat_edge = out / "spool_edge.mat"

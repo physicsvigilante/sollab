@@ -18,6 +18,8 @@ from sollab_analysis import (
     energy_ledger,
 )
 
+from verify_controls import require_initial_refusal
+
 HERE = Path(__file__).resolve().parent
 
 
@@ -283,50 +285,46 @@ def test_survey5(out_dir):
         inst = export_energy_instance(model, "MassivePulleySpringDrop", out / "inst.json")
         mat = out / "run.mat"
         model.setSimulationOptions(stopTime=2.0, stepSize=0.001, tolerance=1e-10)
-        try:
-            model.simulate(resultfile=mat)
-            t, get, _ = read_mat(mat)
-            m = float(get("m_block"))
-            M = float(get("M_pulley"))
-            k = float(get("k"))
-            g = float(get("g"))
-            m_eff = m + 0.5 * M
-            w = np.sqrt(k / m_eff)
-            x_eq = m * g / k
-            x_exact = x_eq * (1.0 - np.cos(w * t))
-            v_exact = x_eq * w * np.sin(w * t)
-            np.testing.assert_allclose(get("drop.s"), x_exact, atol=1e-6)
-            np.testing.assert_allclose(get("drop.v"), v_exact, atol=1e-6)
-            # Check speed at x = 0.80 m (well below x_m = 2*x_eq = 1.4014 m)
-            x_probe = 0.80
-            half = t <= np.pi / w
-            t_p = float(np.interp(x_probe, get("drop.s")[half], t[half]))
-            v_p = float(np.interp(t_p, t[half], get("drop.v")[half]))
-            v_p_exp = np.sqrt((2.0 * m * g * x_probe - k * x_probe**2) / m_eff)
-            np.testing.assert_allclose(v_p, v_p_exp, atol=1e-4)
-            peak_rp = float(np.max(np.abs(get("ropePower"))))
-            assert peak_rp < 1e-8
-            led = probe_ledger(mat, inst)
-            print(
-                f"  Default (checkTaut=false) PASSED! x_m={2*x_eq:.5f} m, v(0.80m)={v_p:.5f} m/s (exp {v_p_exp:.5f}), "
-                f"min T_left={np.min(get('T_left')):.3e} N, min T_right={np.min(get('T_right')):.4f} N, "
-                f"peak_ropePower={peak_rp:.2e} W, ledger={led}"
+        model.simulate(resultfile=mat)
+        t, get, _ = read_mat(mat)
+        m = float(get("m_block"))
+        M = float(get("M_pulley"))
+        k = float(get("k"))
+        g = float(get("g"))
+        m_eff = m + 0.5 * M
+        w = np.sqrt(k / m_eff)
+        x_eq = m * g / k
+        x_exact = x_eq * (1.0 - np.cos(w * t))
+        v_exact = x_eq * w * np.sin(w * t)
+        np.testing.assert_allclose(get("drop.s"), x_exact, atol=1e-6)
+        np.testing.assert_allclose(get("drop.v"), v_exact, atol=1e-6)
+        # Check speed at x = 0.80 m (well below x_m = 2*x_eq = 1.4014 m)
+        x_probe = 0.80
+        half = t <= np.pi / w
+        t_p = float(np.interp(x_probe, get("drop.s")[half], t[half]))
+        v_p = float(np.interp(t_p, t[half], get("drop.v")[half]))
+        v_p_exp = np.sqrt((2.0 * m * g * x_probe - k * x_probe**2) / m_eff)
+        np.testing.assert_allclose(v_p, v_p_exp, atol=1e-4)
+        peak_rp = float(np.max(np.abs(get("ropePower"))))
+        assert peak_rp < 1e-8
+        led = probe_ledger(mat, inst)
+        print(
+            f"  Default (checkTaut=false) PASSED! x_m={2*x_eq:.5f} m, v(0.80m)={v_p:.5f} m/s (exp {v_p_exp:.5f}), "
+            f"min T_left={np.min(get('T_left')):.3e} N, min T_right={np.min(get('T_right')):.4f} N, "
+            f"peak_ropePower={peak_rp:.2e} W, ledger={led}"
+        )
+        # Confirm strict checkTaut=true refuses at t=0 when spring starts unstretched (T_left(0)=0)
+        mo_strict = out / "MassivePulleySpringDropStrictTaut.mo"
+        mo_strict.write_text(
+            "model MassivePulleySpringDropStrictTaut extends MassivePulleySpringDrop(checkTaut=true); "
+            "end MassivePulleySpringDropStrictTaut;\n"
+        )
+        with open_model("MassivePulleySpringDropStrictTaut", [mo, mo_strict], out) as m_strict:
+            m_strict.setSimulationOptions(stopTime=0.2, stepSize=0.001, tolerance=1e-10)
+            require_initial_refusal(
+                m_strict, out / "run_strict.mat",
+                "PlanarRope: initial rope tension is non-positive (slack at t=0)",
             )
-            # Confirm strict checkTaut=true refuses at t=0 when spring starts unstretched (T_left(0)=0)
-            mo_strict = out / "MassivePulleySpringDropStrictTaut.mo"
-            mo_strict.write_text(
-                "model MassivePulleySpringDropStrictTaut extends MassivePulleySpringDrop(checkTaut=true); "
-                "end MassivePulleySpringDropStrictTaut;\n"
-            )
-            with open_model("MassivePulleySpringDropStrictTaut", [mo, mo_strict], out) as m_strict:
-                m_strict.setSimulationOptions(stopTime=0.2, stepSize=0.001, tolerance=1e-10)
-                try:
-                    m_strict.simulate(resultfile=out / "run_strict.mat")
-                    raise AssertionError("Expected strict checkTaut=true to fail at T_left(0)=0")
-                except Exception as exc_s:
-                    print(f"  Confirmed checkTaut=true refuses T_left(0)=0 as expected: {type(exc_s).__name__}")
-        except Exception as exc:
-            raise
 
 
 def test_survey6(out_dir):

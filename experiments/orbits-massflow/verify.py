@@ -397,9 +397,12 @@ def verify_all() -> None:
                     stop_time=10.0, step_size=0.05, tolerance=1e-10,
                     overrides={"m_dot_burn": 2.0},
                 )
-                raise AssertionError("Sub-TWR run should have failed initialization assertion")
-            except RuntimeError:
+            except RuntimeError as exc:
+                assert "Thrust T_nom is below initial weight m0*g (no free liftoff)." in str(exc), str(exc)
+                assert "The initialization finished successfully" not in str(exc), str(exc)
                 print("  Sub-TWR liftoff refusal (m_dot_burn=2.0, TWR=0.54): REFUSED cleanly at init")
+            else:
+                raise AssertionError("Sub-TWR run unexpectedly succeeded")
 
             # SweptAccretion1D (stationary medium)
             m0_a, A_a, rho_a, v0_a = 2.0, 0.05, 0.4, 20.0
