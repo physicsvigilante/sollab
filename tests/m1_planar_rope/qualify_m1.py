@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
-from native_toolchain import require_overrides_applied
+from native_toolchain import load_mat, require_effective_overrides, require_overrides_applied
 
 
 # ---------------------------------------------------------------------------
@@ -1330,16 +1330,17 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
             name = sv.attrib.get("name", "")
             if name in ("m1", "m2", "R1", "R2"):
                 changeable[name] = sv.attrib.get("isValueChangeable") == "true"
-        ovr_csv = runner.workdir / "q22_override_res.csv"
-        if ovr_csv.exists():
-            ovr_csv.unlink()
+        ovr_mat = runner.workdir / "q22_override_res.mat"
+        if ovr_mat.exists():
+            ovr_mat.unlink()
         proc = subprocess.run(
-            [str(exe_path), "-override=m1=2.0,R1=0.40", "-stopTime=1.0", f"-r={ovr_csv}"],
+            [str(exe_path), "-override=m1=2.0,R1=0.40", "-stopTime=1.0", "-outputFormat=mat", f"-r={ovr_mat}"],
             cwd=str(runner.workdir), capture_output=True, text=True, env=runner.env, timeout=60,
         )
         require_overrides_applied(proc.stdout + proc.stderr)
-        if proc.returncode == 0 and ovr_csv.exists():
-            rows_ovr = load_csv(str(ovr_csv))
+        if proc.returncode == 0 and ovr_mat.exists():
+            require_effective_overrides(ovr_mat, "m1=2.0,R1=0.40")
+            rows_ovr = load_mat(ovr_mat)
             v_ok, v_msg = validate_trajectory(rows_ovr, ["totalEnergy", "y1", "y2"], expected_stop=1.0, expected_dt=0.01, min_samples=101)
             if v_ok:
                 e0 = rows_ovr[0]["totalEnergy"]
@@ -1569,21 +1570,21 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
         max_sup_err = 0.0
         for tname, ovr, th_exp, bh_exp, rt_exp, sup_exp in trials:
             if ovr is None:
-                csv_t = Path(r_inc["result_file"])
+                rows_t = load_csv(r_inc["result_file"])
             else:
-                csv_t = runner.workdir / f"q28_{tname}_res.csv"
-                if csv_t.exists():
-                    csv_t.unlink()
+                mat_t = runner.workdir / f"q28_{tname}_res.mat"
+                mat_t.unlink(missing_ok=True)
                 proc = subprocess.run(
-                    [str(exe_28), f"-override={ovr}", "-stopTime=1.0", f"-r={csv_t}"],
+                    [str(exe_28), f"-override={ovr}", "-stopTime=1.0", "-outputFormat=mat", f"-r={mat_t}"],
                     cwd=str(runner.workdir), capture_output=True, text=True, env=runner.env, timeout=60,
                 )
                 require_overrides_applied(proc.stdout + proc.stderr)
-                if proc.returncode != 0 or not csv_t.exists():
+                if proc.returncode != 0 or not mat_t.exists():
                     trial_ok = False
                     trial_msgs.append(f"{tname}:rc={proc.returncode}")
                     continue
-            rows_t = load_csv(str(csv_t))
+                require_effective_overrides(mat_t, ovr)
+                rows_t = load_mat(mat_t)
             req_t = [
                 "q_block", "rope.T", "N_incline", "totalEnergy", "alignedLengthCombo", "y2", "y4", "p2_x",
                 "rope.u[1,1]", "rope.u[1,2]", "rope.u[2,1]", "rope.u[2,2]",

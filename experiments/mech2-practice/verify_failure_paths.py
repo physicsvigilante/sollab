@@ -9,7 +9,7 @@ from unittest.mock import Mock
 
 from verify_controls import ModelExecutionException, ModelicaSystemError, require_initial_refusal
 
-from native_toolchain import environment, require_overrides_applied
+from native_toolchain import environment, require_effective_overrides, require_overrides_applied
 from sollab_analysis import open_model
 
 BATCH2 = Path(__file__).resolve().parents[1] / "mech2-practice-2" / "verify_batch2.py"
@@ -72,14 +72,24 @@ def native_override_control():
         )
         with open_model("OverrideControl", [source], root) as model:
             build = Path(model.getWorkDirectory())
+            mat = build / "probe.mat"
             proc = run(
-                [build / "OverrideControl.exe", "-override=derived=99", "-stopTime=0.1"],
+                [build / "OverrideControl.exe", "-override=derived=99", "-stopTime=0.1", f"-r={mat}"],
                 cwd=build, env=environment(), capture_output=True, text=True, check=True,
             )
             log = proc.stdout + proc.stderr
             if "The simulation finished successfully." not in log:
                 raise RuntimeError(log)
             print(log, flush=True)
+            require_effective_overrides(mat, {"derived": 4})
+            try:
+                require_effective_overrides(mat, {"derived": 99})
+            except ValueError as exc:
+                if "Effective override 'derived': requested 99.0" not in str(exc):
+                    raise
+                print(exc, flush=True)
+            else:
+                raise AssertionError("The effective-value check accepted the ignored override")
             require_overrides_applied(log)
     raise AssertionError("The native override control unexpectedly succeeded")
 

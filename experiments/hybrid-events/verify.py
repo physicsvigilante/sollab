@@ -11,6 +11,7 @@ from scipy.integrate import quad, solve_ivp, trapezoid
 from scipy.optimize import brentq
 
 from build import environment
+from native_toolchain import require_effective_overrides, require_overrides_applied
 from sollab_analysis import energy_ledger, phase_transfer
 
 out = Path(sys.argv[1]).resolve()
@@ -28,7 +29,8 @@ def run(case, stop, step, message="simulation finished successfully", tag="trial
     log = p.stdout+p.stderr
     mat.with_suffix(".log").write_text(log)
     assert p.returncode == 0 and message in log, log
-    assert not re.search(r"cannot override|not possible to override",log,re.I),log
+    require_overrides_applied(log)
+    require_effective_overrides(mat, params)
     data = loadmat(mat, chars_as_strings=False)
     names = ["".join(row).strip() for row in data["name"].T]
     table = {}

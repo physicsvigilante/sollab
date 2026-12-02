@@ -1,5 +1,4 @@
 """Check each native restart against the closed-form rigid jump in SI units."""
-import csv
 import math
 import runpy
 import subprocess
@@ -8,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 from build import HERE, environment
-from native_toolchain import require_overrides_applied
+from native_toolchain import load_mat, require_effective_overrides, require_overrides_applied
 from sollab_analysis import open_model, operating_point
 
 E = 0.55
@@ -20,7 +19,9 @@ def check(actual, expected):
 
 def run(dest, tag, params, linear=False):
     name = dest.name
-    args = [dest / (name + ".exe"), "-r=" + tag + ".csv", "-tolerance=1e-11"]
+    mat = dest / (tag + ".mat")
+    mat.unlink(missing_ok=True)
+    args = [dest / (name + ".exe"), "-r=" + mat.name, "-outputFormat=mat", "-tolerance=1e-11"]
     if params:
         args.append("-override=" + ",".join(f"{k}={v:.17g}" for k, v in params.items()))
     if linear:
@@ -33,8 +34,8 @@ def run(dest, tag, params, linear=False):
     proc.check_returncode()
     if "simulation finished successfully" not in log or "ignored" in log.lower():
         raise RuntimeError(log)
-    with (dest / (tag+".csv")).open() as f:
-        return [{k: float(v) for k, v in r.items()} for r in csv.DictReader(f)]
+    require_effective_overrides(mat, params)
+    return load_mat(mat)
 
 
 def trial(root, mode, case, tag, params):

@@ -10,7 +10,7 @@ REPO = HERE.parents[1]
 VIEWER = REPO.parent
 OUT = VIEWER / "assessments/m3-2026-12-02"
 sys.path.insert(0, str(REPO / "tools"))
-from native_toolchain import OM, PM, PROFILE, TOOLS, environment, require_overrides_applied
+from native_toolchain import OM, PM, PROFILE, TOOLS, environment, require_effective_overrides, require_overrides_applied
 
 
 def build(case):
@@ -32,8 +32,9 @@ def build(case):
             comparison = dest / f"script_k{k}"
             comparison.mkdir(exist_ok=True)
             (comparison / "linearized_model.mo").unlink(missing_ok=True)
+            (comparison / f"{case}_res.mat").unlink(missing_ok=True)
             commands.append(f'cd("{comparison.as_posix()}");')
-            commands.append(f'linearize({case},stopTime=0,outputFormat="csv",simflags="-override=spring.c={k},seed=0");')
+            commands.append(f'linearize({case},stopTime=0,outputFormat="mat",simflags="-override=spring.c={k},seed=0");')
 
     (dest / "run.mos").write_text("\ngetErrorString();\n".join(setup + commands) + "\ngetErrorString();")
     (dest / (case + ".exe")).unlink(missing_ok=True)
@@ -47,6 +48,7 @@ def build(case):
         for k in (7, 14):
             if not (dest / f"script_k{k}/linearized_model.mo").is_file():
                 raise RuntimeError(f"Missing fresh scripted linearization for k={k}")
+            require_effective_overrides(dest / f"script_k{k}/{case}_res.mat", {"spring.c": k, "seed": 0})
     if not (dest / (case + ".exe")).is_file():
         raise RuntimeError(f"Build failed. See {OUT / case / 'compiler.log'}")
 

@@ -15,7 +15,8 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 sys.path.insert(0, str(REPO / "tools"))
 
-from native_toolchain import environment
+from event_balance import Body, check_event_balance
+from native_toolchain import environment, require_effective_overrides, require_overrides_applied
 from sollab_analysis import energy_ledger, export_energy_instance, open_model, phase_transfer
 
 AUDITS = json.loads((HERE / "expected_audits.json").read_text(encoding="utf8"))
@@ -24,6 +25,7 @@ STEP = 0.0005
 ATOL = 3e-7
 BODY_FIELDS = ("r[1]", "r[2]", "v[1]", "v[2]", "phi", "w")
 BODY_START = ("x0", "y0", "vx0", "vy0", "phi0", "w0")
+JUMP_TOL = dict(mass=ATOL, linear=ATOL, angular=ATOL, kinetic=ATOL)
 
 
 def close(actual, expected, atol=ATOL, *, message=""):
@@ -77,11 +79,11 @@ def phase(root, case):
                                      text=True, timeout=120)
             log = process.stdout + process.stderr
             path.with_suffix(".log").write_text(log, encoding="utf8")
+            require_overrides_applied(log)
             if process.returncode != 0:
                 raise RuntimeError(log)
             assert "simulation finished successfully" in log and path.is_file(), log
-            assert "not possible to override" not in log.lower(), log
-            assert "cannot override" not in log.lower(), log
+            require_effective_overrides(path, params)
             assert event in log, f"Missing termination {event!r}:\n{log}"
             data = read_columns(path, keys)
             time = data["time"]
@@ -161,11 +163,19 @@ def ridge(root):
         rejected(lambda: run(names, .3, "ridge pivot checkpoint", ledger=False, w0=-3.92),
                  RuntimeError, "Ridge pivot would pull on support at entry")
 
-    impulse = m*(columns(after, keys)[0, 2:4]-[vx, vy])
-    assert impulse[0] < 0 < impulse[1]
-    close(inertia*spin, a*impulse[1]+b*impulse[0])
-    loss = .5*m*u*u-.5*moment*spin*spin
-    assert loss > 0
+    expected_spin = -3*b*u/(4*(a*a+b*b))
+    impulse = m*np.array([-b*expected_spin-u, -a*expected_spin])
+    loss = .5*m*u*u-.5*moment*expected_spin**2
+    assert impulse[0] < 0 < impulse[1] and loss > 0
+    pre = Body(m, [x, y], [vx, vy], inertia, w0)
+    actual = columns(after, keys)[0]
+    post = Body(m, actual[:2], actual[2:4], inertia, actual[-1])
+    declaration = dict(tolerances=JUMP_TOL, mass_transfer=0, reference=[x, y],
+                       couple_impulse=0, energy_transfers={"capture loss": -loss})
+    check_event_balance([pre], [post], impulses=[([0, 0], impulse)], **declaration)
+    rejected(lambda: check_event_balance([pre], [post], impulses=[([0, 0], -impulse)], **declaration),
+             ValueError, "linear residual")
+    print("  mis-signed support impulse refused")
     t = after["time"]
     q, w = oracle(lambda _, s: (s[1], m*G*(a*np.cos(s[0])+b*np.sin(s[0]))/moment),
                   (q0, spin), .3, lambda _, s: s[0]+.18, t)
@@ -203,7 +213,12 @@ def opposed(root):
     offsets = points - cm
     inertia = bar_I + masses @ np.sum(offsets**2, axis=1)
     angular = masses @ (offsets[:, 0]*velocities[:, 1]-offsets[:, 1]*velocities[:, 0])
-    after_keys = (*body("merged"), "left[1]", "left[2]", "right[1]", "right[2]", "merged.I")
+    incoming = [Body(m, r, v, I, w) for m, r, v, I, w in
+                zip(masses, points, velocities, [bar_I, .02, .02], states[-1, :, 5], strict=True)]
+    expected_inertia = bar_I + masses @ points[:, 0]**2 - mass*cm[0]**2
+    loss = .5*(masses @ np.sum(velocities**2, axis=1) - mass*(speed @ speed)
+               - angular**2/expected_inertia)
+    after_keys = (*body("merged"), "left[1]", "left[2]", "right[1]", "right[2]", "merged.I", "merged.m")
     with phase(root, "Captures.OpposedComposite") as run:
         after = restart(run, after_keys, .8, "composite rotation checkpoint",
                         BODY_START, body("merged"), (*cm, *speed, 0, angular/inertia),
@@ -211,9 +226,16 @@ def opposed(root):
         wrong = restart(run, after_keys, .8, "composite rotation checkpoint",
                         BODY_START, body("merged"), (*cm, *speed, 0, angular/inertia),
                         m=mass, I=bar_I, armA=offsets[1, 0], armB=offsets[2, 0])
-        rejected(lambda: close(wrong["merged.I"] * wrong["merged.w"], angular,
-                               message="Omitted attachment inertia breaks angular momentum"),
-                 AssertionError, "Omitted attachment inertia breaks angular momentum")
+    def audit(result):
+        first = columns(result, body("merged"))[0]
+        composite = Body(result["merged.m"][0], first[:2], first[2:4], result["merged.I"][0], first[-1])
+        return check_event_balance(incoming, [composite], tolerances=JUMP_TOL, mass_transfer=0,
+                                   impulses=(), reference=[0, 0], couple_impulse=0,
+                                   energy_transfers={"capture loss": -loss})
+
+    audit(after)
+    rejected(lambda: audit(wrong), ValueError, "angular residual")
+    print("  omitted attachment inertia refused")
 
     t = after["time"]
     x, y, vx, vy, phi, spin = columns(after, body("merged")).T
@@ -232,8 +254,6 @@ def opposed(root):
         close(marker[0], points[index])
         close(marker-np.column_stack([x,y]), (initial_x[index]-cm[0])*heading)
 
-    loss = .5*(masses @ np.sum(velocities**2, axis=1) - mass*(speed @ speed)
-               - expected_I*spin[0]**2)
     assert loss > 0 and abs(speed[1]) > .01
     print(f"  CM speed {speed[1]:.6f} m/s, spin {spin[0]:.6f} rad/s, loss {loss:.6f} J")
 
@@ -246,11 +266,19 @@ def cascade(root):
     momentum = mass*speed
     initial_energy = .5*mass*speed**2
     total_time = total_loss = 0
-    keys = ("incoming.s", "incoming.v", "target.s", "target.v")
+    keys = ("incoming.s", "incoming.v", "target.s", "target.v", "incoming.m", "target.m")
+
+    def audit(pre, loss, post):
+        check_event_balance(pre, [post], tolerances=JUMP_TOL, mass_transfer=0, impulses=(),
+                            reference=0, couple_impulse=0, energy_transfers={"capture loss": -loss})
+
+    pending = None
     with phase(root, "Captures.CascadeApproach") as run:
         for index, (target_mass, position) in enumerate(zip(masses[1:], targets, strict=True)):
             data = restart(run, keys, 1, "cascade contact", ("x0", "v0"), keys[:2], (x, speed),
                            m=mass, targetMass=target_mass, targetX=position)
+            if pending is not None:
+                audit(*pending, Body(data["incoming.m"][0], data["incoming.s"][0], data["incoming.v"][0]))
             t = data["time"]
             close(data["incoming.s"], x+speed*t)
             close(data["target.s"], position)
@@ -260,8 +288,9 @@ def cascade(root):
             close(data["incoming.s"][-1], data["target.s"][-1])
             incoming = data["incoming.v"][-1]
             joined_speed = mass*incoming/(mass+target_mass)
-            loss = .5*mass*incoming**2-.5*(mass+target_mass)*joined_speed**2
-            close(loss, .5*mass*target_mass/(mass+target_mass)*incoming**2)
+            loss = .5*mass*target_mass/(mass+target_mass)*incoming**2
+            pending = ([Body(data[f"{name}.m"][-1], data[f"{name}.s"][-1], data[f"{name}.v"][-1])
+                        for name in ("incoming", "target")], loss)
             assert loss > 0
             total_time += t[-1]
             total_loss += loss
@@ -271,11 +300,13 @@ def cascade(root):
 
     keys = ("joined.s", "joined.v")
     with phase(root, "Captures.CascadeCoast") as run:
-        data = restart(run, keys, 1, "cascade coast checkpoint", ("x0", "v0"), keys, (x, speed), m=mass)
+        data = restart(run, (*keys, "joined.m"), 1, "cascade coast checkpoint",
+                       ("x0", "v0"), keys, (x, speed), m=mass)
         wrong = run((*keys, "joined.m"), 1, "cascade coast checkpoint", m=mass-masses[-1], x0=x, v0=speed)
-        rejected(lambda: close(wrong["joined.m"]*wrong["joined.v"], momentum,
-                               message="Dropped aggregate mass breaks momentum"),
-                 AssertionError, "Dropped aggregate mass breaks momentum")
+        audit(*pending, Body(data["joined.m"][0], data["joined.s"][0], data["joined.v"][0]))
+        rejected(lambda: audit(*pending, Body(wrong["joined.m"][0], wrong["joined.s"][0], wrong["joined.v"][0])),
+                 ValueError, "mass residual")
+        print("  missing aggregate mass refused")
     t = data["time"]
     close(data["joined.v"], momentum/sum(masses))
     close(data["joined.s"], targets[-1]+momentum/sum(masses)*t)
@@ -345,8 +376,12 @@ def slack(root):
     v_after = columns(after, body("bob"))[0, 2:4]
     close(normal @ v_after, 0)
     close(tangent @ v_after, tangent @ v)
-    loss = .5*mass*(v @ v - v_after @ v_after)
-    close(loss, .5*mass*radial**2)
+    loss = .5*mass*radial**2
+    impulse = -mass*radial*normal
+    assert impulse @ normal < 0
+    check_event_balance([Body(mass, x, v)], [Body(mass, columns(after, body("bob"))[0, :2], v_after)],
+                        tolerances=JUMP_TOL, mass_transfer=0, impulses=[(x, impulse)],
+                        reference=[0, 0], couple_impulse=0, energy_transfers={"radial loss": -loss})
     t = after["time"]
     close(t[-1], .12)
     solution = solve_ivp(swing_rhs, (0, t[-1]), [q_entry, w_entry], dense_output=True, rtol=2e-12, atol=2e-13)
