@@ -68,10 +68,10 @@ package PegCatch "A point bob on either side of an ideal peg catch"
     discrete Boolean slack(start = false, fixed = true);
   initial equation
     assert(omega0 > 0 and tension > 0, "Restart requires forward motion and positive tension.");
-  equation
+  algorithm
     when {tension <= 0, omega <= 0} then
-      slack = tension <= 0;
-      turned = not slack;
+      slack := tension <= 0;
+      turned := not slack;
       if slack then
         terminate("Peg string reached zero tension");
       else

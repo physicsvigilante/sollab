@@ -51,30 +51,60 @@ package Captures
 
   model OpposedApproach
     parameter SI.Mass mBar = 3.2, mA = 0.65, mB = 1.1;
+    parameter SI.Inertia IA = 0.02, IB = 0.02;
     parameter SI.Length L = 1.7, xA = -0.51, xB = 0.32;
     parameter SI.Time delay = 0.21, delayB = 0.21;
     parameter SI.Velocity uA = 2.3, uB = 1.6;
     inner P.PlanarWorld planarWorld(constantGravity={0,0}, enableAnimation=false);
     P.Parts.Body bar(m=mBar,I=mBar*L^2/12,r(start={0,0},each fixed=true),
       v(start={0,0},each fixed=true),phi(start=0,fixed=true),w(start=0,fixed=true));
-    P.Parts.Body left(m=mA,I=0.02,r(start={xA,-uA*delay},each fixed=true),
+    P.Parts.Body left(m=mA,I=IA,r(start={xA,-uA*delay},each fixed=true),
       v(start={0,uA},each fixed=true),phi(start=0,fixed=true),w(start=0,fixed=true));
-    P.Parts.Body right(m=mB,I=0.02,r(start={xB,uB*delayB},each fixed=true),
+    P.Parts.Body right(m=mB,I=IB,r(start={xB,uB*delayB},each fixed=true),
       v(start={0,-uB},each fixed=true),phi(start=0,fixed=true),w(start=0,fixed=true));
+    discrete Boolean asyncArrival(start=false, fixed=true);
   initial equation
     assert(uA > 0 and uB > 0 and delay > 0 and delayB > 0,
       "Opposed capture requires two positive arrival times");
-  equation
+  algorithm
     when left.r[2] >= 0 or right.r[2] <= 0 then
-      assert(abs(left.r[2]-bar.r[2]) < 1e-7 and abs(right.r[2]-bar.r[2]) < 1e-7,
-        "Opposed arrivals are asynchronous");
-      terminate("opposed capture");
+      if abs(left.r[2]-bar.r[2]) >= 1e-7 or abs(right.r[2]-bar.r[2]) >= 1e-7 then
+        asyncArrival := true;
+      else
+        terminate("opposed capture");
+      end if;
     end when;
+  equation
+    assert(not asyncArrival, "Opposed arrivals are asynchronous");
   end OpposedApproach;
+
+  model OpposedRigidProbe
+    "Independent mass-property check: three rigid bodies on FixedTranslation mounts under a 1 N.m couple."
+    parameter SI.Mass mBar = 3.2, mA = 0.65, mB = 1.1;
+    parameter SI.Inertia IA = 0.02, IB = 0.02;
+    parameter SI.Length L = 1.7, xA = -0.51, xB = 0.32;
+    parameter SI.Torque tau = 1.0;
+    inner P.PlanarWorld planarWorld(constantGravity={0,0}, enableAnimation=false);
+    P.Parts.Body bar(m=mBar,I=mBar*L^2/12,r(start={0,0},each fixed=true),
+      v(start={0,0},each fixed=true),phi(start=0,fixed=true),w(start=0,fixed=true));
+    P.Parts.FixedTranslation mountA(r={xA,0}), mountB(r={xB,0});
+    P.Parts.Body left(m=mA,I=IA), right(m=mB,I=IB);
+    P.Sources.WorldForce couple(resolveInFrame=Modelica.Mechanics.MultiBody.Types.ResolveInFrameB.world);
+  equation
+    connect(bar.frame_a, mountA.frame_a);
+    connect(mountA.frame_b, left.frame_a);
+    connect(bar.frame_a, mountB.frame_a);
+    connect(mountB.frame_b, right.frame_a);
+    connect(bar.frame_a, couple.frame_b);
+    couple.force = {0, 0, tau};
+    when time >= 0.02 then
+      terminate("rigid probe checkpoint");
+    end when;
+  end OpposedRigidProbe;
 
   model OpposedComposite
     parameter SI.Mass m = 4.95;
-    parameter SI.Inertia I = 1.05;
+    parameter SI.Inertia I = 1.0922867676767677;
     parameter SI.Position x0 = 0, y0 = 0;
     parameter SI.Velocity vx0 = 0, vy0 = 0;
     parameter SI.Angle phi0 = 0;

@@ -194,6 +194,7 @@ def ridge(root):
 def opposed(root):
     masses = np.array([3.2, .65, 1.1])
     bar_I = masses[0]*1.7**2/12
+    inertias = np.array([bar_I, .02, .02])
     names = tuple(key for name in ("bar", "left", "right") for key in body(name))
     with phase(root, "Captures.OpposedApproach") as run:
         before = run(names, .4, "opposed capture")
@@ -212,13 +213,24 @@ def opposed(root):
     cm = masses @ points / mass
     speed = masses @ velocities / mass
     offsets = points - cm
-    inertia = bar_I + masses @ np.sum(offsets**2, axis=1)
+    # Rigid composite CM inertia includes each body's intrinsic inertia plus parallel-axis term.
+    inertia = float(inertias.sum() + masses @ np.sum(offsets**2, axis=1))
+    omitted_intrinsic_I = float(bar_I + masses @ np.sum(offsets**2, axis=1))
     angular = masses @ (offsets[:, 0]*velocities[:, 1]-offsets[:, 1]*velocities[:, 0])
     incoming = [Body(m, r, v, I, w) for m, r, v, I, w in
-                zip(masses, points, velocities, [bar_I, .02, .02], states[-1, :, 5], strict=True)]
-    expected_inertia = bar_I + masses @ points[:, 0]**2 - mass*cm[0]**2
+                zip(masses, points, velocities, inertias, states[-1, :, 5], strict=True)]
+    expected_inertia = float(inertias.sum() + masses @ points[:, 0]**2 - mass*cm[0]**2)
     loss = .5*(masses @ np.sum(velocities**2, axis=1) - mass*(speed @ speed)
                - angular**2/expected_inertia)
+
+    # Independent rigid-assembly mass-property check: 1 N.m couple on the three bodies on FixedTranslation mounts.
+    with phase(root, "Captures.OpposedRigidProbe") as run:
+        probe = run(("bar.z",), .05, "rigid probe checkpoint", ledger=False)
+        alpha = float(probe["bar.z"][0])
+        close(alpha, 1.0/expected_inertia, 1e-10)
+        close(1.0/alpha, expected_inertia, 1e-10)
+        print(f"  rigid-assembly couple probe: alpha={alpha:.12f} rad/s^2, I_eff={1.0/alpha:.12f} kg*m^2")
+
     after_keys = (*body("merged"), "left[1]", "left[2]", "right[1]", "right[2]", "merged.I", "merged.m")
     with phase(root, "Captures.OpposedComposite") as run:
         after = restart(run, after_keys, .8, "composite rotation checkpoint",
@@ -226,7 +238,7 @@ def opposed(root):
                         m=mass, I=inertia, armA=offsets[1, 0], armB=offsets[2, 0])
         wrong = restart(run, after_keys, .8, "composite rotation checkpoint",
                         BODY_START, body("merged"), (*cm, *speed, 0, angular/inertia),
-                        m=mass, I=bar_I, armA=offsets[1, 0], armB=offsets[2, 0])
+                        m=mass, I=omitted_intrinsic_I, armA=offsets[1, 0], armB=offsets[2, 0])
     def audit(result):
         first = columns(result, body("merged"))[0]
         composite = Body(result["merged.m"][0], first[:2], first[2:4], result["merged.I"][0], first[-1])
@@ -236,7 +248,7 @@ def opposed(root):
 
     audit(after)
     rejected(lambda: audit(wrong), ValueError, "angular residual")
-    print("  omitted attachment inertia refused")
+    print("  omitted intrinsic attachment inertias refused")
 
     t = after["time"]
     x, y, vx, vy, phi, spin = columns(after, body("merged")).T
@@ -244,7 +256,7 @@ def opposed(root):
     close([mass*vx, mass*vy], np.broadcast_to((masses @ velocities)[:, None], (2, len(t))))
     # Independent identity uses the original positions and eliminates the CM shift algebraically.
     initial_x = np.array([0, -.51, .32])
-    expected_I = bar_I + masses @ initial_x**2 - mass*cm[0]**2
+    expected_I = float(inertias.sum() + masses @ initial_x**2 - mass*cm[0]**2)
     angular_lab = masses @ (initial_x*velocities[:, 1])
     close(after["merged.I"], expected_I)
     close(expected_I*spin + mass*(x*vy-y*vx), angular_lab)
@@ -255,8 +267,10 @@ def opposed(root):
         close(marker[0], points[index])
         close(marker-np.column_stack([x,y]), (initial_x[index]-cm[0])*heading)
 
+    rot_energy = 0.5*expected_I*spin[0]**2
     assert loss > 0 and abs(speed[1]) > .01
-    print(f"  CM speed {speed[1]:.6f} m/s, spin {spin[0]:.6f} rad/s, loss {loss:.6f} J")
+    print(f"  I_CM {expected_I:.12f} kg*m^2, CM speed {speed[1]:.6f} m/s, "
+          f"spin {spin[0]:.12f} rad/s, K_rot {rot_energy:.12f} J, loss {loss:.12f} J")
 
 
 def cascade(root):

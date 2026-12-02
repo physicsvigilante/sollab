@@ -43,8 +43,9 @@ equation
   connect(tip.frame_b,pin.frame_a);
   connect(surface.frame_b,pin.frame_b);
   drive.force={F+driveRate*time,0,0};
+algorithm
   when {initial(), N < -forceTol, forwardReserve < -forceTol, reverseReserve < -forceTol} then
-    refused=N < -forceTol or forwardReserve < -forceTol or reverseReserve < -forceTol;
+    refused := N < -forceTol or forwardReserve < -forceTol or reverseReserve < -forceTol;
     if refused then
       terminate("Sticking refused: inspect N, forwardReserve and reverseReserve");
     end if;
