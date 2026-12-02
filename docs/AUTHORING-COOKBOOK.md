@@ -2,6 +2,26 @@
 
 Concise reference for LLM agents and human authors composing physics models in Sollab with minimal round trips.
 
+Quick-reference index of recurring authoring pitfalls, the one-line rule, and the section or tool to consult:
+
+| Symptom / Pitfall | One-Line Rule | Section / Tool |
+|---|---|---|
+| Guessed connector or parameter name (`Fixed.frame`, `Body.v`, `Revolute.z`, `constantGravity`, reserved `block`) | Query `getComponents`/`list` before connecting; modify `PlanarWorld.constantGravity`, never `g`, and never name a component `block`. | §2 |
+| `-override` silently ignored (dependent parameter or `stopTime`) | Keep swept parameters on literal defaults; pass `-stopTime`/`-stepSize` as CLI flags; enforce `require_overrides_applied` + `require_effective_overrides` via [`native_run.py`](../tools/native_run.py). | §1, §5, §12 |
+| `when`-equation conditional `terminate` or `assert` fails/ignored on OMC 1.27.1 | Use an `algorithm` `when` block for conditional `terminate`; latch a `discrete Boolean` inside `when` and place `assert` outside `when`. | §2, §7.1 |
+| Solver picks wrong geometric root (`+L`, rail `−2 m`, reflected ladder, reverse tangent) | Seed every shared angle/position alias (including `Body.phi`) and assert the solved signed pose or length in `initial equation`. | §3, §7.2 |
+| Brief grazing or shelf crossing missed between steps | Repeat with halved `stepSize` (e.g., `0.52 ms` apex window straddled at `1e-3 s`, caught at `1e-4 s`). | §7.2, §12 |
+| `Brake` enters `mode == Free` at `N <= 0` while `Prismatic` holds tension | Always guard `N > 0` at initialization and runtime; derive and guard Painlevé indicator `D > 0` when friction feeds back into `N`. | §7.1 |
+| `Brake` mode reads `stuck` at zero-speed slipping release | Check signed acceleration and friction on the first resolved post-release samples rather than `mode` at `t = 0`. | §7.1 |
+| One-way radial `Prismatic`+`Brake` latch used on a tether | One-shot support release only; use `not pre(released)` and a fail-closed `r <= L` guard, or use `ElastoGap`/§14 phases for re-tensioning strings. | §12, §14 |
+| Rigid capture omits intrinsic attachment inertias | Compute composite $I_{\mathrm{CM}} = \sum[I_i + m_i\|\mathbf{r}_i - \mathbf{r}_{\mathrm{CM}}\|^2]$ with [`composite_body`](../tools/event_balance.py) from the declared `Body` list. | §12, §14 |
+| Wrong per-body power despite closed total energy | Dot force with material-point velocity $\mathbf{v}_{\mathrm{CM}} + \boldsymbol{\omega}\times\mathbf{r}$ plus $\tau\omega$ for couples. | §10 |
+| `PlanarMechanics.Parts.Spring` gives wrong rotated force | It is world-Cartesian (`c_x`, `c_y`); compose `Revolute`+`Prismatic`+MSL `Spring` for a rotating radial spring. | §2 |
+| `der(atan2)` returns `0` when `x` crosses `0` (OMC `#18553`) | Use a continuous lifted angle `der(theta) = ...` with `StateSelect.always`, never raw `atan2` inside a differentiated constraint. | §2 |
+| OpenModelica DLL error `0xC0000135` running `.exe` directly on Windows | Run via `native_toolchain.environment()` (used by [`native_run.py`](../tools/native_run.py)) or the generated `.bat` launcher. | §2 |
+| `HeatCapacitor.T` drift (`~1.5 µJ`) or `animateKinematicSpin` drift | Use `Tolerance = 1e-10..1e-11` (keep default `nominal`) and keep `animateKinematicSpin = false` by default. | §7.2 |
+| Simulator status bar shows requested horizon, not event stop | Always inspect actual `stop_reason`, final `time`, and latched flags (parsed by `extract_stop_reason` / `bracket` in [`native_run.py`](../tools/native_run.py)). | §5 |
+
 ---
 
 ## 1. Default Authoring & Animation Loop (Active Desktop: OMEdit 1.28-dev)
