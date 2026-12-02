@@ -6,6 +6,7 @@ import subprocess
 import time
 import numpy as np
 from build import OUT, environment
+from native_toolchain import require_overrides_applied
 
 
 def run(case, overrides, label):
@@ -21,6 +22,7 @@ def run(case, overrides, label):
     proc = subprocess.run(args, cwd=dest, env=environment(), capture_output=True, text=True)
     log = proc.stdout + proc.stderr
     (dest / "runtime.log").write_text(log)
+    require_overrides_applied(log)
     if proc.returncode or not matrix.exists() or re.search(r'\|\s*(?:error|assert)\s*\|', log):
         raise RuntimeError(f"Invalid native run at {dest}")
     model = matrix.read_text()

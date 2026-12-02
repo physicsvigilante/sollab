@@ -14,7 +14,7 @@ from scipy.io import loadmat
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "tools"))
 
-from native_toolchain import environment
+from native_toolchain import environment, require_overrides_applied
 from sollab_analysis import energy_ledger, export_energy_instance, open_model, operating_point
 
 MO = Path(__file__).resolve().parent / "RopeCaptureB0.mo"
@@ -55,6 +55,7 @@ def simulate(model, model_name: str, mat_path: Path, *, stop_time: float, step_s
     proc = subprocess.run(args, cwd=wd, env=environment(), capture_output=True, text=True, timeout=120)
     log_text = proc.stdout + "\n" + proc.stderr
     mat_path.with_suffix(".log").write_text(log_text, encoding="utf8")
+    require_overrides_applied(log_text)
     if expect_fail:
         if proc.returncode == 0 and "simulation finished successfully" in log_text:
             raise AssertionError(f"Expected refusal {expect_fail!r} but simulation succeeded:\n{log_text}")

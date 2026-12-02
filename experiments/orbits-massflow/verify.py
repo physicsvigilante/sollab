@@ -15,7 +15,7 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "tools"))
 
 from OMPython import ModelicaSystemOMC, OMCSessionLocal
-from native_toolchain import OM, PM, PROFILE, environment
+from native_toolchain import OM, PM, PROFILE, environment, require_overrides_applied
 from sollab_analysis import energy_ledger, export_energy_instance
 
 EXP_DIR = Path(__file__).resolve().parent
@@ -99,9 +99,11 @@ def sim_model(
     err = session.sendExpression("getErrorString()")
     mat_file = workdir / f"{class_name}_res.mat"
     msgs = res.get("messages", "") if isinstance(res, dict) else str(res)
+    log = f"{msgs}\n{err}"
+    require_overrides_applied(log)
     if (not mat_file.exists()) or ("The simulation finished successfully." not in msgs):
         raise RuntimeError(f"Simulation of {class_name} failed.\nres={res}\nerr={err}")
-    return mat_file, f"{msgs}\n{err}"
+    return mat_file, log
 
 
 def radial_fall_time(mu: float, r_start: float, r_end: float, v_end_inward: float) -> tuple[float, float]:
@@ -500,16 +502,32 @@ end VisProbes;
             a_e = r0_e / (2.0 - 1.25**2)
             ra_e = 2.0 * a_e - r0_e
             T_e = 2.0 * math.pi * math.sqrt(a_e**3 / mu_e)
-            mat_earth, _ = sim_model(
-                session, "Orbits.TangentialBurnMultiBody", scratch / "tb_earth",
-                stop_time=t_burn_e + 1.2 * T_e, step_size=50.0, tolerance=1e-10,
-                overrides={"mu": mu_e, "R_central": R_e, "r0": r0_e, "t_burn": t_burn_e},
+            # t_burn has a parameter-dependent binding. Set the quarter-period
+            # rule before compilation, then sweep only the independent parameters.
+            loaded = session.sendExpression(
+                'loadString("model EarthQuarterBurn extends Orbits.TangentialBurnMultiBody('
+                't_burn=Modelica.Constants.pi/2*sqrt(r0^3/mu)); end EarthQuarterBurn;")'
             )
-            de = load_mat_vars(mat_earth, ["r_apo_last", "eps", "h_z"])
+            assert loaded
+            stop_e = t_burn_e + 1.2 * T_e
+            mat_earth, _ = sim_model(
+                session, "EarthQuarterBurn", scratch / "tb_earth",
+                stop_time=stop_e, step_size=50.0, tolerance=1e-10,
+                overrides={"mu": mu_e, "R_central": R_e, "r0": r0_e},
+            )
+            de = load_mat_vars(mat_earth, ["burned", "impacted", "n_apo", "r_apo_last",
+                                           "sat.r_0[1]", "sat.r_0[2]"])
+            burn = np.flatnonzero(de["burned"] > 0)
+            assert burn.size and burn[0] > 0 and not np.any(de["impacted"])
+            burn_idx = burn[0]
+            np.testing.assert_allclose(de["time"][[burn_idx, -1]], [t_burn_e, stop_e], atol=1e-5, rtol=0)
+            np.testing.assert_allclose([de["sat.r_0[1]"][burn_idx], de["sat.r_0[2]"][burn_idx]],
+                                       [0, r0_e], atol=0.1, rtol=0)
             rel_ra_e = abs(float(de["r_apo_last"][-1]) - ra_e) / ra_e
-            print(f"  Earth-scale SI test (r0=7e6 m, mu=3.986e14): r_a={de['r_apo_last'][-1]:.2f} m "
+            print(f"  Earth-scale SI test: burn at {de['time'][burn_idx]:.6f} s "
+                  f"(quarter period {t_burn_e:.6f} s), r_a={de['r_apo_last'][-1]:.2f} m "
                   f"(exp {ra_e:.2f} m, rel_err={rel_ra_e:.2e})")
-            assert rel_ra_e < 1e-6
+            assert de["n_apo"][-1] >= 1 and rel_ra_e < 1e-6
 
             # 6. Energy Ledger Refusal Diagnostic (sollab_analysis.energy_ledger)
             print("\n=== 6. sollab_analysis.energy_ledger Compatibility Probes ===")

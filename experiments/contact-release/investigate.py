@@ -9,7 +9,7 @@ from scipy.optimize import brentq
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "tools"))
-from native_toolchain import OM, environment
+from native_toolchain import OM, environment, require_overrides_applied
 
 out = Path(sys.argv[1]).resolve()
 out.mkdir(exist_ok=True, parents=True)
@@ -43,7 +43,8 @@ def run(name, tag, params, message):
     p = subprocess.run(args,cwd=out,env=env,capture_output=True,text=True)
     log = p.stdout+p.stderr
     file.with_suffix(".log").write_text(log)
-    assert message in log and not p.returncode and "cannot override" not in log.lower(), log
+    require_overrides_applied(log)
+    assert message in log and not p.returncode, log
     data = np.genfromtxt(file, delimiter=",", names=True, case_sensitive=True)
     steps = int(re.search(r"(\d+) steps taken",log).group(1))
     return data, steps

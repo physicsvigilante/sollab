@@ -1,17 +1,33 @@
-"""Fast self-test for the two survey false-success paths."""
+"""Fast fail-closed self-tests and a native ignored-override probe."""
 from pathlib import Path
 import runpy
-from subprocess import CalledProcessError
+from subprocess import CalledProcessError, run
+import sys
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock
 
 from verify_controls import ModelExecutionException, ModelicaSystemError, require_initial_refusal
+
+from native_toolchain import environment, require_overrides_applied
+from sollab_analysis import open_model
 
 BATCH2 = Path(__file__).resolve().parents[1] / "mech2-practice-2" / "verify_batch2.py"
 check_live_cut_loss_power = runpy.run_path(str(BATCH2))["check_live_cut_loss_power"]
 
 
 class FailurePaths(unittest.TestCase):
+    def test_override_warnings_name_every_rejected_quantity(self):
+        require_overrides_applied("The simulation finished successfully.")
+        log = (
+            "LOG_STDOUT | warning | It is NOT POSSIBLE to override the following quantity: derived\n"
+            "LOG_STDOUT | warning | simulation_input_xml.c: override variable name not found in model: missing\n"
+            "LOG_STDOUT | warning | Cannot override parameter spring.c\n"
+            "LOG_SUCCESS | info | The simulation finished successfully."
+        )
+        with self.assertRaisesRegex(RuntimeError, r"override\(s\): derived; missing; spring\.c"):
+            require_overrides_applied(log)
+
     def test_refusal_rejects_unexpected_success(self):
         for diagnostic in (
             "PlanarRope: initial rope tension is non-positive (slack at t=0)",
@@ -40,5 +56,35 @@ class FailurePaths(unittest.TestCase):
             check_live_cut_loss_power(1.0)
 
 
+def native_override_control():
+    """Exit 1 via the guard after a successful native run ignores a derived start."""
+    with TemporaryDirectory(prefix="override-control-") as scratch:
+        root = Path(scratch)
+        source = root / "OverrideControl.mo"
+        source.write_text(
+            "model OverrideControl\n"
+            "  parameter Real base = 2;\n"
+            "  parameter Real derived = 2*base;\n"
+            "  Real x(start=0,fixed=true);\n"
+            "equation\n  der(x) = derived;\n"
+            "end OverrideControl;\n",
+            encoding="ascii",
+        )
+        with open_model("OverrideControl", [source], root) as model:
+            build = Path(model.getWorkDirectory())
+            proc = run(
+                [build / "OverrideControl.exe", "-override=derived=99", "-stopTime=0.1"],
+                cwd=build, env=environment(), capture_output=True, text=True, check=True,
+            )
+            log = proc.stdout + proc.stderr
+            if "The simulation finished successfully." not in log:
+                raise RuntimeError(log)
+            print(log, flush=True)
+            require_overrides_applied(log)
+    raise AssertionError("The native override control unexpectedly succeeded")
+
+
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--native-override"]:
+        native_override_control()
     unittest.main()

@@ -8,6 +8,7 @@ from pathlib import Path
 
 import numpy as np
 from build import HERE, environment
+from native_toolchain import require_overrides_applied
 from sollab_analysis import open_model, operating_point
 
 E = 0.55
@@ -28,6 +29,7 @@ def run(dest, tag, params, linear=False):
     proc = subprocess.run(args, cwd=dest, env=environment(), capture_output=True, text=True, timeout=30)
     log = proc.stdout + proc.stderr
     (dest / (tag+".log")).write_text(log)
+    require_overrides_applied(log)
     proc.check_returncode()
     if "simulation finished successfully" not in log or "ignored" in log.lower():
         raise RuntimeError(log)

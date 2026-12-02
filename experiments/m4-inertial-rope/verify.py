@@ -4,6 +4,7 @@ import numpy as np
 from scipy.io import loadmat
 from audited_equations import AUDITED_EQUATIONS
 from run import OUT, NAMES, environment
+from native_toolchain import require_overrides_applied
 from sollab_analysis import energy_ledger
 
 
@@ -122,6 +123,7 @@ def refusal(case,override,message):
     result=subprocess.run(cmd,cwd=dest,env=environment(),capture_output=True)
     log=result.stdout+result.stderr
     (dest/"refusal.log").write_bytes(log)
+    require_overrides_applied(log.decode(errors="replace"))
     assert result.returncode and message.encode() in log,(result.returncode,log)
     print(case,override,message,"refused")
 
