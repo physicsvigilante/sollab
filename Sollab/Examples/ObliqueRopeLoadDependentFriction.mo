@@ -162,7 +162,7 @@ initial algorithm
   assert(mu_s >= mu_k, "ObliqueRopeLoadDependentFriction: mu_s must be >= mu_k");
   assert(x0 < 0.0, "ObliqueRopeLoadDependentFriction: initial block position x0 must be < 0");
   assert(
-    not (v0 > 0.0 or v0 < 0.0) or D > 1e-12 * m_block,
+    not (v0 > 0.0 or v0 < 0.0) or D > 0.0,
     "ObliqueRopeLoadDependentFriction: Refusal at initialization - ill-posed unilateral contact (sliding with well-posedness indicator D <= 0; D = "
     + String(D) + " kg)");
   assert(N > 0.0,

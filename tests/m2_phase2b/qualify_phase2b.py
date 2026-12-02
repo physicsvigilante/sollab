@@ -160,6 +160,9 @@ def load_oracle_tables(md_path: Path = ORACLES_MD) -> dict[str, dict[str, Any]]:
         cells = [c.strip() for c in s.strip("|").split("|")]
         if not headers:
             headers = cells
+            expected = {"t", "mode", *_COL_MAPS[cur_sec]}
+            if len(headers) != len(expected) or set(headers) != expected:
+                raise ValueError(f"Unexpected oracle columns for {cur_sec}: {headers}")
             continue
         if all(set(c) <= {"-", ":"} for c in cells):
             continue
@@ -192,7 +195,7 @@ ORACLE_TABLES: dict[str, dict[str, Any]] = load_oracle_tables()
 
 def _semantic_mode(scenario_id: str, row: dict[str, float]) -> str:
     m = int(round(row["frictionMode"]))
-    lk = bool(round(row.get("isLocked", 1.0 if m == 0 else 0.0)))
+    lk = bool(round(row["isLocked"]))
     if scenario_id.startswith("CS2"):
         return "roll" if (m == 0 and lk) else "slip"
     if m == 1:
@@ -203,7 +206,7 @@ def _semantic_mode(scenario_id: str, row: dict[str, float]) -> str:
         if lk:
             return "stuck"
         acc_col = "a_s" if scenario_id == "CS1a" else "a_x"
-        acc = row.get(acc_col, 0.0)
+        acc = row[acc_col]
         return "forward" if acc > 0.0 else ("backward" if acc < 0.0 else "stuck")
     return f"mode_{m}"
 
@@ -272,6 +275,7 @@ def compare_against_oracles(
             }
             if "pre_limits" in spec:
                 pre_row = rows[best["index"] - 1] if best["index"] > 0 else {}
+                ev_ok = ev_ok and abs(pre_row.get("time", math.inf) - best["time"]) < 1e-12
                 pre_res = {}
                 for ocol, val_exp in spec["pre_limits"].items():
                     mcol = col_map[ocol]
@@ -383,7 +387,7 @@ def compare_against_oracles(
         var_failures: list[dict[str, Any]] = []
 
         for ocol, mcol in col_map.items():
-            if ocol not in chk or mcol not in sample:
+            if ocol not in chk or mcol not in sample or (ocol in _ENERGY_COLS and mcol not in row_t0):
                 chk_ok = False
                 var_failures.append({"var": ocol, "msg": f"missing column {ocol}/{mcol}"})
                 continue
@@ -465,7 +469,7 @@ def extract_mode_events(
     prev_key: tuple[int, int] | None = None
     for idx, r in enumerate(rows):
         m = int(round(r[mode_col]))
-        lk = int(round(r.get(locked_col, 1.0 if m == 0 else 0.0)))
+        lk = int(round(r[locked_col]))
         key = (m, lk)
         if key != prev_key:
             ev: dict[str, Any] = {
@@ -501,7 +505,7 @@ def check_coulomb_consistency(
     max_cone_excess = 0.0
     for r in rows:
         m = int(round(r[mode_col]))
-        lk = bool(round(r.get(locked_col, 1.0 if m == 0 else 0.0)))
+        lk = bool(round(r[locked_col]))
         n_val = r[n_col]
         f_val = r[f_col]
         v_val = r[vel_col]
@@ -621,7 +625,7 @@ def run_suite(
     runner: OMCRunner,
     export_dir: Path,
     *,
-    tolerance: float = 1e-10,
+    tolerance: float = 1e-11,
 ) -> dict[str, Any]:
     export_dir.mkdir(parents=True, exist_ok=True)
     report: dict[str, Any] = {
@@ -801,7 +805,7 @@ def run_suite(
     for label, mod, ov_str, required in cs1c_cases:
         sim_c = runner.simulate(label.lower(), models["CS1b"], extra_mod=mod, stop_time=2.0, intervals=200, tolerance=tolerance)
         txt = (sim_c["sim_msg"] + "\n" + sim_c["sim_err"]).lower()
-        refused_init = (not sim_c["success"]) and ("initialization" in txt) and ("well-posedness" in txt) and ("d <= 0" in txt)
+        refused_init = (not sim_c["success"]) and ("during initialization at time 0.000000" in txt) and ("well-posedness" in txt) and ("d <= 0" in txt)
         entry_c: dict[str, Any] = {
             "required": required,
             "compiled_ok": refused_init,
@@ -812,7 +816,7 @@ def run_suite(
         if ov_str and sim_b1["exe"] is not None:
             ov_c = runner.run_override(sim_b1["exe"], f"{label.lower()}_ov", ov_str)
             ov_txt = (ov_c["stdout"] + "\n" + ov_c["stderr"]).lower()
-            ov_refused = (not ov_c["success"]) and ("initialization" in ov_txt) and ("well-posedness" in ov_txt) and ("d <= 0" in ov_txt)
+            ov_refused = (not ov_c["success"]) and ("during initialization at time 0.000000" in ov_txt) and ("well-posedness" in ov_txt) and ("d <= 0" in ov_txt)
             entry_c["override_ok"] = ov_refused
             entry_c["override_stdout"] = ov_c["stdout"][:700]
             ok_c = ok_c and ov_refused
@@ -938,7 +942,10 @@ def run_suite(
         all_passed = all_passed and ok_a
         print(f"[control]    {tag:10s}: ok={ok_a} max_diff={diff_a:.2e} ({msg_a})")
 
-    if sim_b1["exe"] is not None:
+    if sim_b1["exe"] is None:
+        report["controls"]["CS1b_B2_warm_override"] = {"ok": False, "msg": "missing executable"}
+        all_passed = False
+    else:
         ov_b2 = runner.run_override(sim_b1["exe"], "cs1b_b2_warm", "x0=-0.6,v0=-1.5")
         rows_b2_warm = load_mat(ov_b2["result_file"]) if ov_b2["success"] else []
         ok_w, diff_w, msg_w = check_anim_invariance(rows_b2_warm, rows_b2, ["x", "v_x", "T", "N", "f_friction", "D", "energyBudget"])
@@ -952,7 +959,7 @@ def run_suite(
     ]:
         sim_fc = runner.simulate(tag.lower(), cls, extra_mod="stopOnRefusal = false, animate = false", stop_time=stop_t, intervals=500, tolerance=tolerance)
         txt = (sim_fc["sim_msg"] + "\n" + sim_fc["sim_err"]).lower()
-        aborted = (not sim_fc["success"]) or ("simulation process failed" in txt) or ("assert" in txt)
+        aborted = not sim_fc["success"]
         has_phrase = phrase in txt
         ok_fc = aborted and has_phrase
         report["controls"][tag] = {"ok": ok_fc, "aborted": aborted, "has_phrase": has_phrase, "sim_msg": sim_fc["sim_msg"][:600]}
@@ -973,12 +980,12 @@ def main() -> int:
     ap.add_argument(
         "--workdir",
         type=Path,
-        default=Path(r"C:\Users\samee\Documents\sollab-viewer\assessments\phase2b-2026-12-02\neon\qual_work"),
+        required=True,
     )
     ap.add_argument(
         "--export-dir",
         type=Path,
-        default=Path(r"C:\Users\samee\Documents\sollab-viewer\assessments\phase2b-2026-12-02\neon\exports"),
+        required=True,
     )
     ap.add_argument("--tolerance", type=float, default=1e-11)
     args = ap.parse_args()
