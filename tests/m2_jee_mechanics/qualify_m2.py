@@ -14,6 +14,7 @@ reversed friction sign, corrupted N_slide, and broken impact impulse invariants)
 from __future__ import annotations
 
 import argparse
+import bisect
 import hashlib
 import json
 import math
@@ -135,22 +136,95 @@ def check_anim_invariance(
     min_distinct_t: int = 50,
     end_tol: float = 1e-4,
     diff_tol: float = 1e-11,
+    max_dt: float | None = None,
 ) -> tuple[bool, float, str]:
-    """Compare animate=false vs animate=true over matched distinct timestamps and matched horizon."""
-    v1, m1 = validate_traj(rows_off, cols, min_distinct_t=min_distinct_t)
-    v2, m2 = validate_traj(rows_on, cols, min_distinct_t=min_distinct_t)
+    """Compare animate=false vs animate=true over full covered horizon without ignoring unmatched interior intervals."""
+    v1, m1 = validate_traj(rows_off, cols, min_distinct_t=min_distinct_t, max_dt=max_dt)
+    v2, m2 = validate_traj(rows_on, cols, min_distinct_t=min_distinct_t, max_dt=max_dt)
     if not (v1 and v2):
         return False, math.nan, f"invalid anim pair: off={m1}, on={m2}"
-    if abs(rows_off[-1]["time"] - rows_on[-1]["time"]) > end_tol:
-        return False, math.nan, f"mismatched horizon: off={rows_off[-1]['time']:.6f} vs on={rows_on[-1]['time']:.6f}"
-    # Use final (post-event) state at each distinct timestamp key
-    bo = {round(x["time"], 6): x for x in rows_off}
-    bn = {round(x["time"], 6): x for x in rows_on}
-    common = sorted(set(bo) & set(bn))
+    t_end_off = rows_off[-1]["time"]
+    t_end_on = rows_on[-1]["time"]
+    if abs(t_end_off - t_end_on) > end_tol:
+        return False, math.nan, f"mismatched horizon: off={t_end_off:.6f} vs on={t_end_on:.6f}"
+
+    bo_first: dict[float, dict[str, float]] = {}
+    bo_last: dict[float, dict[str, float]] = {}
+    for x in rows_off:
+        k = round(x["time"], 6)
+        if k not in bo_first:
+            bo_first[k] = x
+        bo_last[k] = x
+
+    bn_first: dict[float, dict[str, float]] = {}
+    bn_last: dict[float, dict[str, float]] = {}
+    for x in rows_on:
+        k = round(x["time"], 6)
+        if k not in bn_first:
+            bn_first[k] = x
+        bn_last[k] = x
+
+    common = sorted(set(bo_last) & set(bn_last))
     if len(common) < min_distinct_t:
         return False, math.nan, f"insufficient matched distinct timestamps ({len(common)} < {min_distinct_t})"
-    diff = finite_max(finite_max(abs(bo[t][c] - bn[t][c]) for c in cols) for t in common)
-    return check_bound(diff, diff_tol), diff, "ok"
+    if abs(common[0]) > 1e-6:
+        return False, math.nan, f"matched timestamps do not start at t=0 ({common[0]:.6f})"
+    if abs(common[-1] - t_end_on) > max(end_tol, 1e-6):
+        return False, math.nan, f"matched timestamps end early ({common[-1]:.6f} vs {t_end_on:.6f})"
+    if max_dt is not None:
+        common_gap = max(common[i + 1] - common[i] for i in range(len(common) - 1))
+        if common_gap > max_dt + 1e-9:
+            return False, math.nan, f"matched timestamp interior gap {common_gap:.6f} exceeds max_dt {max_dt:.6f}"
+
+    # Check both post-event (last) and pre-event (first) states at every matched timestamp key
+    diff = finite_max(
+        finite_max(
+            max(abs(bo_last[t][c] - bn_last[t][c]), abs(bo_first[t][c] - bn_first[t][c]))
+            for c in cols
+        )
+        for t in common
+    )
+    if not check_bound(diff, diff_tol):
+        return False, diff, f"matched animation discrepancy {diff:.3e} exceeds {diff_tol:.3e}"
+
+    # Do not silently ignore unmatched interior samples: check every unmatched row against bracketing samples in the peer
+    def check_unmatched(
+        src_first: dict[float, dict[str, float]],
+        src_last: dict[float, dict[str, float]],
+        peer_first: dict[float, dict[str, float]],
+        peer_last: dict[float, dict[str, float]],
+        label: str,
+    ) -> tuple[bool, str]:
+        peer_keys = sorted(peer_last)
+        unmatched = sorted(set(src_last) - set(peer_last))
+        for tk in unmatched:
+            pos = bisect.bisect_left(peer_keys, tk)
+            if pos == 0 or pos >= len(peer_keys):
+                return False, f"unmatched {label} boundary timestamp {tk:.6f} outside peer range"
+            t_lo = peer_keys[pos - 1]
+            t_hi = peer_keys[pos]
+            span = t_hi - t_lo
+            if span <= 0.0:
+                return False, f"degenerate peer bracket around unmatched {label} timestamp {tk:.6f}"
+            alpha = (tk - t_lo) / span
+            for row in (src_first[tk], src_last[tk]):
+                for c in cols:
+                    v_lo = peer_last[t_lo][c]
+                    v_hi = peer_first[t_hi][c]
+                    v_interp = v_lo + alpha * (v_hi - v_lo)
+                    tol = max(1e-3, 0.5 * abs(v_hi - v_lo))
+                    if not math.isfinite(row[c]) or abs(row[c] - v_interp) > tol:
+                        return False, f"unmatched {label} sample at t={tk:.6f} corrupts '{c}' ({row[c]:.4g} vs bracket {v_interp:.4g})"
+        return True, "ok"
+
+    u1, um1 = check_unmatched(bo_first, bo_last, bn_first, bn_last, "off")
+    if not u1:
+        return False, math.nan, um1
+    u2, um2 = check_unmatched(bn_first, bn_last, bo_first, bo_last, "on")
+    if not u2:
+        return False, math.nan, um2
+
+    return True, diff, "ok"
 
 
 def n_slide_exact(m: float, g: float, th: float, th0: float) -> float:
@@ -202,6 +276,77 @@ def check_impact_event_pair(
     )
     metrics = {"p_err": p_err, "rest_err": rest_err, "spin_err": spin_err, "eloss_err": eloss_err, "sep_out": sep_out}
     return ok, idx, metrics, "ok" if ok else f"impact invariant failed: {metrics}"
+
+
+def check_impact_and_roll_timestamps(
+    rows: list[dict[str, float]],
+    imp_idx: int,
+    *,
+    sync_roll: bool = False,
+    zero_slip_a_at_imp: bool = False,
+    t_imp_ref: float | None = None,
+    t_roll_ref: float | None = None,
+) -> tuple[bool, str]:
+    """Verify t_impact, t_rollA, and t_rollB are finite, non-sentinel, within (0, t_end], and consistent with events."""
+    if not rows or imp_idx < 1 or imp_idx >= len(rows):
+        return False, f"invalid impact index {imp_idx} for {len(rows)} rows"
+    t_end = rows[-1]["time"]
+    t_ev = rows[imp_idx]["time"]
+    t_imp_pre = rows[imp_idx - 1].get("t_impact", math.nan)
+    t_imp_post = rows[imp_idx].get("t_impact", math.nan)
+    t_imp_last = rows[-1].get("t_impact", math.nan)
+    if not (math.isfinite(t_imp_pre) and math.isfinite(t_imp_post) and math.isfinite(t_imp_last)):
+        return False, "non-finite t_impact"
+    if not (t_imp_pre < 0.0):
+        return False, f"pre-impact t_impact should be sentinel < 0, got {t_imp_pre}"
+    if not (0.0 < t_imp_last <= t_end + 1e-9):
+        return False, f"t_impact={t_imp_last:.6f} outside simulated interval (0, {t_end:.6f}]"
+    if abs(t_imp_post - t_ev) > 1e-6 or abs(t_imp_last - t_ev) > 1e-6:
+        return False, f"t_impact ({t_imp_post:.6f}, {t_imp_last:.6f}) inconsistent with detected impact event t={t_ev:.6f}"
+    if t_imp_ref is not None and abs(t_imp_last - t_imp_ref) >= 1e-6:
+        return False, f"t_impact={t_imp_last:.6f} != ref {t_imp_ref:.6f}"
+
+    t_rolls: dict[str, float] = {}
+    for tag in ("A", "B"):
+        col_t = f"t_roll{tag}"
+        col_s = f"slip{tag}"
+        t_r = rows[-1].get(col_t, math.nan)
+        if not math.isfinite(t_r):
+            return False, f"non-finite {col_t}"
+        if not (t_r > 0.0 and t_imp_last - 1e-6 <= t_r <= t_end + 1e-9):
+            return False, f"{col_t}={t_r:.6f} outside valid post-impact interval [{t_imp_last:.6f}, {t_end:.6f}]"
+        # Locate detected latch transition from pre-roll sentinel (< 0) to positive timestamp at or after impact
+        r_idx = -1
+        for i in range(imp_idx, len(rows)):
+            cur = rows[i].get(col_t, math.nan)
+            prev = rows[i - 1].get(col_t, math.nan) if i > 0 else -1.0
+            if math.isfinite(cur) and cur >= 0.0 and (not math.isfinite(prev) or prev < 0.0):
+                r_idx = i
+                break
+        if r_idx < imp_idx:
+            return False, f"missing post-impact {col_t} latch event transition"
+        t_r_ev = rows[r_idx]["time"]
+        t_r_latched = rows[r_idx][col_t]
+        if abs(t_r_ev - t_r) > 1e-6 or abs(t_r_latched - t_r) > 1e-6:
+            return False, f"{col_t}={t_r:.6f} inconsistent with detected latch row t={t_r_ev:.6f} (val={t_r_latched:.6f})"
+        max_slip_after = finite_max(abs(r[col_s]) for r in rows[r_idx:])
+        if not check_bound(max_slip_after, 1e-6):
+            return False, f"disk {tag} still slipping after {col_t}={t_r:.6f} (max |{col_s}|={max_slip_after:.3e})"
+        if r_idx > imp_idx and t_r > t_imp_last + 1e-5:
+            max_slip_before = finite_max(abs(r[col_s]) for r in rows[imp_idx:r_idx])
+            if not (math.isfinite(max_slip_before) and max_slip_before > 1e-5):
+                return False, f"disk {tag} delayed {col_t}={t_r:.6f} without prior slip (max |{col_s}|={max_slip_before:.3e})"
+        t_rolls[tag] = t_r
+
+    if sync_roll and abs(t_rolls["A"] - t_rolls["B"]) >= 1e-4:
+        return False, f"unsynchronized rolling timestamps: t_rollA={t_rolls['A']:.6f}, t_rollB={t_rolls['B']:.6f}"
+    if zero_slip_a_at_imp:
+        if abs(t_rolls["A"] - t_imp_last) >= 1e-6 or abs(rows[imp_idx]["slipA"]) >= 1e-6:
+            return False, f"expected zero-slip A at impact: t_rollA={t_rolls['A']:.6f}, t_imp={t_imp_last:.6f}, slipA={rows[imp_idx]['slipA']:.3e}"
+    if t_roll_ref is not None:
+        if abs(t_rolls["A"] - t_roll_ref) >= 1e-5 or abs(t_rolls["B"] - t_roll_ref) >= 1e-5:
+            return False, f"t_roll=({t_rolls['A']:.6f},{t_rolls['B']:.6f}) != ref {t_roll_ref:.6f}"
+    return True, "ok"
 
 
 class OMCRunner:
@@ -368,6 +513,55 @@ def run_self_test() -> int:
     ev_g_ok, idx_g, _, ev_g_msg = check_impact_event_pair(good_ev_rows, 2.0, 2.0, 1.0)
     checks.append(("accept_valid_event_side_duplicate_history", vg and ev_g_ok and idx_g == 41, f"traj={mg}, ev={ev_g_msg}, idx={idx_g}"))
 
+    # 8. F3 Gap 1a: check_anim_invariance rejects missing interior interval
+    anim_base = [{"time": i * 0.01, "x": 0.1 * i, "v": 1.0} for i in range(101)]
+    anim_gap = [r for r in anim_base if r["time"] <= 0.35 or r["time"] >= 0.85]
+    ok_ag, _, msg_ag = check_anim_invariance(anim_gap, anim_base, ["x", "v"], min_distinct_t=40, max_dt=0.02)
+    checks.append(("reject_anim_missing_interior_gap", not ok_ag, msg_ag))
+
+    # 9. F3 Gap 1b: check_anim_invariance rejects shifted + corrupted interior interval
+    anim_shift = []
+    for r in anim_base:
+        r2 = dict(r)
+        if 0.30 <= r2["time"] <= 0.60:
+            r2["time"] += 0.000123
+            r2["x"] += 99.0
+        anim_shift.append(r2)
+    ok_as, _, msg_as = check_anim_invariance(anim_shift, anim_base, ["x", "v"], min_distinct_t=50, max_dt=0.02)
+    checks.append(("reject_anim_shifted_corrupted_interior", not ok_as, msg_as))
+
+    # 10. F3 Gap 1c: check_anim_invariance rejects single corrupted spike injected between matched grid points
+    anim_spike = list(anim_base)
+    anim_spike.insert(50, {"time": 0.495, "x": 777.0, "v": 1.0})
+    ok_ak, _, msg_ak = check_anim_invariance(anim_spike, anim_base, ["x", "v"], min_distinct_t=50, max_dt=0.02)
+    checks.append(("reject_anim_injected_interior_spike", not ok_ak, msg_ak))
+
+    # 11. F3 Gap 2: warm-run validate_traj with max_dt rejects large missing interior gap even when count & stop match
+    warm_gap = [{"time": i * 0.002, "v": 1.0} for i in range(160)] + [{"time": 2.5, "v": 1.0}]
+    ok_wg, msg_wg = validate_traj(warm_gap, ["v"], min_distinct_t=150, expected_stop=2.5, max_dt=0.015)
+    checks.append(("reject_warm_traj_interior_gap", not ok_wg, msg_wg))
+
+    # 12. F3 Gap 3: check_impact_and_roll_timestamps rejects -1 sentinels, out-of-interval, mismatched & premature timestamps
+    ts_valid = []
+    for i in range(41):
+        ts_valid.append({"time": i * 0.01, "impactCount": 0.0, "t_impact": -1.0, "t_rollA": -1.0, "t_rollB": -1.0, "slipA": 0.0, "slipB": 0.0})
+    for i in range(40, 71):
+        ts_valid.append({"time": i * 0.01, "impactCount": 1.0, "t_impact": 0.40, "t_rollA": -1.0, "t_rollB": -1.0, "slipA": -1.0, "slipB": 1.0})
+    for i in range(70, 101):
+        ts_valid.append({"time": i * 0.01, "impactCount": 1.0, "t_impact": 0.40, "t_rollA": 0.70, "t_rollB": 0.70, "slipA": 0.0, "slipB": 0.0})
+    ts_ok_good, ts_msg_good = check_impact_and_roll_timestamps(ts_valid, 41, sync_roll=True)
+    ts_sent = [dict(r, t_impact=-1.0, t_rollA=-1.0, t_rollB=-1.0) for r in ts_valid]
+    ts_ok_sent, ts_msg_sent = check_impact_and_roll_timestamps(ts_sent, 41, sync_roll=True)
+    ts_oos = [dict(r, t_impact=(5.0 if r["t_impact"] > 0 else -1.0), t_rollA=(6.0 if r["t_rollA"] > 0 else -1.0), t_rollB=(6.0 if r["t_rollB"] > 0 else -1.0)) for r in ts_valid]
+    ts_ok_oos, ts_msg_oos = check_impact_and_roll_timestamps(ts_oos, 41, sync_roll=True)
+    ts_prem = [dict(r, t_rollA=(0.50 if r["time"] >= 0.50 and r["impactCount"] > 0 else -1.0)) for r in ts_valid]
+    ts_ok_prem, ts_msg_prem = check_impact_and_roll_timestamps(ts_prem, 41)
+    checks.append((
+        "reject_invalid_impact_and_roll_timestamps",
+        ts_ok_good and (not ts_ok_sent) and (not ts_ok_oos) and (not ts_ok_prem),
+        f"good={ts_msg_good}; sent={ts_msg_sent}; oos={ts_msg_oos}; prem={ts_msg_prem}",
+    ))
+
     passed = 0
     for name, ok, detail in checks:
         passed += int(ok)
@@ -417,7 +611,7 @@ def run_suite(runner: OMCRunner) -> list[dict[str, Any]]:
             "cylVis.spoke.length", "cylVis.spoke.width",
         ]
         v2, m2 = validate_traj(rn, req, min_distinct_t=500, expected_end_t=t_exit_ref, end_tol=1e-4, max_dt=0.01)
-        a_ok, anim_diff, a_msg = check_anim_invariance(ro, rn, ["x_cyl", "x_plank", "v_cyl", "omega"], min_distinct_t=500)
+        a_ok, anim_diff, a_msg = check_anim_invariance(ro, rn, ["x_cyl", "x_plank", "v_cyl", "omega"], min_distinct_t=500, max_dt=0.01)
         if v2 and a_ok:
             traj_err = 0.0
             for r in rn:
@@ -498,9 +692,9 @@ def run_suite(runner: OMCRunner) -> list[dict[str, Any]]:
             rowst = load_mat(r_tiny["result_file"])
             wreq = ["v_cyl", "v_plank", "omega", "slipSpeed", "frictionForce", "cylinder.a", "totalMomentum", "dissipatedHeat", "energyBudget"]
             v_m1, m_m1 = validate_traj(rows1, wreq, min_distinct_t=150, expected_stop=1.0, max_dt=0.015)
-            v_m4, m_m4 = validate_traj(rows4, wreq + ["positionOnPlank"], min_distinct_t=250, expected_end_t=6.75, end_tol=1e-4)
-            v_sp, m_sp = validate_traj(rowss, wreq, min_distinct_t=150, expected_stop=2.5)
-            v_ti, m_ti = validate_traj(rowst, ["cylVis.spoke.length", "cylVis.spoke.width"], min_distinct_t=50, expected_stop=0.5)
+            v_m4, m_m4 = validate_traj(rows4, wreq + ["positionOnPlank"], min_distinct_t=250, expected_end_t=6.75, end_tol=1e-4, max_dt=0.02)
+            v_sp, m_sp = validate_traj(rowss, wreq, min_distinct_t=150, expected_stop=2.5, max_dt=0.015)
+            v_ti, m_ti = validate_traj(rowst, ["cylVis.spoke.length", "cylVis.spoke.width"], min_distinct_t=50, expected_stop=0.5, max_dt=0.01)
             if v_m1 and v_m4 and v_sp and v_ti:
                 # M01 pure spin: opposite slip direction -> frictionForce > 0 during slip and matches m_cyl * cylinder.a
                 t_r1 = 4.9 / (4.0 * 0.20 * 9.81)
@@ -585,7 +779,7 @@ def run_suite(runner: OMCRunner) -> list[dict[str, Any]]:
             "slideRodVis.boxShape.lengthDirection[1]", "slideRodVis.boxShape.lengthDirection[2]",
         ]
         v2, m2 = validate_traj(rn, req, min_distinct_t=100, expected_end_t=0.5904355, end_tol=1e-3, max_dt=0.01)
-        a_ok, anim_diff, a_msg = check_anim_invariance(ro, rn, ["theta_piv", "theta_slide", "H_piv", "N_slide"], min_distinct_t=100)
+        a_ok, anim_diff, a_msg = check_anim_invariance(ro, rn, ["theta_piv", "theta_slide", "H_piv", "N_slide"], min_distinct_t=100, max_dt=0.01)
         if v2 and a_ok:
             m, L, g, th0, x_sl = 2.0, 2.0, 9.81, 0.40, 2.8
             c0 = math.cos(th0)
@@ -707,7 +901,7 @@ def run_suite(runner: OMCRunner) -> list[dict[str, Any]]:
             "diskAVis.spoke.lengthDirection[1]", "diskBVis.spoke.lengthDirection[1]",
         ]
         v2, m2 = validate_traj(rn, req, min_distinct_t=350, expected_stop=2.0, max_dt=0.01)
-        a_ok, anim_diff, a_msg = check_anim_invariance(ro, rn, ["xA", "xB", "vA", "vB", "omegaA", "omegaB"], min_distinct_t=350)
+        a_ok, anim_diff, a_msg = check_anim_invariance(ro, rn, ["xA", "xB", "vA", "vB", "omegaA", "omegaB"], min_distinct_t=350, max_dt=0.01)
         ev_ok, imp_idx, ev_m, ev_msg = check_impact_event_pair(rn, 2.0, 2.0, 1.0)
         if v2 and a_ok and ev_ok:
             m, R, k, mu, g, v0, xB0 = 2.0, 0.30, 0.5, 0.20, 9.81, 3.0, 1.8
@@ -715,6 +909,9 @@ def run_suite(runner: OMCRunner) -> list[dict[str, Any]]:
             t_roll_ref = t_imp_ref + (k / (1.0 + k)) * v0 / (mu * g)
             vA_ref = (k / (1.0 + k)) * v0
             vB_ref = (1.0 / (1.0 + k)) * v0
+            ts_ok, ts_msg = check_impact_and_roll_timestamps(
+                rn, imp_idx, sync_roll=True, t_imp_ref=t_imp_ref, t_roll_ref=t_roll_ref
+            )
             last = rn[-1]
             de = finite_max(abs(r["energyBudget"] - rn[0]["energyBudget"]) for r in rn)
             min_gap = finite_min(r["gap"] for r in rn)
@@ -732,9 +929,7 @@ def run_suite(runner: OMCRunner) -> list[dict[str, Any]]:
             vxml_ok = (not use_visxml) or (r_i_on["vis_xml"].exists() and len(ET.parse(r_i_on["vis_xml"]).findall(".//shape")) == 7)
             ok = (
                 int(round(last["impactCount"])) == 1
-                and abs(last["t_impact"] - t_imp_ref) < 1e-6
-                and abs(last["t_rollA"] - t_roll_ref) < 1e-5
-                and abs(last["t_rollB"] - t_roll_ref) < 1e-5
+                and ts_ok
                 and last["t_rollA"] > last["t_impact"] and last["t_rollB"] > last["t_impact"]
                 and abs(last["vA"] - vA_ref) < 1e-6
                 and abs(last["vB"] - vB_ref) < 1e-6
@@ -752,7 +947,7 @@ def run_suite(runner: OMCRunner) -> list[dict[str, Any]]:
                 and r_i_on["sim_err"] == ""
             )
             det = (
-                f"t_imp={last['t_impact']:.5f}s, ev(p={ev_m['p_err']:.1e},rest={ev_m['rest_err']:.1e},spin={ev_m['spin_err']:.1e}), "
+                f"t_imp={last['t_impact']:.5f}s, ts={ts_msg}, ev(p={ev_m['p_err']:.1e},rest={ev_m['rest_err']:.1e},spin={ev_m['spin_err']:.1e}), "
                 f"t_roll=({last['t_rollA']:.5f},{last['t_rollB']:.5f}), v=({last['vA']:.4f},{last['vB']:.4f}), "
                 f"heat=({last['heatA']:.3f},{last['heatB']:.3f})J, dL=({dLA:.1e},{dLB:.1e}), anim={anim_diff:.1e}"
             )
@@ -792,11 +987,14 @@ def run_suite(runner: OMCRunner) -> list[dict[str, Any]]:
                 continue
             rows_s = load_mat(r_sw["result_file"])
             v_s, m_s = validate_traj(rows_s, wreq, min_distinct_t=150, expected_stop=stop, max_dt=0.015)
-            ev_s, _, _, ev_sm = check_impact_event_pair(rows_s, mA_s, mB_s, e_s)
+            ev_s, imp_idx_s, _, ev_sm = check_impact_event_pair(rows_s, mA_s, mB_s, e_s)
             if not (v_s and ev_s):
                 sw_ok = False
                 sw_msgs.append(f"{tag}:invalid({m_s};{ev_sm})")
                 continue
+            ts_s_ok, ts_s_msg = check_impact_and_roll_timestamps(
+                rows_s, imp_idx_s, sync_roll=sync_roll, zero_slip_a_at_imp=zero_slip_imp
+            )
             last_s = rows_s[-1]
             min_gap_s = finite_min(r["gap"] for r in rows_s)
             de_s = finite_max(abs(r["energyBudget"] - rows_s[0]["energyBudget"]) for r in rows_s)
@@ -805,19 +1003,14 @@ def run_suite(runner: OMCRunner) -> list[dict[str, Any]]:
                 abs(last_s["slipA"]), abs(last_s["slipB"]),
                 abs(last_s["impactEnergyLoss"] - eloss_e), de_s,
             ])
-            roll_t_ok = (last_s["t_rollA"] >= last_s["t_impact"] - 1e-6) and (last_s["t_rollB"] >= last_s["t_impact"] - 1e-6)
-            if sync_roll:
-                roll_t_ok = roll_t_ok and abs(last_s["t_rollA"] - last_s["t_rollB"]) < 1e-4
-            if zero_slip_imp:
-                roll_t_ok = roll_t_ok and abs(last_s["t_rollA"] - last_s["t_impact"]) < 1e-6
             c_ok = (
                 int(round(last_s["impactCount"])) == 1
                 and min_gap_s >= -1e-5
                 and check_bound(err_s, 1e-5)
-                and roll_t_ok
+                and ts_s_ok
             )
             sw_ok = sw_ok and c_ok
-            sw_msgs.append(f"{tag}:{err_s:.1e}({'OK' if c_ok else 'BAD'})")
+            sw_msgs.append(f"{tag}:{err_s:.1e}({'OK' if c_ok else 'BAD:' + ts_s_msg})")
 
         # 3 fail-closed refusals on the SAME compiled binary (including BOTH Pro F1 counterexamples!)
         r_f1_e0 = runner.run_override(exe, "m2_07_f1_e0", "e=0", stop_time=0.41)
