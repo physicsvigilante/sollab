@@ -21,6 +21,8 @@ Concise reference for LLM agents and human authors composing physics models in S
 
 ## 2. Proven `PlanarMechanics 1.7.0` + MSL 4.1.0 Idioms & Gotchas
 
+**Inspect before connecting.** Before you use a library class you have not used in this session, query its interface in omc: `getComponents(PlanarMechanics.Parts.Fixed)` lists the connectors and parameters declared in that class. For `Fixed` these are `r`, `phi` and `frame`. `list(PlanarMechanics.Parts.Fixed)` prints its source, including any `extends` clauses, and inherited components come from those base classes. Connect only connector names that appear there, and modify only parameters that appear there. In the [authoring pilot](AUTHORING-PILOT.md), every first-attempt failure was a guessed connector name or modifier, and no first-attempt failure was a physics error.
+
 | Pattern / Pitfall | Rule to Follow |
 |---|---|
 | **`PlanarWorld` gravity** | `PlanarWorld.g` is a variable bound to `constantGravity`. Modify **`constantGravity = {0, -9.81}`**, never `g = ...`. |
