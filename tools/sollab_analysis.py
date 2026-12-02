@@ -1,4 +1,5 @@
 """Native operating-point and trajectory analysis on the pinned Windows toolchain."""
+import json
 import logging
 import os
 import re
@@ -142,14 +143,118 @@ def _assembly_elements(instance):
             yield element
 
 
-def energy_ledger(result_file, instance_file, *, energy_tol, rope_power_tol):
+trans = "Modelica.Mechanics.Translational."
+rot = "Modelica.Mechanics.Rotational."
+planar = "PlanarMechanics."
+world_class = planar + "PlanarWorld"
+passive = {world_class, planar+"Parts.Fixed", planar+"Parts.FixedTranslation",
+           planar+"Joints.Prismatic", planar+"Joints.Revolute", rot+"Components.IdealGearR2T",
+           trans+"Components.Fixed", rot+"Components.Fixed",
+           "Modelica.Thermal.HeatTransfer.Components.HeatCapacitor"}
+passive.update("Sollab.Visualizers." + view for view in
+               ("BoxView", "RodView", "SpringView", "DiskView", "WeightView"))
+passive.update({trans+"Sensors.PowerSensor", rot+"Sensors.PowerSensor", planar+"Sensors.Power"})
+dissipators = {trans+"Components.SupportFriction", rot+"Components.BearingFriction",
+               *(domain+"Components."+part for domain in (trans, rot) for part in ("Brake", "Damper"))}
+SUPPORTED_ENERGY_CLASSES = tuple(sorted(passive | dissipators | {
+    planar+"Parts.Body", trans+"Components.Mass", rot+"Components.Inertia",
+    trans+"Components.Spring", rot+"Components.Spring", trans+"Sources.Force",
+    rot+"Sources.Torque", "Sollab.Ropes.PlanarRope"}))
+
+
+def export_energy_instance(model, class_name, path):
+    """Capture native assembly declarations and whole equation sections in the build session."""
+    path = Path(path).resolve()
+    if not model.sendExpression(f'writeFile("{path.as_posix()}", getModelInstance({class_name}))'):
+        raise ValueError(f"Unable to export {class_name}")
+    instance = json.loads(path.read_bytes())
+
+    def capture(node):
+        name = node["name"]
+        items = []
+        for section in ("Equation", "InitialEquation", "Algorithm", "InitialAlgorithm"):
+            count = model.sendExpression(f"get{section}Count({name})")
+            if type(count) is not int or count < 0:
+                raise ValueError(f"Missing {section} inventory for {name}")
+            for i in range(1, count+1):
+                item = model.sendExpression(f"getNth{section}({name},{i})")
+                if not isinstance(item, str) or not item.strip():
+                    raise ValueError(f"Missing {section} item {i} in {name}")
+                lines = [line.strip() for line in item.splitlines() if line.strip() and not line.lstrip().startswith("//")]
+                if section != "Equation" or not all(re.fullmatch(r"connect\([^;]*\);", line) for line in lines):
+                    items.append(f"{name} {section}: {item.strip()}")
+        node["assemblyStatements"] = items
+        for e in node.get("elements", []):
+            if e["$kind"] == "extends":
+                capture(e["baseClass"])
+
+    capture(instance)
+    path.write_text(json.dumps(instance), encoding="utf8")
+    return path
+
+
+def _modifier_items(owner, typ, modifiers):
+    """Bindings on a flange, input or nested component can also impose work."""
+    fields = {e["name"]: e for e in _assembly_elements(typ)}
+    for name, value in modifiers.items():
+        field = fields.get(name, {})
+        if field.get("prefixes", {}).get("variability") in ("parameter", "constant"):
+            continue
+        if isinstance(value, dict) and set(value) <= {"start", "fixed", "nominal", "stateSelect", "min", "max"}:
+            continue
+        yield f"{owner} modifier: {name} = {json.dumps(value, sort_keys=True)}"
+
+
+def _audit_items(node):
+    if "assemblyStatements" not in node:
+        raise ValueError("Missing equation inventory; use export_energy_instance in the build session")
+    yield from node["assemblyStatements"]
+    for e in node["elements"]:
+        if e["$kind"] == "extends":
+            yield from _modifier_items(node["name"], e["baseClass"], e.get("modifiers", {}))
+            yield from _audit_items(e["baseClass"])
+        elif (e["$kind"] == "component" and e.get("condition") is not False
+              and isinstance(e["type"], dict) and e["type"].get("restriction") in ("model", "block", "class")
+              and isinstance(e.get("modifiers"), dict)):
+            yield from _modifier_items(f"{node['name']}.{e['name']}", e["type"], e["modifiers"])
+        elif (e["$kind"] == "component" and "binding" in e.get("value", {})
+              and e.get("prefixes", {}).get("variability") not in ("parameter", "constant")):
+            expr = e.get("modifiers", e["value"]["binding"])
+            if isinstance(expr, dict):
+                expr = expr.get("$value", json.dumps(e["value"]["binding"], sort_keys=True))
+            yield f"{node['name']} binding: {e['name']} = {expr}"
+
+
+def _assembly_connections(node):
+    yield from node.get("connections", [])
+    for element in node["elements"]:
+        if element["$kind"] == "extends":
+            yield from _assembly_connections(element["baseClass"])
+
+
+def _check_calorimeters(instance, components):
+    """Only a direct sink for counted friction/damper heat is in this budget."""
+    for name, typ in components.items():
+        if typ["name"] != "Modelica.Thermal.HeatTransfer.Components.HeatCapacitor":
+            continue
+        peers = []
+        for conn in _assembly_connections(instance):
+            ends = [[part["name"] for part in conn[side]["parts"]] for side in ("lhs", "rhs")]
+            for end, peer in (ends, ends[::-1]):
+                if end == [name, "port"]:
+                    peers.append(peer)
+        if not peers or any(len(p) != 2 or p[1] != "heatPort"
+                            or components.get(p[0], {}).get("name") not in dissipators for p in peers):
+            raise ValueError(f"Unsupported thermal storage or connection at {name}")
+
+
+def energy_ledger(result_file, instance_file, *, energy_tol, rope_power_tol, audited_equations=()):
     """Mechanical energy [J] on the native event grid. See cookbook section 10.
 
-    Pair an unfiltered OMC MAT with getModelInstance JSON from the same build.
+    Pair an unfiltered OMC MAT with export_energy_instance output from the same build.
     Assumes an audited assembly with no custom work, storage or impact laws.
     Tolerances are absolute, in joules and watts respectively.
     """
-    import json
     from scipy.integrate import cumulative_trapezoid
     from scipy.io import loadmat
 
@@ -158,6 +263,9 @@ def energy_ledger(result_file, instance_file, *, energy_tol, rope_power_tol):
     instance = json.loads(Path(instance_file).read_bytes())
     if instance.get("restriction") not in {"model", "class", "block"} or "elements" not in instance:
         raise ValueError("Expected an OMC model instance from the simulation build")
+    required = tuple(_audit_items(instance))
+    if sorted(required) != sorted(audited_equations):
+        raise ValueError(f"Equation audit mismatch. Required items: {required!r}")
     mat = loadmat(result_file, chars_as_strings=False)
     if "".join(mat["Aclass"][-1]).strip() != "binTrans":
         raise ValueError("Expected OMC binTrans MAT trajectory")
@@ -178,21 +286,16 @@ def energy_ledger(result_file, instance_file, *, energy_tol, rope_power_tol):
             raise ValueError(f"Nonfinite result {path}")
         return values[0] if table == 1 else values
 
+    if "t_refusal" in index:
+        refusal = np.atleast_1d(read("t_refusal"))
+        latched = refusal[refusal >= 0]
+        if latched.size and time[-1] > latched.min():
+            raise ValueError("Trajectory extends beyond the recorded refusal")
+
     def integrate(effort, coordinate):
         return cumulative_trapezoid(np.broadcast_to(effort, time.shape),
                                     np.broadcast_to(coordinate, time.shape), initial=0.)
 
-    trans = "Modelica.Mechanics.Translational."
-    rot = "Modelica.Mechanics.Rotational."
-    planar = "PlanarMechanics."
-    world_class = planar + "PlanarWorld"
-    passive = {world_class, planar+"Parts.Fixed", planar+"Parts.FixedTranslation",
-               planar+"Joints.Prismatic", planar+"Joints.Revolute", rot+"Components.IdealGearR2T",
-               trans+"Components.Fixed", rot+"Components.Fixed",
-               "Modelica.Thermal.HeatTransfer.Components.HeatCapacitor"}
-    passive.update("Sollab.Visualizers." + view for view in
-                   ("BoxView", "RodView", "SpringView", "DiskView", "WeightView"))
-    passive.update({trans+"Sensors.PowerSensor", rot+"Sensors.PowerSensor", planar+"Sensors.Power"})
     components = {}
     for e in _assembly_elements(instance):
         typ = e["type"]
@@ -202,9 +305,11 @@ def energy_ledger(result_file, instance_file, *, energy_tol, rope_power_tol):
             raise ValueError(f"Unresolved component type {typ}")
         if typ["restriction"] in {"type", "enumeration"}:
             continue
-        if e.get("dims") or e.get("condition", True) is not True:
+        conditional_physics = "condition" in e and not typ["name"].startswith("Sollab.Visualizers.")
+        if e.get("dims") or conditional_physics or e.get("condition", True) is not True:
             raise ValueError(f"Unsupported component array or conditional {e['name']}")
         components[e["name"]] = typ
+    _check_calorimeters(instance, components)
     worlds = [n for n, typ in components.items() if typ["name"] == world_class]
     kinetic, gravity, elastic, heat, work = (np.zeros_like(time) for _ in range(5))
     ropes = {}
@@ -224,7 +329,10 @@ def energy_ledger(result_file, instance_file, *, energy_tol, rope_power_tol):
                 raise ValueError(f"Unresolved gravity for {name}")
             if enabled:
                 for axis in (1, 2):
-                    gravity -= v("m")*read(f"{worlds[0]}.g[{axis}]")*v(f"r[{axis}]")
+                    acceleration = read(f"{worlds[0]}.g[{axis}]")
+                    if np.ptp(acceleration) != 0:
+                        raise ValueError(f"Time-varying gravity for {name}")
+                    gravity -= v("m")*acceleration*v(f"r[{axis}]")
         elif cls == trans+"Components.Mass":
             kinetic += .5*v("m")*v("v")**2
         elif cls == rot+"Components.Inertia":
@@ -232,8 +340,7 @@ def energy_ledger(result_file, instance_file, *, energy_tol, rope_power_tol):
         elif cls in {trans+"Components.Spring", rot+"Components.Spring"}:
             q = "s_rel" if cls.startswith(trans) else "phi_rel"
             elastic += .5*v("c")*(v(q)-v(q+"0"))**2
-        elif cls in {trans+"Components.SupportFriction", rot+"Components.BearingFriction",
-                     trans+"Components.Damper", rot+"Components.Damper"}:
+        elif cls in dissipators:
             heat += integrate(v("lossPower"), time)
         elif cls in {trans+"Sources.Force", rot+"Sources.Torque"}:
             if cls.startswith(trans):
@@ -260,4 +367,5 @@ def energy_ledger(result_file, instance_file, *, energy_tol, rope_power_tol):
         raise ValueError(f"Energy closure exceeds tolerance: {error} J")
     return SimpleNamespace(time=time, kinetic=kinetic, gravity=gravity, elastic=elastic,
                            heat=heat, work=work, budget=budget, residual=residual,
-                           rope_peak_power=ropes)
+                           rope_peak_power=ropes, supported_classes=SUPPORTED_ENERGY_CLASSES,
+                           audited_equations=required)
