@@ -165,9 +165,13 @@ equation
       Modelica(version = "4.1.0")),
     experiment(StartTime = 0, StopTime = 2.0, Interval = 0.005, Tolerance = 1e-08),
     Documentation(info = "<html>
-<p>Side-by-side comparison of two identical uniform slender rods released from rest at
+<p>Side-by-side comparison of two identical ideal uniform slender rods released from rest at
 angle <code>theta0</code> from vertical (JEE archetype M08): one with a fixed-pivot base
-(copper) and one with a frictionless floor-sliding base (blue).</p>
+(copper) and one with a frictionless floor-sliding base (blue). The physics models ideal
+slender centrelines with point base contacts; <code>rodWidth</code> is schematic display
+thickness only, and the simulation stops when the first rod reaches
+<code>pi/2 - floorStopMargin</code> (it does not model subsequent floor impact of the
+slower pivoted rod).</p>
 <p>Composed purely from native <code>PlanarMechanics</code> joints and bodies with zero
 manual equations of motion. Demonstrates:</p>
 <ul>

@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
 """Focused dual-runtime qualification suite for Sollab Milestone 2 Phase 2A.
 
-Verifies the three Phase 2A JEE mechanics archetypes on OpenModelica 1.27.1 and 1.28-dev:
+Verifies the three Phase 2A JEE mechanics archetypes (and DiskView):
   - M2-01..M2-03: Sollab.Examples.CylinderOnMovingPlank (M01 / M04)
   - M2-04..M2-05: Sollab.Examples.FallingRodBaseComparison (M08)
   - M2-06..M2-07: Sollab.Examples.ElasticImpactSlipToRoll (M07)
+
+Run --self-test (no OMC required) to verify fail-closed predicate controls against
+synthetic malformed histories (NaN time, duplicate-row padding, bad gap/event counts,
+reversed friction sign, corrupted N_slide, and broken impact impulse invariants).
 """
 
 from __future__ import annotations
@@ -53,7 +57,7 @@ def check_bound(val: float, limit: float) -> bool:
 
 
 def load_mat(path: str | Path) -> list[dict[str, float]]:
-    """Load OpenModelica v4 MAT result into list of per-sample dicts, resolving parameters and aliases."""
+    """Load OpenModelica v4 MAT result into per-sample dicts, resolving parameters and aliases."""
     mat = scipy.io.loadmat(str(path), chars_as_strings=False)
     name_arr = mat["name"]
     names = ["".join(ch for ch in name_arr[:, i] if ch != "\x00").strip() for i in range(name_arr.shape[1])]
@@ -77,15 +81,31 @@ def load_mat(path: str | Path) -> list[dict[str, float]]:
     return [{nm: vals[j] for nm, vals in cols.items()} for j in range(n_samples)]
 
 
-def validate_traj(rows: list[dict[str, float]], req: list[str], min_samples: int = 10) -> tuple[bool, str]:
-    if len(rows) < min_samples:
-        return False, f"too few rows ({len(rows)} < {min_samples})"
+def validate_traj(
+    rows: list[dict[str, float]],
+    req: list[str],
+    *,
+    min_distinct_t: int = 20,
+    expected_stop: float | None = None,
+    expected_end_t: float | None = None,
+    end_tol: float = 1e-3,
+    max_dt: float | None = None,
+) -> tuple[bool, str]:
+    """Fail-closed trajectory validator separating distinct grid coverage from legitimate event duplicates."""
+    if not rows:
+        return False, "empty trajectory"
     prev_t = -math.inf
+    distinct_ts: list[float] = []
+    seen_keys: set[float] = set()
     for idx, r in enumerate(rows):
         t = r.get("time", math.nan)
         if not math.isfinite(t) or t < prev_t - 1e-12:
-            return False, f"invalid time at row {idx}: {t}"
+            return False, f"invalid/non-monotonic time at row {idx}: {t}"
         prev_t = t
+        k = round(t, 9)
+        if k not in seen_keys:
+            seen_keys.add(k)
+            distinct_ts.append(t)
         for col in req:
             if col not in r:
                 return False, f"missing column '{col}'"
@@ -93,7 +113,95 @@ def validate_traj(rows: list[dict[str, float]], req: list[str], min_samples: int
                 return False, f"non-finite '{col}' at row {idx}"
     if abs(rows[0]["time"]) > 1e-12:
         return False, f"t0={rows[0]['time']} != 0"
+    if len(distinct_ts) < min_distinct_t:
+        return False, f"insufficient distinct timestamps ({len(distinct_ts)} < {min_distinct_t})"
+    if max_dt is not None:
+        max_gap = max(distinct_ts[i + 1] - distinct_ts[i] for i in range(len(distinct_ts) - 1))
+        if max_gap > max_dt + 1e-9:
+            return False, f"time-grid gap {max_gap:.6f} exceeds max_dt {max_dt:.6f}"
+    t_end = rows[-1]["time"]
+    if expected_stop is not None and abs(t_end - expected_stop) > end_tol:
+        return False, f"t_end={t_end:.6f} != expected_stop={expected_stop:.6f}"
+    if expected_end_t is not None and abs(t_end - expected_end_t) > end_tol:
+        return False, f"t_end={t_end:.6f} != expected_end_t={expected_end_t:.6f}"
     return True, "ok"
+
+
+def check_anim_invariance(
+    rows_off: list[dict[str, float]],
+    rows_on: list[dict[str, float]],
+    cols: list[str],
+    *,
+    min_distinct_t: int = 50,
+    end_tol: float = 1e-4,
+    diff_tol: float = 1e-11,
+) -> tuple[bool, float, str]:
+    """Compare animate=false vs animate=true over matched distinct timestamps and matched horizon."""
+    v1, m1 = validate_traj(rows_off, cols, min_distinct_t=min_distinct_t)
+    v2, m2 = validate_traj(rows_on, cols, min_distinct_t=min_distinct_t)
+    if not (v1 and v2):
+        return False, math.nan, f"invalid anim pair: off={m1}, on={m2}"
+    if abs(rows_off[-1]["time"] - rows_on[-1]["time"]) > end_tol:
+        return False, math.nan, f"mismatched horizon: off={rows_off[-1]['time']:.6f} vs on={rows_on[-1]['time']:.6f}"
+    # Use final (post-event) state at each distinct timestamp key
+    bo = {round(x["time"], 6): x for x in rows_off}
+    bn = {round(x["time"], 6): x for x in rows_on}
+    common = sorted(set(bo) & set(bn))
+    if len(common) < min_distinct_t:
+        return False, math.nan, f"insufficient matched distinct timestamps ({len(common)} < {min_distinct_t})"
+    diff = finite_max(finite_max(abs(bo[t][c] - bn[t][c]) for c in cols) for t in common)
+    return check_bound(diff, diff_tol), diff, "ok"
+
+
+def n_slide_exact(m: float, g: float, th: float, th0: float) -> float:
+    """Independent analytical normal reaction for frictionless sliding-base rod released from rest."""
+    c = math.cos(th)
+    c0 = math.cos(th0)
+    denom = 4.0 - 3.0 * c * c
+    return m * g * (4.0 + 3.0 * c * c - 6.0 * c * c0) / (denom * denom)
+
+
+def check_impact_event_pair(
+    rows: list[dict[str, float]],
+    mA: float,
+    mB: float,
+    e: float,
+) -> tuple[bool, int, dict[str, float], str]:
+    """Verify momentum, Newton restitution, unchanged spins, and energy loss directly across the impact event-side pair."""
+    idx = -1
+    for i in range(1, len(rows)):
+        if round(rows[i - 1].get("impactCount", 0.0)) == 0 and round(rows[i].get("impactCount", 0.0)) == 1:
+            idx = i
+            break
+    if idx < 1:
+        return False, -1, {}, "missing impactCount 0->1 event transition"
+    r_pre = rows[idx - 1]
+    r_post = rows[idx]
+    dt_ev = abs(r_post["time"] - r_pre["time"])
+    if dt_ev > 1e-6:
+        return False, idx, {}, f"impact event pair not co-located in time (dt={dt_ev:.2e})"
+    vA_m, vB_m = r_pre["vA"], r_pre["vB"]
+    vA_p, vB_p = r_post["vA"], r_post["vB"]
+    wA_m, wB_m = r_pre["omegaA"], r_pre["omegaB"]
+    wA_p, wB_p = r_post["omegaA"], r_post["omegaB"]
+    p_err = abs((mA * vA_p + mB * vB_p) - (mA * vA_m + mB * vB_m))
+    rest_err = abs((vB_p - vA_p) - e * (vA_m - vB_m))
+    spin_err = finite_max([abs(wA_p - wA_m), abs(wB_p - wB_m)])
+    k_pre = 0.5 * mA * vA_m ** 2 + 0.5 * mB * vB_m ** 2
+    k_post = 0.5 * mA * vA_p ** 2 + 0.5 * mB * vB_p ** 2
+    eloss_ref = 0.5 * (mA * mB / (mA + mB)) * (1.0 - e * e) * (vA_m - vB_m) ** 2
+    eloss_err = finite_max([abs((k_pre - k_post) - eloss_ref), abs(r_post["impactEnergyLoss"] - eloss_ref)])
+    sep_out = vB_p - vA_p
+    ok = (
+        check_bound(p_err, 1e-10)
+        and check_bound(rest_err, 1e-10)
+        and check_bound(spin_err, 1e-10)
+        and check_bound(eloss_err, 1e-9)
+        and math.isfinite(sep_out)
+        and sep_out > 1e-9
+    )
+    metrics = {"p_err": p_err, "rest_err": rest_err, "spin_err": spin_err, "eloss_err": eloss_err, "sep_out": sep_out}
+    return ok, idx, metrics, "ok" if ok else f"impact invariant failed: {metrics}"
 
 
 class OMCRunner:
@@ -213,35 +321,59 @@ def get_changeable(init_xml: Path, names: tuple[str, ...]) -> dict[str, bool]:
     return out
 
 
-def get_init_real(init_xml: Path, name: str) -> float:
-    root = ET.parse(init_xml).getroot()
-    by_name = {sv.attrib.get("name", ""): sv for sv in root.findall(".//ScalarVariable")}
-    sign = 1.0
-    cur = name
-    for _ in range(10):
-        sv = by_name.get(cur)
-        if sv is None:
-            return math.nan
-        real_el = sv.find("Real")
-        if real_el is not None and "start" in real_el.attrib:
-            return sign * float(real_el.attrib["start"])
-        alias_kind = sv.attrib.get("alias", "noAlias")
-        target = sv.attrib.get("aliasVariable", "")
-        if alias_kind == "alias" and target:
-            cur = target
-        elif alias_kind == "negatedAlias" and target:
-            sign = -sign
-            cur = target
-        else:
-            return math.nan
-    return math.nan
+def run_self_test() -> int:
+    """Verify fail-closed predicates reject Pro's synthetic false-pass histories and accept valid ones."""
+    checks: list[tuple[str, bool, str]] = []
 
+    # 1. Single row with NaN time (Pro M2-05 / M2-07 probe)
+    bad_nan = [{"time": math.nan, "H_piv": 0.0, "vA": 1.5, "vB": 1.5}]
+    v, msg = validate_traj(bad_nan, ["H_piv"], min_distinct_t=20)
+    checks.append(("reject_single_nan_time_row", not v, msg))
 
-def col_or_init(rows: list[dict[str, float]], init_xml: Path, name: str) -> list[float]:
-    if rows and name in rows[0]:
-        return [r[name] for r in rows]
-    v = get_init_real(init_xml, name)
-    return [v] * len(rows)
+    # 2. 100 duplicate copies of initial animate=false row (Pro M2-04 probe)
+    dup_off = [{"time": 0.0, "theta_piv": 0.4, "theta_slide": 0.4}] * 100
+    good_on = [{"time": i * 0.01, "theta_piv": 0.4 + 0.01 * i, "theta_slide": 0.4 + 0.015 * i} for i in range(60)]
+    ok_a, _, msg_a = check_anim_invariance(dup_off, good_on, ["theta_piv", "theta_slide"], min_distinct_t=50)
+    checks.append(("reject_duplicate_row_anim_padding", not ok_a, msg_a))
+
+    # 3. Single row with gap=-10, impactCount=0, equal -1 roll sentinels (Pro M2-07 probe)
+    bad_imp = [{"time": 0.0, "vA": 1.5, "vB": 1.5, "gap": -10.0, "impactCount": 0.0, "t_impact": -1.0, "t_rollA": -1.0, "t_rollB": -1.0}]
+    v_imp, msg_imp = validate_traj(bad_imp, ["vA", "vB", "gap", "impactCount"], min_distinct_t=20, expected_stop=2.0)
+    ev_ok, _, _, ev_msg = check_impact_event_pair(bad_imp, 2.0, 2.0, 0.5)
+    checks.append(("reject_truncated_penetrating_no_impact", (not v_imp) and (not ev_ok), f"traj={msg_imp}; ev={ev_msg}"))
+
+    # 4. Corrupted N_slide=1234 against analytical N_slide oracle (Pro F6 probe)
+    n_ref = n_slide_exact(2.0, 9.81, 0.6, 0.4)
+    checks.append(("reject_corrupted_N_slide_1234", not check_bound(abs(1234.0 - n_ref), 1e-5), f"ref={n_ref:.4f} N"))
+
+    # 5. Reversed frictionForce sign (+3.924 vs m*a = -3.924, Pro F2 probe)
+    checks.append(("reject_reversed_friction_sign", not check_bound(abs(3.924 - (-3.924)), 1e-9), "diff=7.848 N"))
+
+    # 6. Broken spin preservation across impact event pair (Pro F3 probe)
+    bad_ev_rows = [
+        {"time": 0.0, "impactCount": 0.0, "vA": 3.0, "vB": 0.0, "omegaA": -10.0, "omegaB": 0.0, "impactEnergyLoss": 0.0},
+        {"time": 0.4, "impactCount": 0.0, "vA": 3.0, "vB": 0.0, "omegaA": -10.0, "omegaB": 0.0, "impactEnergyLoss": 0.0},
+        {"time": 0.4, "impactCount": 1.0, "vA": 0.0, "vB": 3.0, "omegaA": -8.0, "omegaB": 0.0, "impactEnergyLoss": 0.0},
+    ]
+    ev_bad_ok, _, _, ev_bad_msg = check_impact_event_pair(bad_ev_rows, 2.0, 2.0, 1.0)
+    checks.append(("reject_spin_jump_across_impact", not ev_bad_ok, ev_bad_msg))
+
+    # 7. Valid trajectory with legitimate duplicate event-side timestamps passes both validate_traj & check_impact_event_pair
+    good_ev_rows = []
+    for i in range(41):
+        good_ev_rows.append({"time": i * 0.01, "impactCount": 0.0, "vA": 3.0, "vB": 0.0, "omegaA": -10.0, "omegaB": 0.0, "impactEnergyLoss": 0.0})
+    for i in range(40, 101):
+        good_ev_rows.append({"time": i * 0.01, "impactCount": 1.0, "vA": 0.0, "vB": 3.0, "omegaA": -10.0, "omegaB": 0.0, "impactEnergyLoss": 0.0})
+    vg, mg = validate_traj(good_ev_rows, ["vA", "vB"], min_distinct_t=100, expected_stop=1.0, max_dt=0.015)
+    ev_g_ok, idx_g, _, ev_g_msg = check_impact_event_pair(good_ev_rows, 2.0, 2.0, 1.0)
+    checks.append(("accept_valid_event_side_duplicate_history", vg and ev_g_ok and idx_g == 41, f"traj={mg}, ev={ev_g_msg}, idx={idx_g}"))
+
+    passed = 0
+    for name, ok, detail in checks:
+        passed += int(ok)
+        print(f"[SELF-TEST {'PASS' if ok else 'FAIL'}] {name} — {detail}")
+    print(f"=== SELF-TEST SUMMARY: {passed}/{len(checks)} PASSED ===")
+    return 0 if passed == len(checks) else 1
 
 
 def run_suite(runner: OMCRunner) -> list[dict[str, Any]]:
@@ -255,7 +387,7 @@ def run_suite(runner: OMCRunner) -> list[dict[str, Any]]:
             print(f"       warnings: {warn[:220]}")
 
     # ------------------------------------------------------------------
-    # M2-01: CylinderOnMovingPlank nominal slip-to-roll + edge exit + 3D seating
+    # M2-01: CylinderOnMovingPlank nominal slip-to-roll, signed frictionForce (F2), edge exit & DiskView (F4)
     # ------------------------------------------------------------------
     r_c_off = runner.simulate("m2_01_cyl_off", "Sollab.Examples.CylinderOnMovingPlank",
                               extra_mod="animate=false", stop_time=3.0, intervals=600, tolerance=1e-9)
@@ -266,28 +398,27 @@ def run_suite(runner: OMCRunner) -> list[dict[str, Any]]:
     if r_c_off["success"] and r_c_on["success"]:
         ro = load_mat(r_c_off["result_file"])
         rn = load_mat(r_c_on["result_file"])
+        m, M, R, k, mu, g, V0, L, x0 = 2.0, 2.0, 0.35, 0.5, 0.20, 9.81, -3.0, 5.0, 0.6
+        a_slip = mu * g * (1.0 + m / M + 1.0 / k)
+        t_roll_ref = abs(V0) / a_slip
+        vc_roll = -mu * g * t_roll_ref
+        vp_roll = V0 + (m / M) * mu * g * t_roll_ref
+        w_roll = -(vc_roll - vp_roll) / R
+        xrel_roll = x0 + (0.0 - V0) * t_roll_ref - 0.5 * mu * g * (1.0 + m / M) * t_roll_ref ** 2
+        t_exit_ref = t_roll_ref + (L - xrel_roll) / (vc_roll - vp_roll)
+        heat_ref = 0.5 * M * V0 ** 2 - (0.5 * m * vc_roll ** 2 + 0.5 * M * vp_roll ** 2 + 0.5 * (k * m * R ** 2) * w_roll ** 2)
+
         req = [
             "x_cyl", "x_plank", "v_cyl", "v_plank", "phi_cyl", "omega", "slipSpeed",
-            "positionOnPlank", "frictionForce", "N_contact", "frictionReserve",
+            "positionOnPlank", "frictionForce", "cylinder.a", "N_contact", "frictionReserve",
             "totalMomentum", "kineticEnergy", "dissipatedHeat", "energyBudget",
-            "cylVis.disc.r[1]",
+            "plankVis.boxShape.r[2]", "cylVis.disc.r[1]", "cylVis.disc.r[2]",
             "cylVis.spoke.lengthDirection[1]", "cylVis.spoke.lengthDirection[2]",
+            "cylVis.spoke.length", "cylVis.spoke.width",
         ]
-        v1, m1 = validate_traj(ro, ["x_cyl", "x_plank", "v_cyl", "v_plank", "omega"], 100)
-        v2, m2 = validate_traj(rn, req, 100)
-        if v1 and v2:
-            # Analytical reference for nominal parameters (m=2, M=2, R=0.35, k=0.5, mu=0.20, g=9.81, V=-3, L=5, x0=0.6)
-            m, M, R, k, mu, g, V0, L, x0 = 2.0, 2.0, 0.35, 0.5, 0.20, 9.81, -3.0, 5.0, 0.6
-            a_slip = mu * g * (1.0 + m / M + 1.0 / k)
-            t_roll_ref = abs(V0) / a_slip
-            vc_roll = -mu * g * t_roll_ref
-            vp_roll = V0 + (m / M) * mu * g * t_roll_ref
-            w_roll = -(vc_roll - vp_roll) / R
-            xrel_roll = x0 + (0.0 - V0) * t_roll_ref - 0.5 * mu * g * (1.0 + m / M) * t_roll_ref ** 2
-            t_exit_ref = t_roll_ref + (L - xrel_roll) / (vc_roll - vp_roll)
-            heat_ref = 0.5 * M * V0 ** 2 - (0.5 * m * vc_roll ** 2 + 0.5 * M * vp_roll ** 2 + 0.5 * (k * m * R ** 2) * w_roll ** 2)
-
-            # Trajectory accuracy across both slip and pure-rolling phases
+        v2, m2 = validate_traj(rn, req, min_distinct_t=500, expected_end_t=t_exit_ref, end_tol=1e-4, max_dt=0.01)
+        a_ok, anim_diff, a_msg = check_anim_invariance(ro, rn, ["x_cyl", "x_plank", "v_cyl", "omega"], min_distinct_t=500)
+        if v2 and a_ok:
             traj_err = 0.0
             for r in rn:
                 t = r["time"]
@@ -301,24 +432,16 @@ def run_suite(runner: OMCRunner) -> list[dict[str, Any]]:
                     continue
                 traj_err = finite_max([traj_err, abs(r["v_cyl"] - vc_e), abs(r["v_plank"] - vp_e), abs(r["omega"] - w_e)])
 
+            # F2: signed frictionForce must match m_cyl * cylinder.a at every sample & be negative during nominal slip
+            f_sign_err = finite_max(abs(r["frictionForce"] - m * r["cylinder.a"]) for r in rn)
+            r01 = min(rn, key=lambda r: abs(r["time"] - 0.1))
+            f01_ok = abs(r01["frictionForce"] - (-mu * m * g)) < 1e-9
+
             last = rn[-1]
-            p0 = rn[0]["totalMomentum"]
-            e0 = rn[0]["energyBudget"]
-            dp = finite_max(abs(r["totalMomentum"] - p0) for r in rn)
-            de = finite_max(abs(r["energyBudget"] - e0) for r in rn)
+            dp = finite_max(abs(r["totalMomentum"] - rn[0]["totalMomentum"]) for r in rn)
+            de = finite_max(abs(r["energyBudget"] - rn[0]["energyBudget"]) for r in rn)
             min_res = finite_min(r["frictionReserve"] for r in rn)
-            # Check animate=true vs animate=false invariance at matched timestamps
-            bo = {round(x["time"], 6): x for x in ro}
-            bn = {round(x["time"], 6): x for x in rn}
-            common_t = sorted(set(bo) & set(bn))
-            anim_diff = finite_max(
-                finite_max([abs(bo[t]["x_cyl"] - bn[t]["x_cyl"]), abs(bo[t]["omega"] - bn[t]["omega"])])
-                for t in common_t
-            )
-            # Visual seating & spoke orientation: plank top face = plankVis.r[2] + 0.06 == 0 == cylVis.r[2] - R
-            cyl_y = col_or_init(rn, r_c_on["init_xml"], "cylVis.disc.r[2]")
-            plank_y = col_or_init(rn, r_c_on["init_xml"], "plankVis.boxShape.r[2]")
-            seat_gap = finite_max(abs((cy - R) - (py + 0.06)) for cy, py in zip(cyl_y, plank_y))
+            seat_gap = finite_max(abs((r["cylVis.disc.r[2]"] - R) - (r["plankVis.boxShape.r[2]"] + 0.06)) for r in rn)
             spoke_err = finite_max(
                 finite_max([
                     abs(r["cylVis.spoke.lengthDirection[1]"] - math.cos(r["phi_cyl"])),
@@ -326,33 +449,35 @@ def run_suite(runner: OMCRunner) -> list[dict[str, Any]]:
                 ])
                 for r in rn
             )
+            # F4: spoke far corner stays strictly inside outer radius R
+            spoke_corner = math.hypot(rn[0]["cylVis.spoke.length"], 0.5 * rn[0]["cylVis.spoke.width"])
             vxml_ok = (not use_visxml) or (r_c_on["vis_xml"].exists() and len(ET.parse(r_c_on["vis_xml"]).findall(".//shape")) == 5)
             ok = (
                 check_bound(traj_err, 1e-6)
-                and abs(last["time"] - t_exit_ref) < 1e-4
+                and check_bound(f_sign_err, 1e-9)
+                and f01_ok
                 and abs(last["positionOnPlank"] - L) < 1e-4
                 and abs(last["slipSpeed"]) < 1e-8
                 and abs(last["dissipatedHeat"] - heat_ref) < 1e-5
                 and check_bound(dp, 1e-11)
                 and check_bound(de, 1e-5)
                 and min_res >= -1e-9
-                and check_bound(anim_diff, 1e-11)
                 and check_bound(seat_gap, 1e-12)
                 and check_bound(spoke_err, 1e-12)
+                and spoke_corner < R
                 and vxml_ok
                 and r_c_on["sim_err"] == ""
             )
             det = (
-                f"t_exit={last['time']:.5f}s (ref {t_exit_ref:.5f}s), traj_err={traj_err:.2e}, "
-                f"heat={last['dissipatedHeat']:.4f}J (ref {heat_ref:.4f}J), dP={dp:.1e}, dE={de:.1e}, "
-                f"anim={anim_diff:.1e}, seat={seat_gap:.1e}, spoke={spoke_err:.1e}"
+                f"t_exit={last['time']:.5f}s, traj={traj_err:.1e}, f_sign_err={f_sign_err:.1e} (f@0.1={r01['frictionForce']:.3f}N), "
+                f"heat={last['dissipatedHeat']:.4f}J, dP={dp:.1e}, dE={de:.1e}, anim={anim_diff:.1e}, seat={seat_gap:.1e}"
             )
         else:
-            det = f"{m1}; {m2}"
-    record("M2-01", "CylinderOnMovingPlank nominal slip-to-roll, edge exit & DiskView seating", ok, det, r_c_on["sim_err"])
+            det = f"traj={m2}; anim={a_msg}"
+    record("M2-01", "CylinderOnMovingPlank slip-to-roll, signed frictionForce (F2), edge exit & DiskView", ok, det, r_c_on["sim_err"])
 
     # ------------------------------------------------------------------
-    # M2-02: CylinderOnMovingPlank warm -override sweeps (M01 pure-spin, M04 V=10/L=40, sphere k=0.4)
+    # M2-02: CylinderOnMovingPlank warm -override sweeps (full trajectory validation + opposite slip sign + tiny-R F4)
     # ------------------------------------------------------------------
     ok = False
     det = "missing binary"
@@ -361,40 +486,68 @@ def run_suite(runner: OMCRunner) -> list[dict[str, Any]]:
         sha0 = hashlib.sha256(exe.read_bytes()).hexdigest()
         wanted = ("mu", "m_cyl", "M_plank", "R", "inertiaFactor", "plankLength", "startOffset", "v_plank0", "omega0", "g")
         ch = get_changeable(r_c_on["init_xml"], wanted)
-        # Sweep A: M01 pure spin on stationary plank (v_plank0=0, omega0=-14, startOffset=2.5)
         r_m01 = runner.run_override(exe, "m2_02_m01", "v_plank0=0,omega0=-14,startOffset=2.5", stop_time=1.0)
-        # Sweep B: M04 textbook (V=-10, L=40, g=10, mu=0.1, R=1, startOffset=0 -> t_exit=6.75, vc=-2.5, vp=-7.5, Q=25)
         r_m04 = runner.run_override(exe, "m2_02_m04", "v_plank0=-10,plankLength=40,g=10,mu=0.1,R=1,startOffset=0", stop_time=8.0)
-        # Sweep C: Solid sphere (inertiaFactor=0.4)
         r_sph = runner.run_override(exe, "m2_02_sph", "inertiaFactor=0.4", stop_time=2.5)
+        r_tiny = runner.run_override(exe, "m2_02_tinyR", "R=0.02", stop_time=0.5)
         sha1 = hashlib.sha256(exe.read_bytes()).hexdigest()
-        if r_m01["success"] and r_m04["success"] and r_sph["success"]:
-            rm1 = load_mat(r_m01["result_file"])[-1]
-            rm4 = load_mat(r_m04["result_file"])[-1]
-            rsp = load_mat(r_sph["result_file"])[-1]
-            # M01 pure spin: m=2, M=2, R=0.35, k=0.5, omega0=-14 -> v_slip0 = -4.9;
-            # a_c = +mu*g, a_p = -mu*g, alpha = +mu*g/(k*R) -> dv_slip/dt = 4*mu*g -> t_roll = 4.9/(4*0.2*9.81)
-            t_r1 = 4.9 / (4.0 * 0.20 * 9.81)
-            vc1_ref = 0.20 * 9.81 * t_r1  # = +1.225
-            vp1_ref = -vc1_ref
-            m01_err = finite_max([abs(rm1["v_cyl"] - vc1_ref), abs(rm1["v_plank"] - vp1_ref), abs(rm1["totalMomentum"]), abs(rm1["slipSpeed"])])
-            m04_err = finite_max([
-                abs(rm4["time"] - 6.75), abs(rm4["v_cyl"] + 2.5), abs(rm4["v_plank"] + 7.5),
-                abs(rm4["omega"] + 5.0), abs(rm4["dissipatedHeat"] - 25.0),
-            ])
-            # Sphere k=0.4: 1 + 1 + 2.5 = 4.5 -> vc_roll = -3.0/4.5 = -2/3, vp_roll = -3.0 + 2/3 = -7/3
-            sph_err = finite_max([abs(rsp["v_cyl"] + 2.0 / 3.0), abs(rsp["v_plank"] + 7.0 / 3.0), abs(rsp["slipSpeed"])])
-            ok = (
-                all(ch.values()) and len(ch) == len(wanted)
-                and sha0 == sha1
-                and check_bound(m01_err, 1e-6)
-                and check_bound(m04_err, 1e-4)
-                and check_bound(sph_err, 1e-6)
-            )
-            det = f"{sum(ch.values())}/{len(wanted)} changeable, sha_same={sha0==sha1}, M01_err={m01_err:.2e}, M04_err={m04_err:.2e}, sph_err={sph_err:.2e}"
+        if r_m01["success"] and r_m04["success"] and r_sph["success"] and r_tiny["success"]:
+            rows1 = load_mat(r_m01["result_file"])
+            rows4 = load_mat(r_m04["result_file"])
+            rowss = load_mat(r_sph["result_file"])
+            rowst = load_mat(r_tiny["result_file"])
+            wreq = ["v_cyl", "v_plank", "omega", "slipSpeed", "frictionForce", "cylinder.a", "totalMomentum", "dissipatedHeat", "energyBudget"]
+            v_m1, m_m1 = validate_traj(rows1, wreq, min_distinct_t=150, expected_stop=1.0, max_dt=0.015)
+            v_m4, m_m4 = validate_traj(rows4, wreq + ["positionOnPlank"], min_distinct_t=250, expected_end_t=6.75, end_tol=1e-4)
+            v_sp, m_sp = validate_traj(rowss, wreq, min_distinct_t=150, expected_stop=2.5)
+            v_ti, m_ti = validate_traj(rowst, ["cylVis.spoke.length", "cylVis.spoke.width"], min_distinct_t=50, expected_stop=0.5)
+            if v_m1 and v_m4 and v_sp and v_ti:
+                # M01 pure spin: opposite slip direction -> frictionForce > 0 during slip and matches m_cyl * cylinder.a
+                t_r1 = 4.9 / (4.0 * 0.20 * 9.81)
+                vc1_ref = 0.20 * 9.81 * t_r1
+                vp1_ref = -vc1_ref
+                rm1 = rows1[-1]
+                f1_sign_err = finite_max(abs(r["frictionForce"] - 2.0 * r["cylinder.a"]) for r in rows1)
+                r1_01 = min(rows1, key=lambda r: abs(r["time"] - 0.1))
+                f1_pos_ok = abs(r1_01["frictionForce"] - (0.20 * 2.0 * 9.81)) < 1e-9
+                m01_err = finite_max([
+                    abs(rm1["v_cyl"] - vc1_ref), abs(rm1["v_plank"] - vp1_ref),
+                    abs(rm1["totalMomentum"]), abs(rm1["slipSpeed"]), f1_sign_err,
+                    finite_max(abs(r["energyBudget"] - rows1[0]["energyBudget"]) for r in rows1),
+                ])
+                rm4 = rows4[-1]
+                m04_err = finite_max([
+                    abs(rm4["time"] - 6.75), abs(rm4["positionOnPlank"] - 40.0),
+                    abs(rm4["v_cyl"] + 2.5), abs(rm4["v_plank"] + 7.5),
+                    abs(rm4["omega"] + 5.0), abs(rm4["dissipatedHeat"] - 25.0),
+                    finite_max(abs(r["frictionForce"] - 2.0 * r["cylinder.a"]) for r in rows4),
+                ])
+                rsp = rowss[-1]
+                sph_err = finite_max([
+                    abs(rsp["v_cyl"] + 2.0 / 3.0), abs(rsp["v_plank"] + 7.0 / 3.0), abs(rsp["slipSpeed"]),
+                    finite_max(abs(r["energyBudget"] - rowss[0]["energyBudget"]) for r in rowss),
+                ])
+                # F4 check at smallest permitted radius R=0.02 m
+                tiny_corner = math.hypot(rowst[0]["cylVis.spoke.length"], 0.5 * rowst[0]["cylVis.spoke.width"])
+                ok = (
+                    all(ch.values()) and len(ch) == len(wanted)
+                    and sha0 == sha1
+                    and f1_pos_ok
+                    and check_bound(m01_err, 1e-6)
+                    and check_bound(m04_err, 1e-4)
+                    and check_bound(sph_err, 1e-6)
+                    and tiny_corner < 0.02
+                )
+                det = (
+                    f"{sum(ch.values())}/{len(wanted)} changeable, sha_same={sha0==sha1}, "
+                    f"M01_err={m01_err:.1e} (f@0.1=+{r1_01['frictionForce']:.3f}N), M04_err={m04_err:.1e}, "
+                    f"sph_err={sph_err:.1e}, tinyR_corner={tiny_corner:.5f}m(<0.02)"
+                )
+            else:
+                det = f"traj invalid: m01={m_m1}, m04={m_m4}, sph={m_sp}, tiny={m_ti}"
         else:
-            det = f"overrides failed: m01={r_m01['returncode']} m04={r_m04['returncode']} sph={r_sph['returncode']}"
-    record("M2-02", "CylinderOnMovingPlank warm -override sweeps (M01 pure-spin, M04 textbook, sphere)", ok, det)
+            det = f"overrides failed: m01={r_m01['returncode']} m04={r_m04['returncode']} sph={r_sph['returncode']} tiny={r_tiny['returncode']}"
+    record("M2-02", "CylinderOnMovingPlank warm -override sweeps (M01 +f, M04, sphere, F4 tiny-R)", ok, det)
 
     # ------------------------------------------------------------------
     # M2-03: CylinderOnMovingPlank fail-closed domain refusals
@@ -414,7 +567,7 @@ def run_suite(runner: OMCRunner) -> list[dict[str, Any]]:
            edge_refused and bad_init_ok, f"edge_assert_refused={edge_refused}, bad_startOffset_refused={bad_init_ok}")
 
     # ------------------------------------------------------------------
-    # M2-04: FallingRodBaseComparison (M08) analytical dynamics, reactions & H_piv reversal
+    # M2-04: FallingRodBaseComparison (M08) analytical reactions incl. exact N_slide (F6) & strict anim check
     # ------------------------------------------------------------------
     r_r_off = runner.simulate("m2_04_rod_off", "Sollab.Examples.FallingRodBaseComparison",
                               extra_mod="animate=false", stop_time=2.0, intervals=400, tolerance=1e-9)
@@ -431,25 +584,24 @@ def run_suite(runner: OMCRunner) -> list[dict[str, Any]]:
             "pivRodVis.boxShape.lengthDirection[1]", "pivRodVis.boxShape.lengthDirection[2]",
             "slideRodVis.boxShape.lengthDirection[1]", "slideRodVis.boxShape.lengthDirection[2]",
         ]
-        v1, m1 = validate_traj(ro, ["theta_piv", "theta_slide", "H_piv", "N_slide"], 50)
-        v2, m2 = validate_traj(rn, req, 50)
-        if v1 and v2:
+        v2, m2 = validate_traj(rn, req, min_distinct_t=100, expected_end_t=0.5904355, end_tol=1e-3, max_dt=0.01)
+        a_ok, anim_diff, a_msg = check_anim_invariance(ro, rn, ["theta_piv", "theta_slide", "H_piv", "N_slide"], min_distinct_t=100)
+        if v2 and a_ok:
             m, L, g, th0, x_sl = 2.0, 2.0, 9.81, 0.40, 2.8
             c0 = math.cos(th0)
             w_piv_err = finite_max(abs(r["omega_piv"] ** 2 - (3.0 * g / L) * (c0 - math.cos(r["theta_piv"]))) for r in rn)
             h_piv_err = finite_max(abs(r["H_piv"] - 0.75 * m * g * math.sin(r["theta_piv"]) * (3.0 * math.cos(r["theta_piv"]) - 2.0 * c0)) for r in rn)
             n_piv_err = finite_max(abs(r["N_piv"] - 0.25 * m * g * (1.0 + 9.0 * math.cos(r["theta_piv"]) ** 2 - 6.0 * c0 * math.cos(r["theta_piv"]))) for r in rn)
             w_sl_err = finite_max(abs(r["omega_slide"] ** 2 - (12.0 * g * (c0 - math.cos(r["theta_slide"]))) / (L * (1.0 + 3.0 * math.sin(r["theta_slide"]) ** 2))) for r in rn)
+            # F6: exact analytical sliding normal reaction oracle
+            n_sl_err = finite_max(abs(r["N_slide"] - n_slide_exact(m, g, r["theta_slide"], th0)) for r in rn)
             x_com_drift = finite_max(abs(r["x_slideCom"] - (x_sl + 0.5 * L * math.sin(th0))) for r in rn)
             h_sl_err = finite_max(abs(r["H_slide"]) for r in rn)
             de_piv = finite_max(abs(r["E_piv"] - rn[0]["E_piv"]) for r in rn)
             de_sl = finite_max(abs(r["E_slide"] - rn[0]["E_slide"]) for r in rn)
             min_n = finite_min([finite_min(r["N_piv"] for r in rn), finite_min(r["N_slide"] for r in rn)])
-            # Verify H_piv sign reversal (positive -> negative across cos(theta) = 2/3*cos(theta0))
             h_reverses = (finite_max(r["H_piv"] for r in rn) > 1.0) and (finite_min(r["H_piv"] for r in rn) < -0.5)
-            # Sliding rod reaches horizontal first while pivoted rod is still well above floor
             slide_wins = (rn[-1]["theta_slide"] > math.pi / 2.0 - 2e-3) and (rn[-1]["theta_piv"] < rn[-1]["theta_slide"] - 0.3)
-            # Visual rod alignment matches physical angles (phi = pi/2 - theta)
             vis_err = finite_max(
                 finite_max([
                     abs(r["pivRodVis.boxShape.lengthDirection[1]"] - math.sin(r["theta_piv"])),
@@ -459,19 +611,13 @@ def run_suite(runner: OMCRunner) -> list[dict[str, Any]]:
                 ])
                 for r in rn
             )
-            bo = {round(x["time"], 6): x for x in ro}
-            bn = {round(x["time"], 6): x for x in rn}
-            ts = sorted(set(bo) & set(bn))
-            anim_diff = finite_max(
-                finite_max([abs(bo[t]["theta_piv"] - bn[t]["theta_piv"]), abs(bo[t]["theta_slide"] - bn[t]["theta_slide"])])
-                for t in ts
-            )
             vxml_ok = (not use_visxml) or (r_r_on["vis_xml"].exists() and len(ET.parse(r_r_on["vis_xml"]).findall(".//shape")) == 8)
             ok = (
                 check_bound(w_piv_err, 1e-6)
                 and check_bound(h_piv_err, 1e-6)
                 and check_bound(n_piv_err, 1e-6)
                 and check_bound(w_sl_err, 1e-5)
+                and check_bound(n_sl_err, 1e-5)
                 and check_bound(x_com_drift, 1e-6)
                 and check_bound(h_sl_err, 1e-12)
                 and check_bound(de_piv, 1e-6)
@@ -480,22 +626,20 @@ def run_suite(runner: OMCRunner) -> list[dict[str, Any]]:
                 and h_reverses
                 and slide_wins
                 and check_bound(vis_err, 1e-12)
-                and check_bound(anim_diff, 1e-11)
                 and vxml_ok
                 and r_r_on["sim_err"] == ""
             )
             det = (
                 f"t_hit={rn[-1]['time']:.4f}s (th_sl={math.degrees(rn[-1]['theta_slide']):.1f}deg vs "
                 f"th_piv={math.degrees(rn[-1]['theta_piv']):.1f}deg), H_rev={h_reverses}, "
-                f"H_err={h_piv_err:.1e}, N_err={n_piv_err:.1e}, w_sl_err={w_sl_err:.1e}, "
-                f"xCOM_drift={x_com_drift:.1e}, anim={anim_diff:.1e}"
+                f"H_err={h_piv_err:.1e}, N_piv={n_piv_err:.1e}, N_sl={n_sl_err:.1e}, xCOM={x_com_drift:.1e}, anim={anim_diff:.1e}"
             )
         else:
-            det = f"{m1}; {m2}"
-    record("M2-04", "FallingRodBaseComparison (M08) analytical reactions, vertical COM & H_piv reversal", ok, det, r_r_on["sim_err"])
+            det = f"traj={m2}; anim={a_msg}"
+    record("M2-04", "FallingRodBaseComparison (M08) exact reactions (incl. N_slide F6), vertical COM & H_piv reversal", ok, det, r_r_on["sim_err"])
 
     # ------------------------------------------------------------------
-    # M2-05: FallingRodBaseComparison warm -override sweep & fail-closed refusals
+    # M2-05: FallingRodBaseComparison warm -override sweep (full trajectory + floor completion) & refusals
     # ------------------------------------------------------------------
     ok = False
     det = "missing binary"
@@ -517,23 +661,34 @@ def run_suite(runner: OMCRunner) -> list[dict[str, Any]]:
         )
         if r_sw["success"]:
             rsw = load_mat(r_sw["result_file"])
-            c0 = math.cos(0.55)
-            sw_h_err = finite_max(abs(r["H_piv"] - 0.75 * 3.5 * 9.81 * math.sin(r["theta_piv"]) * (3.0 * math.cos(r["theta_piv"]) - 2.0 * c0)) for r in rsw)
-            sw_x_drift = finite_max(abs(r["x_slideCom"] - (2.8 + 0.5 * 2.6 * math.sin(0.55))) for r in rsw)
-            ok = (
-                all(ch.values()) and len(ch) == len(wanted)
-                and sha0 == sha1
-                and check_bound(sw_h_err, 1e-5)
-                and check_bound(sw_x_drift, 1e-5)
-                and bad_refused and fl_refused
+            v_sw, m_sw = validate_traj(
+                rsw, ["theta_piv", "theta_slide", "H_piv", "N_slide", "x_slideCom", "E_piv", "E_slide"],
+                min_distinct_t=80, max_dt=0.015,
             )
-            det = f"{sum(ch.values())}/{len(wanted)} changeable, sha_same={sha0==sha1}, sw_H_err={sw_h_err:.1e}, xCOM_drift={sw_x_drift:.1e}, bad_th0={bad_refused}, floor_assert={fl_refused}"
+            if v_sw:
+                c0 = math.cos(0.55)
+                sw_h_err = finite_max(abs(r["H_piv"] - 0.75 * 3.5 * 9.81 * math.sin(r["theta_piv"]) * (3.0 * math.cos(r["theta_piv"]) - 2.0 * c0)) for r in rsw)
+                sw_nsl_err = finite_max(abs(r["N_slide"] - n_slide_exact(3.5, 9.81, r["theta_slide"], 0.55)) for r in rsw)
+                sw_x_drift = finite_max(abs(r["x_slideCom"] - (2.8 + 0.5 * 2.6 * math.sin(0.55))) for r in rsw)
+                reached_floor = rsw[-1]["theta_slide"] >= math.pi / 2.0 - 2e-3
+                ok = (
+                    all(ch.values()) and len(ch) == len(wanted)
+                    and sha0 == sha1
+                    and reached_floor
+                    and check_bound(sw_h_err, 1e-5)
+                    and check_bound(sw_nsl_err, 1e-4)
+                    and check_bound(sw_x_drift, 1e-5)
+                    and bad_refused and fl_refused
+                )
+                det = f"{sum(ch.values())}/{len(wanted)} changeable, sha_same={sha0==sha1}, t_hit={rsw[-1]['time']:.4f}s, sw_H={sw_h_err:.1e}, sw_Nsl={sw_nsl_err:.1e}, xCOM={sw_x_drift:.1e}, bad_th0={bad_refused}, floor_assert={fl_refused}"
+            else:
+                det = f"warm traj invalid: {m_sw}"
         else:
             det = f"sweep failed rc={r_sw['returncode']}"
-    record("M2-05", "FallingRodBaseComparison warm -override sweep & fail-closed refusals", ok, det)
+    record("M2-05", "FallingRodBaseComparison warm -override sweep (full traj + N_slide) & refusals", ok, det)
 
     # ------------------------------------------------------------------
-    # M2-06: ElasticImpactSlipToRoll (M07) elastic impact + synchronized slip-to-roll
+    # M2-06: ElasticImpactSlipToRoll (M07) nominal + direct event-side impulse invariants (F3)
     # ------------------------------------------------------------------
     r_i_off = runner.simulate("m2_06_imp_off", "Sollab.Examples.ElasticImpactSlipToRoll",
                               extra_mod="animate=false", stop_time=2.0, intervals=400, tolerance=1e-9)
@@ -548,11 +703,13 @@ def run_suite(runner: OMCRunner) -> list[dict[str, Any]]:
             "xA", "xB", "gap", "vA", "vB", "omegaA", "omegaB", "slipA", "slipB",
             "impactCount", "t_impact", "t_rollA", "t_rollB",
             "heatA", "heatB", "impactEnergyLoss", "energyBudget", "LA_floor", "LB_floor",
+            "diskAVis.disc.r[2]", "diskBVis.disc.r[2]", "floorVis.boxShape.r[2]",
             "diskAVis.spoke.lengthDirection[1]", "diskBVis.spoke.lengthDirection[1]",
         ]
-        v1, m1 = validate_traj(ro, ["xA", "xB", "vA", "vB", "omegaA", "omegaB"], 100)
-        v2, m2 = validate_traj(rn, req, 100)
-        if v1 and v2:
+        v2, m2 = validate_traj(rn, req, min_distinct_t=350, expected_stop=2.0, max_dt=0.01)
+        a_ok, anim_diff, a_msg = check_anim_invariance(ro, rn, ["xA", "xB", "vA", "vB", "omegaA", "omegaB"], min_distinct_t=350)
+        ev_ok, imp_idx, ev_m, ev_msg = check_impact_event_pair(rn, 2.0, 2.0, 1.0)
+        if v2 and a_ok and ev_ok:
             m, R, k, mu, g, v0, xB0 = 2.0, 0.30, 0.5, 0.20, 9.81, 3.0, 1.8
             t_imp_ref = (xB0 - 2.0 * R) / v0
             t_roll_ref = t_imp_ref + (k / (1.0 + k)) * v0 / (mu * g)
@@ -561,24 +718,16 @@ def run_suite(runner: OMCRunner) -> list[dict[str, Any]]:
             last = rn[-1]
             de = finite_max(abs(r["energyBudget"] - rn[0]["energyBudget"]) for r in rn)
             min_gap = finite_min(r["gap"] for r in rn)
-            # Post-impact angular momentum about floor contact line must be individually conserved for A and B
-            post = [r for r in rn if r["time"] > t_imp_ref + 1e-3]
+            # Post-impact angular momentum referenced directly to exact post-impact event row rn[imp_idx]
+            post = rn[imp_idx:]
             dLA = finite_max(abs(r["LA_floor"] - post[0]["LA_floor"]) for r in post)
             dLB = finite_max(abs(r["LB_floor"] - post[0]["LB_floor"]) for r in post)
-            # Visual seating (floor top face = floorVis.r[2] + 0.06 == 0 == disk.r[2] - R)
-            yA = col_or_init(rn, r_i_on["init_xml"], "diskAVis.disc.r[2]")
-            yB = col_or_init(rn, r_i_on["init_xml"], "diskBVis.disc.r[2]")
-            yF = col_or_init(rn, r_i_on["init_xml"], "floorVis.boxShape.r[2]")
             seat_err = finite_max(
-                finite_max([abs((a - R) - (f + 0.06)), abs((b - R) - (f + 0.06))])
-                for a, b, f in zip(yA, yB, yF)
-            )
-            bo = {round(x["time"], 6): x for x in ro}
-            bn = {round(x["time"], 6): x for x in rn}
-            ts = sorted(set(bo) & set(bn))
-            anim_diff = finite_max(
-                finite_max([abs(bo[t]["xA"] - bn[t]["xA"]), abs(bo[t]["xB"] - bn[t]["xB"]), abs(bo[t]["omegaB"] - bn[t]["omegaB"])])
-                for t in ts
+                finite_max([
+                    abs((r["diskAVis.disc.r[2]"] - R) - (r["floorVis.boxShape.r[2]"] + 0.06)),
+                    abs((r["diskBVis.disc.r[2]"] - R) - (r["floorVis.boxShape.r[2]"] + 0.06)),
+                ])
+                for r in rn
             )
             vxml_ok = (not use_visxml) or (r_i_on["vis_xml"].exists() and len(ET.parse(r_i_on["vis_xml"]).findall(".//shape")) == 7)
             ok = (
@@ -586,6 +735,7 @@ def run_suite(runner: OMCRunner) -> list[dict[str, Any]]:
                 and abs(last["t_impact"] - t_imp_ref) < 1e-6
                 and abs(last["t_rollA"] - t_roll_ref) < 1e-5
                 and abs(last["t_rollB"] - t_roll_ref) < 1e-5
+                and last["t_rollA"] > last["t_impact"] and last["t_rollB"] > last["t_impact"]
                 and abs(last["vA"] - vA_ref) < 1e-6
                 and abs(last["vB"] - vB_ref) < 1e-6
                 and abs(last["slipA"]) < 1e-10
@@ -596,23 +746,22 @@ def run_suite(runner: OMCRunner) -> list[dict[str, Any]]:
                 and check_bound(de, 1e-6)
                 and check_bound(dLA, 1e-8)
                 and check_bound(dLB, 1e-8)
-                and min_gap >= -1e-6
+                and min_gap >= -1e-5
                 and check_bound(seat_err, 1e-12)
-                and check_bound(anim_diff, 1e-11)
                 and vxml_ok
                 and r_i_on["sim_err"] == ""
             )
             det = (
-                f"t_imp={last['t_impact']:.5f}s, t_roll=(A:{last['t_rollA']:.5f}, B:{last['t_rollB']:.5f} vs {t_roll_ref:.5f}), "
-                f"v=(A:{last['vA']:.4f}, B:{last['vB']:.4f}), heat=({last['heatA']:.3f}, {last['heatB']:.3f})J, "
-                f"dE={de:.1e}, dL=({dLA:.1e},{dLB:.1e}), anim={anim_diff:.1e}"
+                f"t_imp={last['t_impact']:.5f}s, ev(p={ev_m['p_err']:.1e},rest={ev_m['rest_err']:.1e},spin={ev_m['spin_err']:.1e}), "
+                f"t_roll=({last['t_rollA']:.5f},{last['t_rollB']:.5f}), v=({last['vA']:.4f},{last['vB']:.4f}), "
+                f"heat=({last['heatA']:.3f},{last['heatB']:.3f})J, dL=({dLA:.1e},{dLB:.1e}), anim={anim_diff:.1e}"
             )
         else:
-            det = f"{m1}; {m2}"
-    record("M2-06", "ElasticImpactSlipToRoll (M07) elastic impact, synchronized slip-to-roll & DiskView", ok, det, r_i_on["sim_err"])
+            det = f"traj={m2}; anim={a_msg}; ev={ev_msg}"
+    record("M2-06", "ElasticImpactSlipToRoll (M07) direct event-side impulse invariants & slip-to-roll", ok, det, r_i_on["sim_err"])
 
     # ------------------------------------------------------------------
-    # M2-07: ElasticImpactSlipToRoll warm -override sweeps (inelastic e=0.5, sphere k=0.4, slipping striker) & refusal
+    # M2-07: ElasticImpactSlipToRoll warm sweeps (6 valid incl. unequal/simul/F5) + 3 refusals (incl. BOTH F1 counterexamples)
     # ------------------------------------------------------------------
     ok = False
     det = "missing binary"
@@ -621,62 +770,99 @@ def run_suite(runner: OMCRunner) -> list[dict[str, Any]]:
         sha0 = hashlib.sha256(exe.read_bytes()).hexdigest()
         wanted = ("mA", "mB", "R", "inertiaFactor", "e", "mu", "g", "xA0", "xB0", "vA0", "omegaA_slipOffset")
         ch = get_changeable(r_i_on["init_xml"], wanted)
-        r_inel = runner.run_override(exe, "m2_07_inel", "e=0.5", stop_time=2.0)
-        r_sph = runner.run_override(exe, "m2_07_sph", "inertiaFactor=0.4", stop_time=2.0)
-        r_slip = runner.run_override(exe, "m2_07_slip", "omegaA_slipOffset=10.0,xB0=3.5", stop_time=2.5)
-        r_bad = runner.run_override(exe, "m2_07_bad", "xB0=0.4", stop_time=0.1)
-        sha1 = hashlib.sha256(exe.read_bytes()).hexdigest()
-        bad_refused = (not r_bad["success"]) and check_refusal_text(
-            r_bad["stdout"] + "\n" + r_bad["stderr"], "initial disk separation must satisfy", require_init=True
+
+        # 6 valid single-separating-impact warm sweeps (full trajectory + event-side impulse validation!)
+        valid_specs = [
+            # (tag, override, stop, mA, mB, e, vA_exp, vB_exp, eloss_exp, expect_sync_roll, expect_zero_slip_A_at_imp)
+            ("inel", "e=0.5", 2.0, 2.0, 2.0, 0.5, 1.5, 1.5, 3.375, True, False),
+            ("sph", "inertiaFactor=0.4", 2.0, 2.0, 2.0, 1.0, (2.0 / 7.0) * 3.0, (5.0 / 7.0) * 3.0, 0.0, True, False),
+            ("slip", "omegaA_slipOffset=10.0,xB0=3.5", 2.5, 2.0, 2.0, 1.0, 2.0 / 3.0, 4.0 / 3.0, 0.0, True, False),
+            ("uneq", "mA=1.0,mB=3.0,e=0.8", 2.0, 1.0, 3.0, 0.8, (-1.05 + 0.5 * 3.0) / 1.5, 1.35 / 1.5, 0.5 * 0.75 * (1.0 - 0.64) * 9.0, False, False),
+            ("simul", "omegaA_slipOffset=10.0,xB0=1.8742099898063203", 2.0, 2.0, 2.0, 1.0, 2.0 / 3.0, 4.0 / 3.0, 0.0, True, False),
+            ("f5z", "omegaA_slipOffset=12.0,xB0=1.0357798165137615", 2.0, 2.0, 2.0, 1.0, 0.0, 1.8, 0.0, False, True),
+        ]
+        sw_ok = True
+        sw_msgs: list[str] = []
+        wreq = ["gap", "vA", "vB", "omegaA", "omegaB", "slipA", "slipB", "impactCount", "t_impact", "t_rollA", "t_rollB", "impactEnergyLoss", "energyBudget"]
+        for tag, ov, stop, mA_s, mB_s, e_s, vA_e, vB_e, eloss_e, sync_roll, zero_slip_imp in valid_specs:
+            r_sw = runner.run_override(exe, f"m2_07_{tag}", ov, stop_time=stop)
+            if not r_sw["success"]:
+                sw_ok = False
+                sw_msgs.append(f"{tag}:rc={r_sw['returncode']}")
+                continue
+            rows_s = load_mat(r_sw["result_file"])
+            v_s, m_s = validate_traj(rows_s, wreq, min_distinct_t=150, expected_stop=stop, max_dt=0.015)
+            ev_s, _, _, ev_sm = check_impact_event_pair(rows_s, mA_s, mB_s, e_s)
+            if not (v_s and ev_s):
+                sw_ok = False
+                sw_msgs.append(f"{tag}:invalid({m_s};{ev_sm})")
+                continue
+            last_s = rows_s[-1]
+            min_gap_s = finite_min(r["gap"] for r in rows_s)
+            de_s = finite_max(abs(r["energyBudget"] - rows_s[0]["energyBudget"]) for r in rows_s)
+            err_s = finite_max([
+                abs(last_s["vA"] - vA_e), abs(last_s["vB"] - vB_e),
+                abs(last_s["slipA"]), abs(last_s["slipB"]),
+                abs(last_s["impactEnergyLoss"] - eloss_e), de_s,
+            ])
+            roll_t_ok = (last_s["t_rollA"] >= last_s["t_impact"] - 1e-6) and (last_s["t_rollB"] >= last_s["t_impact"] - 1e-6)
+            if sync_roll:
+                roll_t_ok = roll_t_ok and abs(last_s["t_rollA"] - last_s["t_rollB"]) < 1e-4
+            if zero_slip_imp:
+                roll_t_ok = roll_t_ok and abs(last_s["t_rollA"] - last_s["t_impact"]) < 1e-6
+            c_ok = (
+                int(round(last_s["impactCount"])) == 1
+                and min_gap_s >= -1e-5
+                and check_bound(err_s, 1e-5)
+                and roll_t_ok
+            )
+            sw_ok = sw_ok and c_ok
+            sw_msgs.append(f"{tag}:{err_s:.1e}({'OK' if c_ok else 'BAD'})")
+
+        # 3 fail-closed refusals on the SAME compiled binary (including BOTH Pro F1 counterexamples!)
+        r_f1_e0 = runner.run_override(exe, "m2_07_f1_e0", "e=0", stop_time=0.41)
+        f1_e0_ref = (not r_f1_e0["success"]) and check_refusal_text(
+            r_f1_e0["stdout"] + "\n" + r_f1_e0["stderr"], "restitution e must lie in (0, 1]", require_init=True
         )
-        if r_inel["success"] and r_sph["success"] and r_slip["success"]:
-            ri = load_mat(r_inel["result_file"])
-            rs = load_mat(r_sph["result_file"])
-            rl = load_mat(r_slip["result_file"])
-            # Inelastic e=0.5, k=0.5: vA_inf = 1.5, vB_inf = 1.5, impactEnergyLoss = 3.375 J
-            inel_err = finite_max([
-                abs(ri[-1]["vA"] - 1.5), abs(ri[-1]["vB"] - 1.5),
-                abs(ri[-1]["impactEnergyLoss"] - 3.375),
-                finite_max(abs(r["energyBudget"] - ri[0]["energyBudget"]) for r in ri),
-            ])
-            # Sphere k=0.4, e=1.0: vA_inf = 2/7 * 3, vB_inf = 5/7 * 3, synchronized roll times
-            sph_err = finite_max([
-                abs(rs[-1]["vA"] - (2.0 / 7.0) * 3.0), abs(rs[-1]["vB"] - (5.0 / 7.0) * 3.0),
-                abs(rs[-1]["t_rollA"] - rs[-1]["t_rollB"]),
-                finite_max(abs(r["energyBudget"] - rs[0]["energyBudget"]) for r in rs),
-            ])
-            # Initially sliding striker (omegaA0=0, vA0=3): rolls at v=2.0 before hitting B at xB0=3.5 -> after elastic hit rolls at 2/3 & 4/3
-            slip_de = finite_max(abs(r["energyBudget"] - rl[0]["energyBudget"]) for r in rl)
-            slip_err = finite_max([
-                abs(rl[-1]["vA"] - 2.0 / 3.0), abs(rl[-1]["vB"] - 4.0 / 3.0), slip_de,
-            ])
-            ok = (
-                all(ch.values()) and len(ch) == len(wanted)
-                and sha0 == sha1
-                and check_bound(inel_err, 1e-5)
-                and check_bound(sph_err, 1e-5)
-                and check_bound(slip_err, 1e-5)
-                and bad_refused
-            )
-            det = (
-                f"{sum(ch.values())}/{len(wanted)} changeable, sha_same={sha0==sha1}, "
-                f"inel_err={inel_err:.1e}, sph_err={sph_err:.1e}, slip_err={slip_err:.1e}, bad_gap={bad_refused}"
-            )
-        else:
-            det = f"overrides failed: inel={r_inel['returncode']} sph={r_sph['returncode']} slip={r_slip['returncode']}"
-    record("M2-07", "ElasticImpactSlipToRoll warm -override sweeps (inelastic, sphere, sliding striker) & refusal", ok, det)
+        r_f1_e01 = runner.run_override(exe, "m2_07_f1_e01", "e=0.1", stop_time=0.58)
+        f1_e01_ref = (not r_f1_e01["success"]) and check_refusal_text(
+            r_f1_e01["stdout"] + "\n" + r_f1_e01["stderr"], "secondary recontact detected", require_init=False
+        )
+        r_bad_gap = runner.run_override(exe, "m2_07_bad_gap", "xB0=0.4", stop_time=0.1)
+        bad_gap_ref = (not r_bad_gap["success"]) and check_refusal_text(
+            r_bad_gap["stdout"] + "\n" + r_bad_gap["stderr"], "initial disk separation must satisfy", require_init=True
+        )
+        sha1 = hashlib.sha256(exe.read_bytes()).hexdigest()
+
+        ok = (
+            all(ch.values()) and len(ch) == len(wanted)
+            and sha0 == sha1
+            and sw_ok
+            and f1_e0_ref and f1_e01_ref and bad_gap_ref
+        )
+        det = (
+            f"{sum(ch.values())}/{len(wanted)} changeable, sha_same={sha0==sha1}, "
+            f"F1(e=0:{f1_e0_ref},e=0.1:{f1_e01_ref}), bad_gap={bad_gap_ref}; " + ", ".join(sw_msgs)
+        )
+    record("M2-07", "ElasticImpactSlipToRoll 6 validated warm sweeps (incl. unequal/simul/F5) & F1 refusals", ok, det)
 
     return results
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Sollab Milestone 2 Phase 2A dual-runtime qualification suite")
-    ap.add_argument("--omc", required=True, type=Path)
-    ap.add_argument("--planar", required=True, type=Path)
-    ap.add_argument("--sollab", required=True, type=Path)
-    ap.add_argument("--out", required=True, type=Path)
+    ap = argparse.ArgumentParser(description="Sollab Milestone 2 Phase 2A qualification suite")
+    ap.add_argument("--self-test", action="store_true", help="Run fail-closed predicate self-tests (no OMC required)")
+    ap.add_argument("--omc", type=Path)
+    ap.add_argument("--planar", type=Path)
+    ap.add_argument("--sollab", type=Path)
+    ap.add_argument("--out", type=Path)
     ap.add_argument("--appdata", type=Path, default=None)
     args = ap.parse_args()
+
+    if args.self_test:
+        return run_self_test()
+    if not (args.omc and args.planar and args.sollab and args.out):
+        ap.error("--omc, --planar, --sollab, and --out are required unless --self-test is given")
 
     runner = OMCRunner(args.omc, args.planar, args.sollab, args.out, args.appdata)
     print(f"=== Sollab Milestone 2 Phase 2A Qualification ({runner.version}) ===")

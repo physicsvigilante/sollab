@@ -44,6 +44,7 @@ public
     color = hubColor,
     specularCoefficient = 0.5);
   // Explicit radial spoke visible on both front and back faces (Qt Quick 3D ignores cylinder `extra` stripes).
+  // Cap width at 0.50*radius so far corner sqrt(0.94^2 + 0.25^2)*R = 0.973*R stays strictly inside the rim for all R.
   Shape spoke(
     shapeType = "box",
     r = {x, y, zOffset},
@@ -51,7 +52,7 @@ public
     lengthDirection = {c, s, 0.0},
     widthDirection = {-s, c, 0.0},
     length = 0.94 * radius,
-    width = max(0.09 * radius, 0.016),
+    width = min(max(0.09 * radius, 0.012), 0.50 * radius),
     height = 1.08 * thickness,
     color = spokeColor,
     specularCoefficient = 0.5);

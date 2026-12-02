@@ -1,6 +1,6 @@
 within Sollab.Examples;
 model ElasticImpactSlipToRoll
-  "Bounded line-of-centers impact between two planar rolling/slipping disks followed by independent slip-to-roll (M07)"
+  "Single isolated separating line-of-centers impact between two planar disks followed by independent floor slip-to-roll (M07)"
   import SI = Modelica.Units.SI;
   import Trans = Modelica.Mechanics.Translational.Components;
   import TransSrc = Modelica.Mechanics.Translational.Sources;
@@ -12,8 +12,8 @@ model ElasticImpactSlipToRoll
   parameter SI.Radius R(min = 0.05) = 0.30 "Common radius of disks A and B";
   parameter Real inertiaFactor(min = 1e-3) = 0.5
     "Dimensionless inertia J/(m*R^2): 0.5=solid disk/cylinder, 0.4=solid sphere, 1.0=thin hoop";
-  parameter Real e(min = 0.0, max = 1.0) = 1.0
-    "Coefficient of restitution for frictionless line-of-centers impact (1.0 = elastic)";
+  parameter Real e(min = 1e-6, max = 1.0) = 1.0
+    "Coefficient of restitution in (0, 1] for one isolated separating impact (e=0 sustained contact excluded)";
   parameter Real mu(min = 1e-4) = 0.20 "Floor Coulomb friction coefficient";
   parameter SI.Acceleration g(min = 1e-3) = 9.81 "Gravity magnitude";
 
@@ -93,10 +93,12 @@ model ElasticImpactSlipToRoll
   SI.Velocity slipB = massB.v + R * spinB.w "Bottom contact slip velocity of disk B";
 
   // Explicit 3-mode floor Coulomb friction state (-1: backward slip, 0: pure rolling/rest, +1: forward slip).
-  // Used here because MSL PartialFriction stays locked if reinit() jumps v_relfric while mode == Stuck.
+  // Valid for unforced independently rolling disks on a horizontal floor (f=0 when slipDir==0);
+  // used because MSL PartialFriction stays locked if reinit() jumps v_relfric out of Stuck mode.
   discrete Integer slipDirA(start = 0, fixed = false);
   discrete Integer slipDirB(start = 0, fixed = false);
   discrete Integer impactCount(start = 0, fixed = true);
+  discrete Boolean nonSeparatingImpact(start = false, fixed = true);
   discrete SI.Time t_impact(start = -1.0, fixed = true);
   discrete SI.Time t_rollA(start = -1.0, fixed = true);
   discrete SI.Time t_rollB(start = -1.0, fixed = true);
@@ -120,12 +122,15 @@ model ElasticImpactSlipToRoll
   SI.AngularMomentum LB_floor = spinB.J * omegaB - mB * R * vB;
 
 protected
-  // Continuous algebraic candidates evaluated from pre-event (vA, vB) before reinit executes
+  // Continuous algebraic candidates centralizing the single-impact reset formulas
+  // (reinit() applies the reset values at the end of the current event-iteration step per MLS 8.3.6)
   SI.Velocity vA_post_cand;
   SI.Velocity vB_post_cand;
   SI.Velocity dv_imp_cand;
 
 initial equation
+  assert(e > 0.0 and e <= 1.0,
+    "ElasticImpactSlipToRoll: restitution e must lie in (0, 1] for a single separating impact (e=0 sustained contact is outside model scope)");
   assert(xB0 > xA0 + 2.0 * R,
     "ElasticImpactSlipToRoll: initial disk separation must satisfy xB0 > xA0 + 2*R");
   assert(N_A > 0.0 and N_B > 0.0,
@@ -153,14 +158,14 @@ equation
   vA_post_cand = (mA * massA.v + mB * massB.v - e * mB * dv_imp_cand) / (mA + mB);
   vB_post_cand = (mA * massA.v + mB * massB.v + e * mA * dv_imp_cand) / (mA + mB);
 
-  // Bounded frictionless line-of-centers impact reset & exact zero-slip pure-rolling lock-in
+  // Single isolated separating line-of-centers impact reset & exact zero-slip pure-rolling lock-in
   when gap <= 0.0 and dv_imp_cand > 0.0 then
     reinit(massA.v, vA_post_cand);
     slipDirA =
       if (vA_post_cand + R * spinA.w) > 1e-12 then 1
       else if (vA_post_cand + R * spinA.w) < -1e-12 then -1
       else 0;
-    t_rollA = pre(t_rollA);
+    t_rollA = if abs(vA_post_cand + R * spinA.w) <= 1e-12 then time else -1.0;
   elsewhen (pre(slipDirA) == 1 and slipA <= 0.0) or (pre(slipDirA) == -1 and slipA >= 0.0) then
     slipDirA = 0;
     reinit(massA.v, -R * spinA.w);
@@ -173,7 +178,7 @@ equation
       if (vB_post_cand + R * spinB.w) > 1e-12 then 1
       else if (vB_post_cand + R * spinB.w) < -1e-12 then -1
       else 0;
-    t_rollB = pre(t_rollB);
+    t_rollB = if abs(vB_post_cand + R * spinB.w) <= 1e-12 then time else -1.0;
   elsewhen (pre(slipDirB) == 1 and slipB <= 0.0) or (pre(slipDirB) == -1 and slipB >= 0.0) then
     slipDirB = 0;
     reinit(massB.v, -R * spinB.w);
@@ -182,14 +187,19 @@ equation
 
   when gap <= 0.0 and dv_imp_cand > 0.0 then
     impactCount = pre(impactCount) + 1;
+    nonSeparatingImpact = pre(nonSeparatingImpact) or (vB_post_cand - vA_post_cand <= 1e-9);
     t_impact = time;
     impactEnergyLoss = pre(impactEnergyLoss)
       + 0.5 * (mA * mB / (mA + mB)) * (1.0 - e * e) * dv_imp_cand ^ 2;
   end when;
 
-  // Domain admissibility guards
-  assert(gap >= -1e-3,
-    "ElasticImpactSlipToRoll: excessive interpenetration between disks A and B");
+  // Persistent outside-when domain admissibility guards (single isolated separating impact scope)
+  assert(not nonSeparatingImpact,
+    "ElasticImpactSlipToRoll: impact produced non-positive outgoing separation (sustained contact is outside single-separating-impact scope)");
+  assert(impactCount <= 1,
+    "ElasticImpactSlipToRoll: secondary recontact detected (impactCount > 1); repeated collisions and sustained contact are outside single-separating-impact scope");
+  assert(gap >= -1e-5,
+    "ElasticImpactSlipToRoll: disk interpenetration detected (gap < -1e-5 m)");
   assert(N_A > 0.0 and N_B > 0.0,
     "ElasticImpactSlipToRoll: normal contact load lost");
 
@@ -199,9 +209,11 @@ equation
       Modelica(version = "4.1.0")),
     experiment(StartTime = 0, StopTime = 2.0, Interval = 0.005, Tolerance = 1e-08),
     Documentation(info = "<html>
-<p>Bounded investigation of a frictionless line-of-centers collision between two planar
-disks on a rough horizontal floor followed by independent slip-to-roll transitions
-(JEE archetype M07).</p>
+<p>Single isolated separating line-of-centers collision between two planar disks on a
+rough horizontal floor followed by independent slip-to-roll transitions (JEE archetype
+M07). Intentionally scoped to one separating impact (<code>0 &lt; e &lt;= 1</code>,
+<code>impactCount &lt;= 1</code>); zero-restitution sustained contact and secondary
+recontact/Zeno collisions are persistently refused rather than silently penetrating.</p>
 <p>By default, solid disk A approaches in pure rolling (<code>vA0 = 3.0 m/s</code>,
 <code>omegaA0 = -vA0/R</code>) and hits stationary identical disk B elastically
 (<code>e = 1.0</code>) at <code>t = 0.40 s</code>. Across the frictionless impact,
@@ -209,11 +221,14 @@ translational velocities swap (<code>vA+ = 0</code>, <code>vB+ = vA0</code>) whi
 are preserved. Floor friction then drives disk A forward and slows/spins up disk B until
 both enter pure rolling at the exact same post-impact duration
 <code>dt_roll = (k/(1+k)) * vA0 / (mu*g)</code> with final rolling speeds
-<code>vA_inf = (k/(1+k))*vA0</code> and <code>vB_inf = (1/(1+k))*vA0</code>.</p>
+<code>vA_inf = (k/(1+k))*vA0</code> and <code>vB_inf = (1/(1+k))*vA0</code>. If a disk
+emerges from the impact directly at zero slip, its rolling timestamp is recorded at
+<code>t_impact</code>.</p>
 <p>Uses native MSL <code>Mass</code>, <code>Inertia</code>, and
 <code>IdealGearR2T(ratio = +1/R, useSupportT = true)</code> with an explicit 3-mode
-floor friction state because MSL <code>PartialFriction</code> remains stuck when
-<code>reinit()</code> instantaneously jumps relative velocity out of <code>Stuck</code>
-mode. Animated via <code>BoxView</code> and <code>DiskView</code>.</p>
+unforced floor-friction state (valid for unforced independently rolling disks where pure
+rolling requires <code>f = 0</code>) because MSL <code>PartialFriction</code> remains
+stuck when <code>reinit()</code> instantaneously jumps relative velocity out of
+<code>Stuck</code> mode. Animated via <code>BoxView</code> and <code>DiskView</code>.</p>
 </html>"));
 end ElasticImpactSlipToRoll;

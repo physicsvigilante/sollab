@@ -43,7 +43,8 @@ model CylinderOnMovingPlank
     w(start = omega0, fixed = true));
 
   // Right-handed CCW convention (+x right, +y up, +phi CCW):
-  // bottom contact point world displacement is s_contact = x_cyl + R * phi_CCW (ratio = +1/R).
+  // generalized tangential contact coordinate is s_contact = x_cyl + R * phi_CCW (ratio = +1/R;
+  // this is integrated surface travel, distinct from geometric contact location positionOnPlank = x_cyl - x_plank).
   // IdealGearR2T transmits tangential force <-> torque without enforcing v_contact == v_plank during slip.
   Rot.IdealGearR2T contactMap(ratio = 1.0 / R, useSupportT = true);
   Trans.SupportFriction contact(
@@ -90,7 +91,7 @@ model CylinderOnMovingPlank
   SI.AngularVelocity omega = spin.w "Cylinder CCW angular velocity";
   SI.Velocity slipSpeed = contact.v "Contact relative tangential velocity v_cyl + R*omega - v_plank";
   SI.Position positionOnPlank = cylinder.s - plank.s "Geometric contact distance from plank left edge";
-  SI.Force frictionForce = contact.f "Tangential friction force on cylinder contact point";
+  SI.Force frictionForce = -contact.f "Signed tangential friction force acting on cylinder contact point (+x right)";
   SI.Force N_contact = m_cyl * g "Normal contact force on cylinder";
   SI.Force frictionReserve = mu * N_contact - abs(frictionForce) "Static friction margin (>= 0)";
   Integer frictionMode = contact.mode "SupportFriction mode (0=pure rolling/stuck, +-1=slipping)";
