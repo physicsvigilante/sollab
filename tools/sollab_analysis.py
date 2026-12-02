@@ -155,6 +155,7 @@ passive.update("Sollab.Visualizers." + view for view in
                ("BoxView", "RodView", "SpringView", "DiskView", "WeightView"))
 passive.update({trans+"Sensors.PowerSensor", rot+"Sensors.PowerSensor", planar+"Sensors.Power"})
 dissipators = {trans+"Components.SupportFriction", rot+"Components.BearingFriction",
+               trans+"Components.ElastoGap",
                *(domain+"Components."+part for domain in (trans, rot) for part in ("Brake", "Damper"))}
 SUPPORTED_ENERGY_CLASSES = tuple(sorted(passive | dissipators | {
     planar+"Parts.Body", trans+"Components.Mass", rot+"Components.Inertia",
@@ -340,6 +341,13 @@ def energy_ledger(result_file, instance_file, *, energy_tol, rope_power_tol, aud
         elif cls in {trans+"Components.Spring", rot+"Components.Spring"}:
             q = "s_rel" if cls.startswith(trans) else "phi_rel"
             elastic += .5*v("c")*(v(q)-v(q+"0"))**2
+        elif cls == trans+"Components.ElastoGap":
+            exponent, length, force = v("n"), v("s_ref"), v("f_ref")
+            if exponent < 1 or length <= 0 or force < 0 or v("d") < 0:
+                raise ValueError(f"Invalid ElastoGap parameters for {name}")
+            compression = np.maximum(v("s_rel0") - v("s_rel"), 0.)
+            elastic += force * compression * (compression / length)**exponent / (exponent + 1)
+            heat += integrate(v("lossPower"), time)
         elif cls in dissipators:
             heat += integrate(v("lossPower"), time)
         elif cls in {trans+"Sources.Force", rot+"Sources.Torque"}:

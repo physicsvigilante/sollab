@@ -199,6 +199,7 @@ ledger = energy_ledger("MyCase_res.mat", instance, energy_tol=1e-6, rope_power_t
 |---|---|
 | PlanarMechanics Body in constant world gravity, translational Mass, rotational Inertia | Kinetic energy and planar gravitational potential |
 | Translational and rotational Spring | Linear elastic potential relative to rest displacement |
+| MSL translational ElastoGap | With compression `p = max(s_rel0 - s_rel, 0)`, stored energy is `f_ref*p*(p/s_ref)^n/(n+1)`. Integrate native `lossPower` for heat. Choose the output grid to resolve contact and check closure under refinement. |
 | Translational SupportFriction, rotational BearingFriction, translational and rotational Brake and Damper | Cumulative heat from native `lossPower` |
 | Translational Force and rotational Torque | Supplied work relative to the support |
 | PlanarRope | Net power must be within tolerance |
