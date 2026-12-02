@@ -139,7 +139,12 @@ for mu in (.6,.15,8/19):
     assert abs(rates[0])<1e-10 and J[0]>0 and (abs(rates[1])<1e-10 if stick else rates[1]*sign>0)
     # Total linear momentum of the two bodies changes by the three support impulses.
     deltaP=np.array([sum(2*(post(f"{b}.v[{i}]")[0]-r(f"{b}.v[{i}]")[0]) for b in ("rod","cart")) for i in (1,2)])
-    deltaK = 0.5*(q[0]**2-4) + q[1]**2-.4**2
+    measured = np.array([post("hinge.w")[0], post("guide.v")[0]])
+    close(measured, q, atol=1e-10)
+    deltaK = .5*(measured[0]**2-4) + measured[1]**2-.4**2
+    if not np.isfinite(deltaK) or deltaK > 1e-10:
+        raise ValueError(f"kinematic restitution inadmissible for passive impact: dK={deltaK} J")
+    print(f"RodOnCart mu={mu:g} dK={deltaK:.10g} J")
     close(deltaK, J@(u+.5*W@J), atol=1e-10)
     hx,hy,gy=S@J
     close(deltaP,[hx,hy+gy],atol=1e-10)
@@ -165,10 +170,26 @@ assert [name for _,name in sorted(hits)][:2]==["port","other"]
 close(2*channel("body.v[1]")+4*channel("slide.v"),2,atol=1e-8)
 print("Successive hits",sorted(hits),"closure",max(abs(ledger.residual)))
 free,mat = run("RotatingFace","spin")
+close(free("time")[[0, -1]], [0, .2], atol=1e-12)
+assert np.max(np.diff(free("time"))) <= 2.01e-5
 ledger=energy_ledger(mat,mat.parent/"instance.json",energy_tol=3e-4,rope_power_tol=0)
 dx=free("bead.r[1]")-free("plate.r[1]")
 dy=free("bead.r[2]")-free("plate.r[2]")
 close(.3*free("plate.z"), dx*free("port.point.fy")-dy*free("port.point.fx"), atol=2e-6)
+phi, spin = free("plate.phi"), free("plate.w")
+nx, ny = -np.sin(phi), np.cos(phi)
+relative = nx*(free("bead.v[1]")-free("plate.v[1]")+spin*dy) + ny*(free("bead.v[2]")-free("plate.v[2]")-spin*dx)
+force = free("port.normal.f")
+fx, fy = free("port.point.fx"), free("port.point.fy")
+close(fx+free("port.line.fx"), 0, atol=1e-10)
+close(fy+free("port.line.fy"), 0, atol=1e-10)
+close(free("port.normalSpeed"), relative, atol=1e-10)
+frame_power = (fx*free("bead.v[1]")+fy*free("bead.v[2]")+
+               free("port.line.fx")*free("plate.v[1]")+free("port.line.fy")*free("plate.v[2]")+
+               free("port.line.t")*spin)
+assert max(abs(force*relative)) > 1
+close(frame_power + force*relative, 0, atol=1e-9)
+print("RotatingFace peak contact power, max port imbalance (W)", max(abs(force*relative)), max(abs(frame_power + force*relative)))
 angular=.3*free("plate.w")
 for name,mass in (("bead",2),("plate",4)):
     angular += mass*(free(name+".r[1]")*free(name+".v[2]")-free(name+".r[2]")*free(name+".v[1]"))

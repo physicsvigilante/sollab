@@ -19,7 +19,7 @@ def check(actual, expected):
 
 def run(dest, tag, params, linear=False):
     name = dest.name
-    args = [dest / (name + ".exe"), "-r=" + tag + ".csv"]
+    args = [dest / (name + ".exe"), "-r=" + tag + ".csv", "-tolerance=1e-11"]
     if params:
         args.append("-override=" + ",".join(f"{k}={v:.17g}" for k, v in params.items()))
     if linear:
@@ -79,6 +79,8 @@ def trial(root, mode, case, tag, params):
         check([impulse, after], [-(1+E)*v*inertia/h, -E*v])
         assert impulse > 0
         rows = run(dest, tag+"-"+source, dict(params, q0=q, w0=after))
+        check([rows[0]["time"], rows[-1]["time"]], [0, .001])
+        assert np.max(np.diff([r["time"] for r in rows])) <= .000101
         post = rows[0]
         check([post[pos], post[vel], post["rate"]], [q, -E*v, -E*speed])
         gap_coord = "strike.frame_b.y" if rod else "a.s"
@@ -105,6 +107,22 @@ def trial(root, mode, case, tag, params):
         print(mode, tag, source, f"K={gain:.12g} J={impulse:.12g} post={after:.12g}")
 
 
+def verify_split(mobility, closing):
+    assert np.linalg.matrix_rank(mobility, tol=8e-8) == 1
+    check(mobility @ [1, -1], [0, 0])
+    total = -(1+E)*closing[0]/mobility[0, 0]
+    post = -E*closing
+    upper = 3*(post[1]-closing[1])
+    check([total, upper], [13.175, 7.905])
+    for right in (0, upper/2, upper, total):
+        rates = closing + mobility @ [total-right, right]
+        check([-rates[0], rates[1]], [-.935, .935])
+        tensile = 3*(rates[1]-closing[1])-right
+        check(tensile, upper-right)
+        assert (tensile > 1e-8) == (right < upper)
+    print(f"Unique velocities (-0.935, +0.935), right strike interval [0, {upper:g}) N s")
+
+
 if __name__ == "__main__":
     for mode in ("symbolic", "numeric"):
         for case, tag, params in [("HingedRod","tilted",{}), ("HingedRod","percussion",dict(q0=0,arm=0.8)),
@@ -122,6 +140,4 @@ if __name__ == "__main__":
         check(np.asarray(D)[np.ix_(rates, ports)], 0)
         closing = np.array([pre["rate"], pre["rise"]])
         check(closing, [-1.7, -1.7])
-        for impulses in ([13.175,0], [0,13.175], [6.5875,6.5875]):
-            check(closing + mobility @ impulses, -E*closing)
-        print(mode, "two-port singular values", np.linalg.svd(mobility, compute_uv=False))
+        verify_split(mobility, closing)
