@@ -11,27 +11,31 @@ from scipy.integrate import solve_ivp
 from scipy.optimize import brentq
 
 from native import ENV
+from native_toolchain import load_mat, require_effective_overrides, require_overrides_applied
 
 OUT = Path(sys.argv[1]).resolve()
 
 
 def run(case, label, stop, dt, **overrides):
-    file = OUT / (label + ".csv")
+    file = OUT / (label + ".mat")
+    file.unlink(missing_ok=True)
     command = [OUT / f"ImpactTrials.{case}.exe", f"-stopTime={stop}",
-               f"-stepSize={dt}", f"-r={file}", "-lv=LOG_STATS"]
+               f"-stepSize={dt}", f"-r={file}", "-outputFormat=mat", "-lv=LOG_STATS"]
     if overrides:
         settings = ",".join(f"{k}={str(v).lower()}" for k, v in overrides.items())
         command.append("-override=" + settings)
     proc = subprocess.run(command, cwd=OUT, env=ENV, capture_output=True, text=True)
     log = proc.stdout + proc.stderr
     (OUT / (label+".log")).write_text(log)
-    if proc.returncode or "not possible to override" in log.lower() or "override variable" in log.lower():
+    require_overrides_applied(log)
+    if proc.returncode:
         raise RuntimeError(log)
     if "simulation finished successfully" not in log.lower():
         raise RuntimeError(log)
     stats = re.findall(r"(\d+)\s+(?:state events|steps taken)", log)
     print(label, "state events/steps", stats)
-    return pd.read_csv(file)
+    require_effective_overrides(file, overrides)
+    return pd.DataFrame(load_mat(file))
 
 
 def close(x, y, tol=2e-6):

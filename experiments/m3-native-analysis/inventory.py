@@ -3,7 +3,7 @@ from contextlib import ExitStack
 from pathlib import Path
 import subprocess
 from build import OUT, HERE, REPO, OM, PROFILE, PM, environment
-from native_toolchain import require_overrides_applied
+from native_toolchain import require_effective_overrides, require_overrides_applied
 
 
 def mos(directory, statements):
@@ -53,24 +53,31 @@ def inventory():
                          'optimize(Integrator,numberOfIntervals=10,outputFormat="csv");'])
     mos(dest/"dae",common+['setCommandLineOptions("-d=backenddaeinfo,bltdump,dummyselect --daeMode");',
         'simulate(PendulumRest,stopTime=0.01,method="ida",outputFormat="csv");'])
+    (dest / "simulate_twice/PendulumRest_res.mat").unlink(missing_ok=True)
     mos(dest/"simulate_twice",common+['simulate(PendulumRest,stopTime=0.01,outputFormat="csv");',
-        'simulate(PendulumRest,stopTime=0.01,outputFormat="csv",simflags="-override=seed=-2");'])
+        'simulate(PendulumRest,stopTime=0.01,outputFormat="mat",simflags="-override=seed=-2");'])
+    require_effective_overrides(dest / "simulate_twice/PendulumRest_res.mat", {"seed": -2})
     mos(dest/"fmi",common+['buildModelFMU(PendulumRest,version="2.0",fmuType="me");'])
     for key, flags in {
         "help_init":["-help=iim"],"help_steady":["-help=steadyState"],
         "forced":["-iim=symbolic","-homotopyOnFirstTry","-lv=LOG_INIT"],
         "steady":["-iim=steadyState","-lv=LOG_INIT"],
         "none":["-iim=none","-lv=LOG_INIT"],
-        "file":["-overrideFile=pars.txt","-lv=LOG_INIT"]}.items():
+        "file":["-overrideFile=pars.txt","-lv=LOG_INIT","-outputFormat=mat"]}.items():
         root=dest/key
         root.mkdir(exist_ok=True)
         (root/"pars.txt").write_text("spring.c=7\nseed=-2\n")
         model=OUT/"PendulumRest"
-        args=[model/"PendulumRest.exe","-inputPath="+str(model),"-r=probe.csv","-l=0",*flags]
+        result = "probe.mat" if key == "file" else "probe.csv"
+        (root / result).unlink(missing_ok=True)
+        args=[model/"PendulumRest.exe","-inputPath="+str(model),"-r="+result,"-l=0",*flags]
         with (root/"runtime.log").open("w") as log:
             proc=subprocess.run(args,cwd=root,env=environment(),stdout=log,stderr=subprocess.STDOUT)
         (root/"exit.txt").write_text(str(proc.returncode))
         require_overrides_applied((root / "runtime.log").read_text())
+        if key == "file":
+            proc.check_returncode()
+            require_effective_overrides(root / result, {"spring.c": 7, "seed": -2})
 
 
 if __name__=="__main__":

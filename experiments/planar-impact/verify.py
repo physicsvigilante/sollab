@@ -11,7 +11,7 @@ from scipy.integrate import solve_ivp
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "tools"))
-from native_toolchain import environment, require_overrides_applied
+from native_toolchain import environment, require_effective_overrides, require_overrides_applied
 from sollab_analysis import energy_ledger
 
 root = Path(sys.argv[1]).resolve()
@@ -34,6 +34,7 @@ def run(case, tag, params=None, *, refuse=False, linear=False, step=None):
         assert result.returncode and "PointLinePort starts behind line" in log, log
         return
     assert result.returncode == 0 and "simulation finished successfully" in log, log
+    require_effective_overrides(mat, params)
     data = loadmat(mat, chars_as_strings=False)
     names = ["".join(col).strip() for col in data["name"].T]
     index = dict(zip(names, data["dataInfo"][:2].T))

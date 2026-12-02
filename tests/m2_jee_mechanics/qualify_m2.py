@@ -29,7 +29,7 @@ from typing import Any
 import scipy.io
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
-from native_toolchain import require_overrides_applied
+from native_toolchain import require_effective_overrides, require_overrides_applied
 
 
 def finite_max(vals) -> float:
@@ -443,6 +443,8 @@ class OMCRunner:
             cmd.append(f"-stopTime={stop_time}")
         proc = subprocess.run(cmd, cwd=str(self.workdir), capture_output=True, text=True, env=self.env, timeout=60)
         require_overrides_applied(proc.stdout + proc.stderr)
+        if proc.returncode == 0 and mat_out.is_file():
+            require_effective_overrides(mat_out, override)
         return {
             "success": proc.returncode == 0 and mat_out.exists(),
             "returncode": proc.returncode,

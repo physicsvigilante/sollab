@@ -18,12 +18,10 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
 
-import scipy.io
-
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 sys.path.insert(0, str(REPO_ROOT / "tools"))
-from native_toolchain import require_overrides_applied
+from native_toolchain import load_mat, require_effective_overrides, require_overrides_applied
 
 DEFAULT_OMC_128 = Path(r"C:\Users\samee\Documents\sollab-tools\openmodelica-1.28.0-dev-2213\bin\omc.exe")
 DEFAULT_APPDATA_128 = Path(r"C:\Users\samee\Documents\sollab-tools\profiles\om-1.28-dev\AppData\Roaming")
@@ -60,31 +58,6 @@ def finite_min(vals) -> float:
 
 def check_bound(val: float, limit: float) -> bool:
     return math.isfinite(val) and val <= limit
-
-
-def load_mat(path: str | Path) -> list[dict[str, float]]:
-    """Load OpenModelica v4 MAT result into per-sample dicts, resolving parameters and aliases."""
-    mat = scipy.io.loadmat(str(path), chars_as_strings=False)
-    name_arr = mat["name"]
-    names = ["".join(ch for ch in name_arr[:, i] if ch != "\x00").strip() for i in range(name_arr.shape[1])]
-    data_info = mat["dataInfo"]
-    d1 = mat["data_1"]
-    d2 = mat["data_2"]
-    n_samples = d2.shape[1]
-    cols: dict[str, list[float]] = {}
-    for idx, nm in enumerate(names):
-        table = int(data_info[0, idx])
-        row_signed = int(data_info[1, idx])
-        sign = -1.0 if row_signed < 0 else 1.0
-        row_idx = abs(row_signed) - 1
-        if table == 0:
-            cols[nm] = [float(d2[0, j]) for j in range(n_samples)]
-        elif table == 1:
-            val = float(sign * d1[row_idx, 0])
-            cols[nm] = [val] * n_samples
-        elif table == 2:
-            cols[nm] = [float(sign * d2[row_idx, j]) for j in range(n_samples)]
-    return [{nm: vals[j] for nm, vals in cols.items()} for j in range(n_samples)]
 
 
 def validate_traj(
@@ -406,6 +379,8 @@ class OMCRunner:
             cmd.append(f"-stepSize={step_size:.15g}")
         proc = subprocess.run(cmd, cwd=str(self.workdir), capture_output=True, text=True, env=self.env, timeout=60)
         require_overrides_applied(proc.stdout + proc.stderr)
+        if proc.returncode == 0 and mat_out.is_file():
+            require_effective_overrides(mat_out, override)
         return {
             "success": proc.returncode == 0 and mat_out.exists(),
             "returncode": proc.returncode,

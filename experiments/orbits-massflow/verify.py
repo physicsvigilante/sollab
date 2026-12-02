@@ -15,7 +15,7 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "tools"))
 
 from OMPython import ModelicaSystemOMC, OMCSessionLocal
-from native_toolchain import OM, PM, PROFILE, environment, require_overrides_applied
+from native_toolchain import OM, PM, PROFILE, environment, require_effective_overrides, require_overrides_applied
 from sollab_analysis import energy_ledger, export_energy_instance
 
 EXP_DIR = Path(__file__).resolve().parent
@@ -103,6 +103,7 @@ def sim_model(
     require_overrides_applied(log)
     if (not mat_file.exists()) or ("The simulation finished successfully." not in msgs):
         raise RuntimeError(f"Simulation of {class_name} failed.\nres={res}\nerr={err}")
+    require_effective_overrides(mat_file, overrides)
     return mat_file, log
 
 

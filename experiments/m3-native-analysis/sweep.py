@@ -1,12 +1,11 @@
 """Repeat native t=0 linearizations and check the measured operating point and modes."""
-import csv
 import re
 
 import subprocess
 import time
 import numpy as np
 from build import OUT, environment
-from native_toolchain import require_overrides_applied
+from native_toolchain import load_mat, require_effective_overrides, require_overrides_applied
 
 
 def run(case, overrides, label):
@@ -15,7 +14,8 @@ def run(case, overrides, label):
     dest.mkdir(exist_ok=True)
     matrix = dest / "linearized_model.mo"
     matrix.unlink(missing_ok=True)
-    args = [root / (case + ".exe"), "-inputPath=" + str(root), "-l=0", "-r=point.csv"]
+    (dest / "point.mat").unlink(missing_ok=True)
+    args = [root / (case + ".exe"), "-inputPath=" + str(root), "-l=0", "-outputFormat=mat", "-r=point.mat"]
     if overrides:
         args.append("-override=" + ",".join(f"{k}={v}" for k, v in overrides.items()))
     start = time.perf_counter()
@@ -34,8 +34,9 @@ def run(case, overrides, label):
     np.savez(dest / "modes.npz", states=names, A=A, values=values, vectors=modes)
     if len(names) != A.shape[0]:
         raise ValueError("Missing native state aliases")
-    point = next(csv.DictReader((dest / "point.csv").read_text().splitlines()))
-    return {k: float(v) for k, v in point.items()}, A, values, time.perf_counter()-start
+    require_effective_overrides(dest / "point.mat", overrides)
+    point = load_mat(dest / "point.mat")[0]
+    return point, A, values, time.perf_counter()-start
 
 
 def check(value, expected, atol=1e-6):

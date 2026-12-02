@@ -9,7 +9,7 @@ from scipy.optimize import brentq
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "tools"))
-from native_toolchain import OM, environment, require_overrides_applied
+from native_toolchain import OM, environment, load_mat, require_effective_overrides, require_overrides_applied
 
 out = Path(sys.argv[1]).resolve()
 out.mkdir(exist_ok=True, parents=True)
@@ -36,8 +36,9 @@ def build(model, moving=False):
 
 
 def run(name, tag, params, message):
-    file = out / (name+tag+".csv")
-    args = [out/(name+".exe"), "-r="+str(file), "-lv=LOG_STATS", "-stepSize=0.002"]
+    file = out / (name+tag+".mat")
+    file.unlink(missing_ok=True)
+    args = [out/(name+".exe"), "-r="+str(file), "-outputFormat=mat", "-lv=LOG_STATS", "-stepSize=0.002"]
     if params:
         args.append("-override="+",".join(f"{k}={v:.16g}" for k,v in params.items()))
     p = subprocess.run(args,cwd=out,env=env,capture_output=True,text=True)
@@ -45,7 +46,9 @@ def run(name, tag, params, message):
     file.with_suffix(".log").write_text(log)
     require_overrides_applied(log)
     assert message in log and not p.returncode, log
-    data = np.genfromtxt(file, delimiter=",", names=True, case_sensitive=True)
+    require_effective_overrides(file, params)
+    rows = load_mat(file)
+    data = np.rec.fromrecords([tuple(row.values()) for row in rows], names=list(rows[0]))
     steps = int(re.search(r"(\d+) steps taken",log).group(1))
     return data, steps
 
