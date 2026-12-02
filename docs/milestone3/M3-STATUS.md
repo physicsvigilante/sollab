@@ -36,11 +36,6 @@ wedge 50 → 26; energy bookkeeping 5 ledger equations plus a calorimeter → 0.
   Python ≥ 3.12) and PyFMI (no Windows wheel) were not usable on this toolchain. Their
   functions are covered by the routes above.
 
-## Suggested next steps
-1. Exercise the cookbook and helper end-to-end on real Mechanics II problems. This measures
-   practical authorability and the remaining LLM effort.
-2. Use the [tested quickstart](QUICKSTART.md) for equilibrium, modes, sweeps and a dynamic energy check.
-3. Milestone 4 candidate with demonstrated need: an inertial-pulley / wound-drum rope
-   (per-segment tension), which is the established `PlanarRope` limitation.
-4. Merge `lab/m3-native-analysis` into `main` after Phase 2B is merged, optionally after a
-   focused Pro review of cookbook §8–10 and the helper.
+## Current project status
+
+This report records Milestone 3. See the [current capability inventory](../CAPABILITIES.md) for subsequent sheave, winding, impact, release and ledger work and the runtime coverage of each. The [M3 quickstart](QUICKSTART.md) exercises equilibrium, modes, sweeps and a dynamic energy check.
