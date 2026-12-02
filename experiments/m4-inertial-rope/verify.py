@@ -2,6 +2,7 @@
 import subprocess
 import numpy as np
 from scipy.io import loadmat
+from audited_equations import AUDITED_EQUATIONS
 from run import OUT, NAMES, environment
 from sollab_analysis import energy_ledger
 
@@ -105,12 +106,14 @@ def verify(case):
         check("normal",2*9.81-tension*H/length)
         delta_angle=np.arctan2(H,D)-np.arctan2(H,4)
         check("woundLength",get("woundLength")[0]+0.25*(get("spool.phi")-delta_angle))
-    ledger=energy_ledger(file,dest/"instance.json",energy_tol=2e-5,rope_power_tol=1e-7)
-    power=np.max(np.abs(get("ropePower"))) if "ropePower" in idx else 0
-    assert power<1e-7
-    print(f"{case:15} peak closure {max(abs(ledger.residual)):.3g} J, "
-          f"peak physical rope power {power:.3g} W" if "ropePower" in idx else
-          f"{case:15} peak closure {max(abs(ledger.residual)):.3g} J")
+    ledger = energy_ledger(file, dest/"instance.json", energy_tol=2e-5,
+                           rope_power_tol=1e-7, audited_equations=AUDITED_EQUATIONS[case])
+    report = f"{case:15} peak closure {max(abs(ledger.residual)):.3g} J"
+    if case in ("SplitSheave", "Oblique", "Yoyo", "Hoist", "Spool", "ElevatedSpool"):
+        power = np.max(np.abs(get("ropePower")))
+        assert power < 1e-7, (case, power)
+        report += f", peak physical rope power {power:.3g} W"
+    print(report)
 
 
 def refusal(case,override,message):
