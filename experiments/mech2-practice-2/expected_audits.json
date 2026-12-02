@@ -1,0 +1,75 @@
+{
+  "BlockOnFreeWedge": [
+    "BlockOnFreeWedge Equation: when slopeRail.s >= L_travel then\n  reachedBottom = true;\n  if stopOnRefusal then\n    terminate(\"Block reached bottom of wedge slope\");\n  end if;\nend when;\nwhen {N_slope <= 0.0, N_floor <= 0.0} then\n  refusedNormal = true;\n  if stopOnRefusal then\n    terminate(\"Unilateral normal reaction vanished\");\n  end if;\nend when;\nwhen {slopeRail.s >= L_travel, N_slope <= 0.0, N_floor <= 0.0} then\n  t_refusal = if pre(t_refusal) < 0.0 then time else pre(t_refusal);\nend when;\nassert(stopOnRefusal or not reachedBottom, \"Block exited finite wedge slope\");\nassert(stopOnRefusal or not refusedNormal, \"Unilateral contact reaction became non-positive\");",
+    "BlockOnFreeWedge InitialAlgorithm: assert(M_wedge > 0.0 and m_block > 0.0, \"Masses must be positive\");\nassert(theta > 0.05 and theta < 1.50, \"Wedge angle must be strictly between 0 and pi/2\");\nassert(h_travel > 0.0, \"Travel height must be positive\");",
+    "BlockOnFreeWedge binding: x_wedge = wedgeRail.s",
+    "BlockOnFreeWedge binding: v_wedge = wedgeRail.v",
+    "BlockOnFreeWedge binding: a_wedge = wedgeRail.a",
+    "BlockOnFreeWedge binding: s_rel = slopeRail.s",
+    "BlockOnFreeWedge binding: v_rel = slopeRail.v",
+    "BlockOnFreeWedge binding: a_rel = slopeRail.a",
+    "BlockOnFreeWedge binding: x_cm = (M_wedge*wedgeBody.frame_a.x + m_block*blockBody.frame_a.x)/(M_wedge + m_block)",
+    "BlockOnFreeWedge binding: P_x = M_wedge*der(wedgeBody.frame_a.x) + m_block*der(blockBody.frame_a.x)",
+    "BlockOnFreeWedge binding: N_slope = (-slopeRail.frame_b.fx)*Math.sin(theta) + (-slopeRail.frame_b.fy)*Math.cos(theta)",
+    "BlockOnFreeWedge binding: N_floor = -wedgeRail.frame_b.fy"
+  ],
+  "InclineBackspinSphere": [
+    "InclineBackspinSphere Equation: contact.f_normalized = N_incline/(m*g);\nwhen inclineRail.v <= 0.0 then\n  t_vzero = if pre(t_vzero) < 0.0 then time else pre(t_vzero);\n  w_at_vzero = if pre(t_vzero) < 0.0 then spin.w else pre(w_at_vzero);\nend when;\nwhen contact.mode == 0 then\n  t_roll = if pre(t_roll) < 0.0 then time else pre(t_roll);\nend when;\nwhen {inclineRail.s <= 0.0, inclineRail.s >= L_incline} then\n  refusedEdge = true;\n  if stopOnRefusal then\n    terminate(\"Sphere reached end of finite incline\");\n  end if;\nend when;\nwhen N_incline <= 0.0 then\n  refusedNormal = true;\n  if stopOnRefusal then\n    terminate(\"Normal force vanished\");\n  end if;\nend when;\nwhen {inclineRail.s <= 0.0, inclineRail.s >= L_incline, N_incline <= 0.0} then\n  t_refusal = if pre(t_refusal) < 0.0 then time else pre(t_refusal);\nend when;\nassert(stopOnRefusal or not refusedEdge, \"Sphere exited finite incline\");\nassert(stopOnRefusal or not refusedNormal, \"Normal force became non-positive\");",
+    "InclineBackspinSphere InitialAlgorithm: assert(m > 0.0 and R > 0.0 and mu > 0.0, \"Mass, radius, and mu must be positive\");\nassert(theta > 0.0 and theta < 1.50, \"Incline angle must be in (0, pi/2)\");\nassert(s0 > 0.0 and s0 < L_incline, \"Initial station must lie inside finite incline\");",
+    "InclineBackspinSphere binding: s_pos = inclineRail.s",
+    "InclineBackspinSphere binding: v_cm = inclineRail.v",
+    "InclineBackspinSphere binding: omega = spin.w",
+    "InclineBackspinSphere binding: v_slip = inclineRail.v + R*spin.w",
+    "InclineBackspinSphere binding: N_incline = (-inclineRail.frame_b.fx)*(-Math.sin(theta)) + (-inclineRail.frame_b.fy)*Math.cos(theta)",
+    "InclineBackspinSphere binding: f_friction = -contact.f",
+    "InclineBackspinSphere binding: P_loss = contact.lossPower",
+    "InclineBackspinSphere binding: Q_heat = C_th*(calorimeter.T - T0)",
+    "InclineBackspinSphere binding: contactMode = contact.mode"
+  ],
+  "TwinStringCutRodLive": [
+    "TwinStringCutRodLive Equation: cutSwitch.f_normalized = if time < t_cut then 1.0 else 0.0;\nwhen T_OA <= 0.0 then\n  refusedSlack = true;\n  if stopOnRefusal then\n    terminate(\"Remaining string OA went slack\");\n  end if;\nend when;\nwhen T_OA <= 0.0 then\n  t_refusal = if pre(t_refusal) < 0.0 then time else pre(t_refusal);\nend when;\nassert(stopOnRefusal or not refusedSlack, \"Remaining string OA went slack\");\nassert(tetherOB.s > 1e-3, \"Severed tether passed through ceiling pivot singularity\");",
+    "TwinStringCutRodLive InitialAlgorithm: assert(m > 0.0 and L_rod > 0.0 and t_cut > 0.0, \"Mass, length, and t_cut must be positive\");\nassert(alpha > 0.10 and alpha < 1.50, \"String angle alpha must be in (0, pi/2)\");",
+    "TwinStringCutRodLive binding: T_OA = (-pivotO.frame_b.fx)*(-Math.cos(pivotO.phi)) + (-pivotO.frame_b.fy)*(-Math.sin(pivotO.phi))",
+    "TwinStringCutRodLive binding: T_OB = cutSwitch.f",
+    "TwinStringCutRodLive binding: tensionRatio = T_OA/T_pre_exact",
+    "TwinStringCutRodLive binding: cutMode = cutSwitch.mode",
+    "TwinStringCutRodLive binding: lossPower = cutSwitch.lossPower"
+  ],
+  "ConstantPowerFrictionDrive": [
+    "ConstantPowerFrictionDrive Equation: motorDrive.f = if rail.v > v_cap then P_motor/rail.v else F_max;\nfloorFriction.f_normalized = N_floor/(m*g);\nassert(N_floor > 0.0, \"Floor normal force must remain positive\");",
+    "ConstantPowerFrictionDrive InitialAlgorithm: assert(m > 0.0 and mu > 0.0 and P_motor > 0.0, \"Mass, mu, and P_motor must be positive\");\nassert(F_max > mu*m*g, \"Traction cap F_max must exceed breakaway friction mu*m*g\");",
+    "ConstantPowerFrictionDrive binding: x_pos = rail.s",
+    "ConstantPowerFrictionDrive binding: v_x = rail.v",
+    "ConstantPowerFrictionDrive binding: a_x = rail.a",
+    "ConstantPowerFrictionDrive binding: F_drive = motorDrive.f",
+    "ConstantPowerFrictionDrive binding: N_floor = -rail.frame_b.fy",
+    "ConstantPowerFrictionDrive binding: f_fric = -floorFriction.f",
+    "ConstantPowerFrictionDrive binding: P_supplied = motorSensor.power",
+    "ConstantPowerFrictionDrive binding: P_fric_loss = floorFriction.lossPower",
+    "ConstantPowerFrictionDrive binding: P_kinetic = m*rail.v*rail.a",
+    "ConstantPowerFrictionDrive binding: K_trans = 0.5*m*rail.v*rail.v",
+    "ConstantPowerFrictionDrive binding: Q_heat = C_th*(calorimeter.T - T0)"
+  ],
+  "CoaxialDiskClutch": [
+    "CoaxialDiskClutch Equation: clutch.f_normalized = if time >= t_engage then 1.0 else 0.0;\nwhen clutch.mode == 0 and time >= t_engage then\n  t_lock = if pre(t_lock) < 0.0 then time else pre(t_lock);\nend when;",
+    "CoaxialDiskClutch InitialAlgorithm: assert(I_1 > 0.0 and I_2 > 0.0 and F_clutch > 0.0, \"Inertias and clutch force must be positive\");\nassert(t_engage >= 0.0, \"Engagement time must be non-negative\");",
+    "CoaxialDiskClutch binding: w1 = disk1.w",
+    "CoaxialDiskClutch binding: w2 = disk2.w",
+    "CoaxialDiskClutch binding: w_rel = clutch.w_rel",
+    "CoaxialDiskClutch binding: L_total = I_1*disk1.w + I_2*disk2.w",
+    "CoaxialDiskClutch binding: K_total = 0.5*I_1*disk1.w*disk1.w + 0.5*I_2*disk2.w*disk2.w",
+    "CoaxialDiskClutch binding: Q_heat = C_th*(calorimeter.T - T0)",
+    "CoaxialDiskClutch binding: P_loss = clutch.lossPower",
+    "CoaxialDiskClutch binding: clutchMode = clutch.mode"
+  ],
+  "CoaxialDiskBearingProbe": [],
+  "TwinStringCutRodPost": [
+    "TwinStringCutRodPost Equation: when T_OA <= 0.0 then\n  refusedSlack = true;\n  if stopOnRefusal then\n    terminate(\"Remaining string OA went slack\");\n  end if;\nend when;\nwhen T_OA <= 0.0 then\n  t_refusal = if pre(t_refusal) < 0.0 then time else pre(t_refusal);\nend when;\nassert(stopOnRefusal or not refusedSlack, \"Remaining string OA went slack\");",
+    "TwinStringCutRodPost InitialAlgorithm: assert(m > 0.0 and L_rod > 0.0, \"Mass and length must be positive\");\nassert(alpha > 0.10 and alpha < 1.50, \"String angle alpha must be in (0, pi/2)\");",
+    "TwinStringCutRodPost binding: T_OA = (-pivotO.frame_b.fx)*(-Math.cos(pivotO.phi)) + (-pivotO.frame_b.fy)*(-Math.sin(pivotO.phi))",
+    "TwinStringCutRodPost binding: tensionRatio = T_OA/T_pre_exact",
+    "TwinStringCutRodPost binding: alpha_rod = pivotO.z + hingeA.z",
+    "TwinStringCutRodPost binding: a_cm_x = rodBody.a[1]",
+    "TwinStringCutRodPost binding: a_cm_y = rodBody.a[2]"
+  ]
+}

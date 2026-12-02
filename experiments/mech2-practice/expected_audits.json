@@ -1,0 +1,48 @@
+{
+  "RollingSpoolLowerTangent": [
+    "RollingSpoolLowerTangent Equation: connect(floorRail.frame, roll.frame_a);\nconnect(roll.frame_b, shaft.frame_a);\nconnect(shaft.frame_b, spoolBody.frame_a);\nconnect(roll.frame_b, tailMount.frame_a);\nconnect(tailMount.frame_b, tail.frame_a);\nconnect(roll.flange_a, rolling.flangeT);\nconnect(tail.flange_a, winding.flangeT);\nconnect(rolling.flangeR, shaft.flange_a);\nconnect(winding.flangeR, shaft.flange_a);\nconnect(dropRailBase.frame, drop.frame_a);\nconnect(drop.frame_b, loadBody.frame_a);\nconnect(drop.frame_b, rope.frame_start);\nconnect(guide.frame, rope.frame_pulley[1]);\nconnect(roll.frame_b, rope.frame_pulley[2]);\nconnect(tail.frame_b, rope.frame_end);\nwhen normalForce <= 0.0 then\n  refusedNormal = true;\n  if stopOnRefusal then\n    terminate(\"Spool lost floor contact (normalForce <= 0)\");\n  end if;\nend when;\nwhen frictionMargin < 0.0 then\n  refusedFriction = true;\n  if stopOnRefusal then\n    terminate(\"Floor static friction limit exceeded (spool slipped)\");\n  end if;\nend when;\nwhen edgeMargin <= 0.0 then\n  refusedEdge = true;\n  if stopOnRefusal then\n    terminate(\"Spool reached table edge clearance guard\");\n  end if;\nend when;\nwhen woundInventory <= 0.0 or woundInventory >= L_woundMax then\n  refusedInventory = true;\n  if stopOnRefusal then\n    terminate(\"Wound rope inventory exhausted or drum full\");\n  end if;\nend when;\nwhen {normalForce <= 0.0, frictionMargin < 0.0, edgeMargin <= 0.0, woundInventory <= 0.0 or woundInventory >= L_woundMax} then\n  t_refusal = if pre(t_refusal) < 0.0 then time else pre(t_refusal);\nend when;\nassert(stopOnRefusal or not refusedNormal, \"Spool lost floor contact (normalForce <= 0)\");\nassert(stopOnRefusal or not refusedFriction, \"Floor static friction limit exceeded (spool slipped)\");\nassert(stopOnRefusal or not refusedEdge, \"Spool reached table edge clearance guard\");\nassert(stopOnRefusal or not refusedInventory, \"Wound rope inventory exhausted or drum full\");",
+    "RollingSpoolLowerTangent InitialAlgorithm: assert(r_inner > 0.0 and r_inner < R_outer, \"Require 0 < r_inner < R_outer for lower-tangent rolling spool\");\nassert(edgeMargin > 0.0, \"Spool starts too close to edge pulley\");\nassert(normalForce > 0.0, \"Initial normal reaction must be positive\");\nassert(frictionMargin >= 0.0, \"Initial static rolling friction exceeded\");\nassert(woundInventory > 0.0 and woundInventory < L_woundMax, \"Initial wound inventory out of bounds\");",
+    "RollingSpoolLowerTangent binding: normalForce = M_spool*g + rope.T*rope.u[2, 2]",
+    "RollingSpoolLowerTangent binding: floorFriction = -rolling.flangeT.f",
+    "RollingSpoolLowerTangent binding: frictionMargin = mu_floor*normalForce - abs(floorFriction)",
+    "RollingSpoolLowerTangent binding: woundInventory = L_wound0 + (rope.L_seg[3] - tailOffset) + r_inner*(rope.wrap[2] - pi/2.0)",
+    "RollingSpoolLowerTangent binding: edgeMargin = (x_guide - roll.s) - (R_outer + R_guide + edgeClearance)",
+    "RollingSpoolLowerTangent binding: ropePower = rope.T*(-drop.v - rope.u[2, 1]*roll.v + r_inner*shaft.w)",
+    "RollingSpoolLowerTangent binding: accelRatio = if noEvent(abs(roll.a) > 1e-12) then drop.a/roll.a else 1.0 - r_inner/R_outer",
+    "RollingSpoolLowerTangent binding: velRatio = if noEvent(abs(roll.v) > 1e-12) then drop.v/roll.v else 1.0 - r_inner/R_outer"
+  ],
+  "SpringRedirectedRope": [
+    "SpringRedirectedRope Equation: connect(railABase.frame, railA.frame_a);\nconnect(railA.frame_b, bodyA.frame_a);\nconnect(bodyA.frame_a, eyeA.frame_a);\nconnect(railA.support, springK.flange_a);\nconnect(railA.flange_a, springK.flange_b);\nconnect(railBBase.frame, railB.frame_a);\nconnect(railB.frame_b, bodyB.frame_a);\nconnect(eyeA.frame_b, rope.frame_start);\nconnect(pulleyHub.frame, rope.frame_pulley[1]);\nconnect(bodyB.frame_a, rope.frame_end);\nassert(pulleyClearance > rope.minLegLength, \"Block A reached edge pulley\");\nassert(N_table > 0.0, \"Block A lost table contact\");",
+    "SpringRedirectedRope InitialAlgorithm: assert(pulleyClearance > rope.minLegLength, \"Initial block A position collides with edge pulley\");\nassert(N_table > 0.0, \"Initial table normal force must be positive\");",
+    "SpringRedirectedRope binding: x = railA.s",
+    "SpringRedirectedRope binding: y_drop = railB.s",
+    "SpringRedirectedRope binding: F_spring = k*railA.s",
+    "SpringRedirectedRope binding: F_net_pair = m_B*g - k*railA.s",
+    "SpringRedirectedRope binding: F_net_B = m_B*g - rope.T",
+    "SpringRedirectedRope binding: N_table = -railA.frame_b.fy",
+    "SpringRedirectedRope binding: pulleyClearance = x_pulley - (eyeA.frame_b.x + R_p)"
+  ],
+  "SlidingBeadsOnRotor": [
+    "SlidingBeadsOnRotor Equation: when {railPos.s >= L_rod/2.0, railNeg.s >= L_rod/2.0} then\n  reachedEnds = true;\n  t_refusal = if pre(t_refusal) < 0.0 then time else pre(t_refusal);\n  terminate(\"Beads reached the ends of the rod (r = L/2)\");\nend when;",
+    "SlidingBeadsOnRotor InitialAlgorithm: assert(r0 > 0.0 and r0 < L_rod/2.0, \"Require 0 < r0 < L_rod/2\");",
+    "SlidingBeadsOnRotor binding: I_rod = M_rod*L_rod^2/12.0",
+    "SlidingBeadsOnRotor binding: I_total = I_rod + m_bead*(railPos.s^2 + railNeg.s^2)",
+    "SlidingBeadsOnRotor binding: angularMomentum = I_total*shaft.w",
+    "SlidingBeadsOnRotor binding: coriolisForcePos = -beadPos.frame_a.fx*sin(shaft.phi) + beadPos.frame_a.fy*cos(shaft.phi)"
+  ],
+  "SphereRollingInHemisphere": [
+    "SphereRollingInHemisphere Equation: assert(not checkTraction or (normalForce > 0.0 and abs(frictionForce) <= mu_bowl*normalForce), \"Rolling traction limit exceeded or contact lost\");",
+    "SphereRollingInHemisphere InitialAlgorithm: assert(r_ball > 0.0 and r_ball < R_bowl, \"Require 0 < r_ball < R_bowl\");",
+    "SphereRollingInHemisphere binding: theta = orbit.phi",
+    "SphereRollingInHemisphere binding: v_cm = R_center*orbit.w",
+    "SphereRollingInHemisphere binding: w_abs = sphere.w",
+    "SphereRollingInHemisphere binding: v_slip = R_bowl*orbit.w + r_ball*spinRel.w",
+    "SphereRollingInHemisphere binding: normalForce = -sphere.frame_a.fx*sin(theta) + sphere.frame_a.fy*cos(theta)",
+    "SphereRollingInHemisphere binding: frictionForce = sphere.frame_a.fx*cos(theta) + sphere.frame_a.fy*sin(theta)",
+    "SphereRollingInHemisphere binding: frictionFromTorque = spinRel.flange_a.tau/r_ball",
+    "SphereRollingInHemisphere binding: requiredMu = if noEvent(normalForce > 1e-9) then abs(frictionForce)/normalForce else 1e6",
+    "SphereRollingInHemisphere binding: K_trans = 0.5*m*(sphere.v[1]^2 + sphere.v[2]^2)",
+    "SphereRollingInHemisphere binding: K_rot = 0.5*I_sphere*sphere.w^2",
+    "SphereRollingInHemisphere binding: K_total = K_trans + K_rot"
+  ]
+}

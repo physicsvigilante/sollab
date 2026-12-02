@@ -1,5 +1,4 @@
 """Verification and sweep driver for the two Mechanics II authorability controls."""
-import ast
 import json
 import sys
 from pathlib import Path
@@ -22,6 +21,8 @@ from sollab_analysis import (
 )
 
 HERE = Path(__file__).resolve().parent
+# Reviewed connections, diagnostics and guards; these are fixed expectations.
+EXPECTED_AUDITS = json.loads((HERE / "expected_audits.json").read_text(encoding="utf8"))
 
 
 def read_mat(mat_path):
@@ -38,51 +39,13 @@ def read_mat(mat_path):
     return t, get, idx
 
 
-def unwrap_visualizer_conditions(inst_path, out_path):
-    """Work around sollab_analysis.py expecting bare bool for OMC {'binding': bool} condition on Sollab.Visualizers.*."""
-    data = json.loads(Path(inst_path).read_text(encoding="utf8"))
-
-    def fix(node):
-        for el in node.get("elements", []):
-            if el.get("$kind") == "extends":
-                fix(el["baseClass"])
-            elif el.get("$kind") == "component" and "condition" in el:
-                typ = el.get("type")
-                if isinstance(typ, dict) and typ.get("name", "").startswith("Sollab.Visualizers."):
-                    cond = el["condition"]
-                    if isinstance(cond, dict) and isinstance(cond.get("binding"), bool):
-                        el["condition"] = cond["binding"]
-
-    fix(data)
-    out_path.write_text(json.dumps(data), encoding="utf8")
-    return out_path
-
-
-def run_audited_ledger(mat_path, inst_path, energy_tol=1e-5, rope_power_tol=1e-8):
-    """First probe unmodified sollab_analysis.energy_ledger, then run with visualizer-condition workaround if needed."""
-    def attempt(ip):
-        try:
-            return energy_ledger(mat_path, ip, energy_tol=energy_tol, rope_power_tol=rope_power_tol), ()
-        except ValueError as exc:
-            prefix = "Equation audit mismatch. Required items: "
-            if str(exc).startswith(prefix):
-                items = ast.literal_eval(str(exc)[len(prefix):])
-                return energy_ledger(
-                    mat_path, ip, energy_tol=energy_tol, rope_power_tol=rope_power_tol, audited_equations=items
-                ), items
-            raise
-
-    try:
-        ledger, items = attempt(inst_path)
-        return ledger, items, False
-    except ValueError as exc:
-        if "Unsupported component array or conditional" in str(exc):
-            print(f"  [sollab_analysis.py friction] Unmodified instance rejected: {exc}")
-            norm_path = Path(inst_path).with_suffix(".norm.json")
-            unwrap_visualizer_conditions(inst_path, norm_path)
-            ledger, items = attempt(norm_path)
-            return ledger, items, True
-        raise
+def run_qualified_ledger(mat_path, inst_path, audit_case, *, energy_tol=1e-5):
+    items = EXPECTED_AUDITS[audit_case]
+    ledger = energy_ledger(
+        mat_path, inst_path, energy_tol=energy_tol, rope_power_tol=1e-8, audited_equations=items,
+    )
+    return dict(evidence="qualification", residual=float(np.max(np.abs(ledger.residual))),
+                audit_count=len(items))
 
 
 def require_initial_refusal(model, mat_path, diagnostic):
@@ -158,11 +121,8 @@ def test_control1(out_dir):
             )
 
         # Energy ledger check on default run (r=0.20)
-        ledger, items, used_workaround = run_audited_ledger(out / "spool_r20.mat", inst)
-        print(
-            f"  Ledger peak closure residual: {np.max(np.abs(ledger.residual)):.3e} J "
-            f"(audit items={len(items)}, workaround={used_workaround})"
-        )
+        ledger = run_qualified_ledger(out / "spool_r20.mat", inst, "RollingSpoolLowerTangent")
+        print("  Ledger:", ledger)
 
         # Also test animate=false condition representation in getModelInstance
         noanim_mo = out / "SpoolNoAnim.mo"
@@ -171,11 +131,10 @@ def test_control1(out_dir):
             inst_na = export_energy_instance(m_na, "SpoolNoAnim", out / "spool_noanim.instance.json")
             m_na.setSimulationOptions(stopTime=0.5, stepSize=0.002, tolerance=1e-10)
             m_na.simulate(resultfile=out / "spool_noanim.mat")
-            ledger_na, items_na, wa_na = run_audited_ledger(out / "spool_noanim.mat", inst_na)
-            print(
-                f"  animate=false ledger residual: {np.max(np.abs(ledger_na.residual)):.3e} J "
-                f"(audit items={len(items_na)}, workaround={wa_na})"
+            ledger_na = run_qualified_ledger(
+                out / "spool_noanim.mat", inst_na, "RollingSpoolLowerTangent",
             )
+            print("  animate=false ledger:", ledger_na)
 
         # Refusal check: low floor friction triggers initial algorithm assert
         mat_slip = out / "spool_slip.mat"
@@ -296,11 +255,8 @@ def test_control2(out_dir):
             )
 
         # Energy ledger on default k=30
-        ledger, items, used_workaround = run_audited_ledger(out / "dyn_k30.mat", inst)
-        print(
-            f"  Ledger peak closure residual: {np.max(np.abs(ledger.residual)):.3e} J "
-            f"(audit items={len(items)}, workaround={used_workaround})"
-        )
+        ledger = run_qualified_ledger(out / "dyn_k30.mat", inst, "SpringRedirectedRope")
+        print("  Ledger:", ledger)
 
 
 if __name__ == "__main__":
