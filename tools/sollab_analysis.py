@@ -207,7 +207,7 @@ planar = "PlanarMechanics."
 mb = "Modelica.Mechanics.MultiBody."
 world_class = planar + "PlanarWorld"
 mb_world_class = mb + "World"
-passive = {world_class, mb_world_class, planar+"Parts.Fixed", planar+"Parts.FixedTranslation",
+passive = {"Sollab.Mechanics.PointLinePort", world_class, mb_world_class, planar+"Parts.Fixed", planar+"Parts.FixedTranslation",
            planar+"Parts.FixedRotation", planar+"Joints.Prismatic", planar+"Joints.Revolute",
            rot+"Components.IdealGear", rot+"Components.IdealGearR2T",
            trans+"Components.Fixed", rot+"Components.Fixed",

@@ -339,6 +339,26 @@ Copy the [component models](../experiments/hybrid-events/Hybrid.mo) and [native 
 
 ---
 
+### Smooth point contact on a moving straight face
+
+Attach `Sollab.Mechanics.PointLinePort.line` at a point on the face, with local +x tangent and +y outward. Attach `point` directly to a body frame or use a native `FixedTranslation` to reach a material tip. Connect `datum` and `normal` to the a and b flanges of an MSL `ElastoGap(s_rel0=0)`. The gap is positive in free flight. The line extends infinitely in both directions. Each body retains its angular freedom. Two opposing ports on one carrier form the walls of a straight channel. Curved surfaces and finite edges require different geometry.
+
+The port projects the frame separation onto the rotating normal. Its derivative therefore includes the line's angular velocity. The line receives the opposite force at the projection of the point onto the line. Translating the application point along the normal leaves its moment unchanged. Total connector power vanishes. Count elastic storage and native `lossPower` in the attached law as in §10.
+
+For a linear spring (`n=1`) with constant projected inverse mass W, set `m_eff=1/W` and hold `d/sqrt(c*m_eff)` fixed when raising stiffness. MSL clips its damper force to the spring-force magnitude. Calibrate restitution with that clipped law or its normalized compression ODE, x″ = −x − clip(βx′,−x,x), x(0)=0, x′(0)=1, β=d/sqrt(c*m_eff). At first return to zero, e=−x′. At β=0.2 the verified e is 0.758629. Contact duration and penetration scale as 1/sqrt(c) for fixed approach speed and constant W. Measure the actual rebound when the effective mass varies during contact. Resolve each contact episode in both solver and output grid. Select Cartesian free-body states and give `ElastoGap.stateSelect` a lower priority when sweeping face orientation through vertical.
+
+[Moving wedge example](../Sollab/Examples/ObliqueWedgeImpact.mo) · [Fixed wall, incline, opposite walls and rotating-face verification](../experiments/planar-impact/verify.py)
+
+### Rough strike with retained bilateral constraints
+
+1. At contact freeze the pose, retain the hinge, guide or other bilateral constraints, and measure incoming relative material-point speeds u=(vn,vt), with vn<0. Apply equal and opposite normal/tangential efforts at the contact. Power into the mechanism is fn·vn + ft·vt. Expose both rates as outputs.
+2. Symbolically linearize with zero applied strike force. Select columns of B by effort names and rows of C by rate names. Require zero rate feedthrough and form W=C·B in that order. Check symmetry and positive mobility. The full-rank arrest trial solves W·J=(−(1+e)vn,−vt). Accept compressive Jn and |Jt|≤μ_J·Jn. If rows are dependent (e.g. a hinged rod tip against a fixed floor), check consistency and impulse indeterminacy before choosing a law.
+3. For sliding, let s be the direction of slip, h=(1,−μ_J·s), and J=h·[−(1+e)vn/(W_n·h)]. Require a positive denominator and compressive normal impulse. Check that outgoing slip agrees with the assumed direction. At zero incoming slip test feasible directions. Reject inadmissible candidates or ambiguous mode choices. At the cone boundary the two branches should agree. This is a specified instantaneous Newton restitution and impulse-cone model.
+4. Apply B·J to the selected state at fixed pose. Restart through the native initial conditions and check both relative speeds against u+W·J, dependent velocities, and the kinetic-energy change J·(u+W·J/2). Read support impulses from signed force-to-reaction feedthrough times J, or differences of unit-force support reactions at the same state. Remove bias loads. Check the supports using total momentum.
+5. If vn⁺>0 the bodies separate. For plastic normal entry with zero slip, evaluate the free relative acceleration at the **post** state and solve W·(N,T)=−a_free. Require N≥0 and reserve μ_s N−|T|≥0 for sustained sticking, then initialize the supported continuation. A negative reserve requires a different continuous mode. For nonzero slip test the sliding contact law and normal feasibility.
+
+The guided disk gives rail impulses −8 N·s (arrest) and −129/26 N·s (slide), meeting at μ_J=12/41. In the [hinged arm and sliding cart](../experiments/planar-impact/RodOnCart.mo), W=[[0.64,0.48],[0.48,0.86]] per kg. For u=(−1.6,−1.6) m/s and e=0 the threshold is 8/19. On arrest, the supported state requires (N,T)=(9.25,1) N with the fixture's gravity and drive. At μ_s=0.15 it has 0.3875 N in reserve. At μ_s=0.08 the deficit is 0.26 N.
+
 ## 13. 1-D Open-System Variable-Mass Mechanics (`Sollab.Mechanics.OpenMass1D`)
 
 Use `Sollab.Mechanics.OpenMass1D` whenever mass enters or leaves a 1-D translational control volume (finite-burn rockets, braking thrusters, swept accretion in stationary or moving ambient media) while composing directly with standard MSL `Translational` components (`Spring`, `Damper`, `Force`, `Mass`, `Fixed`) via `flange_a` and `flange_b`.
