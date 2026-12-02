@@ -11,7 +11,7 @@ sys.path.insert(0, str(HERE.parents[1] / "tools"))
 from native_toolchain import OM, PM, PROFILE, environment
 from sollab_analysis import export_energy_instance
 
-CASES = "Supported MovingSupported Flight MovingFlight RadialLatch MovingLatch RadialGap MovingGap Pair WheelReset WheelGap WheelProbe WheelApproach Floor".split()
+CASES = "Supported MovingSupported Flight MovingFlight RadialLatch MovingLatch RadialGap MovingGap TetherLatch Pair WheelReset WheelGap WheelProbe WheelApproach Floor".split()
 
 
 def build(args):

@@ -91,12 +91,47 @@ package Hybrid
   equation
     connect(latch.flange_a,radial.flange_a);
     latch.f_normalized=if released then 0 else 1;
-    when N<=0 then released=true; end when;
+    when not pre(released) and N<=0 then released=true; end when;
   end RadialLatch;
 
   model MovingLatch
     extends RadialLatch(final moving=true);
   end MovingLatch;
+
+  model TetherLatch
+    "Negative control: one-way radial latch on an inward tether must refuse r > L after release."
+    parameter Real g = 9.81, L = 1.0, m = 1.0;
+    parameter Real v0SqOverGL = 3.0, releaseTol = 0.0, stretchTol = 1e-6;
+    parameter Boolean guardTether = true;
+    final parameter Real v0 = sqrt(v0SqOverGL * g * L);
+    inner P.PlanarWorld planarWorld(enableAnimation=false, constantGravity={0,-g});
+    P.Parts.Fixed pivot;
+    P.Joints.Revolute swing(phi(start=0,fixed=true), w(start=v0/L,fixed=true));
+    P.Joints.Prismatic radial(r={0,-1}, useFlange=true, s(start=L,fixed=true), v(start=0,fixed=true));
+    P.Joints.Revolute bearing;
+    P.Parts.Body bob(m=m, I=0, phi(start=0,fixed=true), w(start=0,fixed=true));
+    T.Brake latch(fn_max=500, cgeo=1);
+    discrete Boolean released(start=false, fixed=true);
+    discrete Boolean escaped(start=false, fixed=true);
+    discrete Real tRelease(start=-1.0, fixed=true);
+    Real tension = {-sin(swing.phi), cos(swing.phi)}*bob.f;
+  equation
+    connect(pivot.frame, swing.frame_a);
+    connect(swing.frame_b, radial.frame_a);
+    connect(radial.frame_b, bearing.frame_a);
+    connect(bearing.frame_b, bob.frame_a);
+    connect(latch.flange_a, radial.flange_a);
+    latch.f_normalized = if released then 0 else 1;
+    when not pre(released) and tension <= releaseTol then
+      released = true;
+      tRelease = time;
+    end when;
+    when released and radial.s > L + stretchTol then
+      escaped = true;
+    end when;
+    assert(not guardTether or not escaped,
+      "TetherLatch: radial one-way latch escaped past r = L (not a unilateral tether)");
+  end TetherLatch;
 
   model Pair
     T.Mass a(m=1.7,s(start=-0.27,fixed=true),v(start=2.7,fixed=true));
