@@ -2,6 +2,8 @@
 
 Owner-approved direction (initial vision 2026-12-01, PR #1 `3ed114d`; consolidated three-reviewer roadmap approved 2026-12-01).
 
+The [capability inventory](CAPABILITIES.md) records implemented regimes, evidence and limits.
+
 > Sollab is an open-source (BSD-3-Clause) enhancement ecosystem for Modelica and OpenModelica, designed to enable scientifically reliable, composable, interactive and LLM-authorable physics investigations, initially focused on JEE-level physics. It maximizes reuse of existing libraries and native OpenModelica capabilities while minimizing custom infrastructure and recurring LLM work.
 
 JEE physics is the initial proving ground, not a ceiling on physics or the Modelica language.
