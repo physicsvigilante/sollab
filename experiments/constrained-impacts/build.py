@@ -22,6 +22,8 @@ def build(root, mode, case):
         f'setCommandLineOptions("--linearizationDumpLanguage=python{flag}");',
         f'buildModel({case},stopTime=0.001,numberOfIntervals=10,outputFormat="csv");',
     ]
+    if case == "BeforeCapture":
+        mos.insert(3, f'loadFile("{(HERE / "RetainedCapture.mo").as_posix()}");')
     if case == "TwoPorts":
         mos.insert(3, f'loadFile("{(HERE / "TautPair.mo").as_posix()}");')
     (dest / "build.mos").write_text("\ngetErrorString();\n".join(mos)+"\ngetErrorString();")
@@ -35,6 +37,8 @@ def build(root, mode, case):
 
 
 if __name__ == "__main__":
+    for case in ("RailDisk", "BeforeCapture", "RetainedCapture"):
+        build(Path(sys.argv[1]).resolve(), "symbolic", case)
     for mode in ("symbolic", "numeric"):
         for case in ("HingedRod", "TautPair", "TwoPorts"):
             build(Path(sys.argv[1]).resolve(), mode, case)
