@@ -275,7 +275,7 @@ class OMCRunner:
             bool(m_eq) and int(m_eq.group(1)) == int(m_eq.group(2)) and int(m_eq.group(1)) > 0
         )
         balanced = ("completed successfully" in chk_out) and eq_balanced and ("Error:" not in chk_out)
-        zero_warnings = (chk_err == "") and ("Warning:" not in chk_out)
+        zero_warnings = bool(m_out and m_err) and proc.returncode == 0 and not chk_err and "Warning:" not in (out + proc.stderr)
         return {
             "balanced": balanced,
             "zero_warnings": zero_warnings,

@@ -23,6 +23,7 @@ import argparse
 import json
 import math
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -194,10 +195,14 @@ ORACLE_TABLES: dict[str, dict[str, Any]] = load_oracle_tables()
 
 
 def _semantic_mode(scenario_id: str, row: dict[str, float]) -> str:
-    m = int(round(row["frictionMode"]))
-    lk = bool(round(row["isLocked"]))
+    m = row.get("frictionMode")
+    lk = row.get("isLocked")
+    if lk not in (0, 1) or m not in (-1, 0, 1, 2):
+        return "invalid"
     if scenario_id.startswith("CS2"):
-        return "roll" if (m == 0 and lk) else "slip"
+        if m == 0 and lk:
+            return "roll"
+        return "slip" if m in (-1, 1) and not lk else "invalid"
     if m == 1:
         return "forward"
     if m == -1:
@@ -206,9 +211,11 @@ def _semantic_mode(scenario_id: str, row: dict[str, float]) -> str:
         if lk:
             return "stuck"
         acc_col = "a_s" if scenario_id == "CS1a" else "a_x"
-        acc = row[acc_col]
+        acc = row.get(acc_col, math.nan)
+        if not math.isfinite(acc):
+            return "invalid"
         return "forward" if acc > 0.0 else ("backward" if acc < 0.0 else "stuck")
-    return f"mode_{m}"
+    return "free"
 
 
 def _compare_scalar(actual: float, expected: float, *, rtol: float, atol: float) -> tuple[bool, float, float, float]:
@@ -310,6 +317,17 @@ def compare_against_oracles(
                 "tol": t_tol,
                 "ok": ev_ok,
             })
+
+    # A nearest event match alone can miss an extra stick/slip transition.
+    observed_modes = []
+    for event in events:
+        mode = _semantic_mode(scenario_id, event["post"])
+        if not observed_modes or mode != observed_modes[-1]:
+            observed_modes.append(mode)
+    expected_modes = [chks[0]["mode"]] + [e["to_mode"] for e in ev_specs if e["kind"] == "internal"]
+    if scenario_id.startswith("CS1b"):
+        expected_modes.append("free")  # Free at lift-off
+    all_ok = all_ok and observed_modes == expected_modes
 
     # 2. Sample & compare EVERY checkpoint in checkpoints.md
     oracle_t0 = chks[0]
@@ -448,6 +466,8 @@ def compare_against_oracles(
         "n_probes": probe_count,
         "worst_tol_ratio": worst_overall_ratio,
         "events": event_results,
+        "observed_modes": observed_modes,
+        "expected_modes": expected_modes,
         "worst_by_var": worst_by_var,
         "checkpoints": checkpoint_results,
     }
@@ -980,16 +1000,20 @@ def main() -> int:
     ap.add_argument(
         "--workdir",
         type=Path,
-        required=True,
+        default=None,
     )
     ap.add_argument(
         "--export-dir",
         type=Path,
-        required=True,
+        default=None,
     )
     ap.add_argument("--tolerance", type=float, default=1e-11)
     args = ap.parse_args()
 
+    if args.workdir is None or args.export_dir is None:
+        scratch = Path(tempfile.mkdtemp(prefix="sollab-phase2b-"))
+        args.workdir = args.workdir or scratch / "work"
+        args.export_dir = args.export_dir or scratch / "exports"
     appdata = args.appdata if args.appdata and args.appdata.exists() else None
     runner = OMCRunner(args.omc, args.planar, args.sollab, args.workdir, appdata=appdata)
     print(f"Running Sollab Phase 2B qualification on {runner.version}")
