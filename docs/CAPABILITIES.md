@@ -1,6 +1,6 @@
 # Sollab capability inventory
 
-Scope at consolidated baseline `7e3a6a4`. Each row names a worked case and the evidence for its stated regime. **Dual** means native results on OpenModelica 1.27.1 and 1.28-dev. **Dev** means a native investigation on 1.28-dev. **Source** identifies a shipped interface. Browser evidence applies to the specific earlier snapshot in §7.
+Scope at `main` `f462df6` plus the Theme A/B/C work on `lab/integration-abc` (see §6–§7 for verification levels). Each row names a worked case and the evidence for its stated regime. **Dual** means native results on OpenModelica 1.27.1 and 1.28-dev. **Dev** means a native investigation on 1.28-dev. **Source** identifies a shipped interface. Browser evidence applies to the specific earlier snapshot in §7.
 
 ## 1. Supported physical regimes
 
@@ -79,7 +79,7 @@ Use mech_sb as an independent oracle for a matching supported scene, comparing p
 | M1 — Dual | 29/29 rope qualification cases on each runtime, including analytic mechanics, geometry, visualization and intentional refusals. [Suite and case results][m1] |
 | Phase 2A — Dual | 7/7 on each runtime for plank slip/roll, rod reactions and elastic impact, including parameter overrides, animation invariance and refusal controls. [Suite and case results][m2] |
 | Phase 2B — Dual | Rope/friction/rolling composition, event times, refusal and animation checks passed on both runtimes. The independent 1.28-dev rerun passed 51 oracle checkpoints. [Integration report §3][p2] |
-| M3 and later investigations — Dev | M3 equilibrium, spectra, sweeps and ledger checks, 12 §11 assemblies and refusal controls, impact/release and constrained restarts, both practice surveys, orbit and mass-flow investigations. Promoted conic/open-mass checks and the partial ledger-extension run are recorded in the integration assessment identified in §6. [M3][m3], [M4][m4], [hybrid][hybrid], [mobility][jump], [survey 1][practice], [survey 2][practice2], [orbits and mass flow][orbit] |
+| M3 and later investigations — Dev | M3 equilibrium, spectra, sweeps and ledger checks, 12 §11 assemblies and refusal controls, impact/release and constrained restarts, both practice surveys, orbit and mass-flow investigations. Promoted conic/open-mass checks pass, and the ledger-extension regression is tracked and complete (8 positive and 8 negative controls, §6). The practice surveys propagate failed checks. Ledger checks with reviewed audit lists report qualification evidence, and automatic audit probes report exploratory results. [M3][m3], [M4][m4], [hybrid][hybrid], [mobility][jump], [survey 1][practice], [survey 2][practice2], [orbits and mass flow][orbit] |
 | Browser — pinned WASM | 10/10 examples from `4506c34` on the recorded 1.28 browser build. Browser qualification of the consolidated package remains open. [Build identity and model matrix][wasm] |
 
 [m1]: ../tests/m1_planar_rope/README.md

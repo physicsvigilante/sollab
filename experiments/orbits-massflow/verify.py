@@ -397,9 +397,12 @@ def verify_all() -> None:
                     stop_time=10.0, step_size=0.05, tolerance=1e-10,
                     overrides={"m_dot_burn": 2.0},
                 )
-                raise AssertionError("Sub-TWR run should have failed initialization assertion")
-            except RuntimeError:
+            except RuntimeError as exc:
+                assert "Thrust T_nom is below initial weight m0*g (no free liftoff)." in str(exc), str(exc)
+                assert "The initialization finished successfully" not in str(exc), str(exc)
                 print("  Sub-TWR liftoff refusal (m_dot_burn=2.0, TWR=0.54): REFUSED cleanly at init")
+            else:
+                raise AssertionError("Sub-TWR run unexpectedly succeeded")
 
             # SweptAccretion1D (stationary medium)
             m0_a, A_a, rho_a, v0_a = 2.0, 0.05, 0.4, 20.0
@@ -513,27 +516,30 @@ end VisProbes;
             import json
             from sollab_analysis import _audit_items
 
-            for cls, mat_path in [
-                ("VisProbes.Off", mat_off),
-                ("VisProbes.PlanarOff", mat_poff),
-                ("Orbits.TangentialBurnMultiBody", mat_a),
-                ("OpenMass.VerticalBurnWithDrag1D", mat_rd),
+            for cls, mat_path, expected in [
+                ("VisProbes.Off", mat_off, "Energy closure exceeds tolerance"),
+                ("VisProbes.PlanarOff", mat_poff, "Unsupported component centralGravity"),
+                ("Orbits.TangentialBurnMultiBody", mat_a, "Unsupported component array or conditional orbitView"),
+                ("OpenMass.VerticalBurnWithDrag1D", mat_rd, "Unsupported component vehicle (OpenMass.OpenMass1D)"),
             ]:
                 inst_path = scratch / f"{cls}.instance.json"
                 export_energy_instance(session, cls, inst_path)
-                # First check default refusal (equation audit gate)
                 try:
                     energy_ledger(mat_path, inst_path, energy_tol=1e-6, rope_power_tol=1e-8)
-                    raise AssertionError(f"{cls}: expected default refusal")
                 except ValueError as exc:
-                    print(f"  {cls} [default]: REFUSED -> {str(exc).splitlines()[0][:120]}")
-                # Next pass audited items to expose the exact component-class refusal gate
+                    assert str(exc).startswith("Equation audit mismatch."), str(exc)
+                    print(f"  {cls}: REFUSED by equation audit")
+                else:
+                    raise AssertionError(f"{cls}: unaudited assembly unexpectedly accepted")
+                # Bypass the audit to test the specific downstream refusal.
                 req = tuple(_audit_items(json.loads(inst_path.read_bytes())))
                 try:
                     energy_ledger(mat_path, inst_path, energy_tol=1e-6, rope_power_tol=1e-8, audited_equations=req)
-                    raise AssertionError(f"{cls}: expected component-class refusal")
                 except ValueError as exc:
-                    print(f"  {cls} [post-audit]: REFUSED -> {str(exc).splitlines()[0][:140]}")
+                    assert str(exc).startswith(expected), str(exc)
+                    print(f"  {cls} [post-audit]: REFUSED -> {exc}")
+                else:
+                    raise AssertionError(f"{cls}: expected {expected}")
 
             print("\nALL VERIFICATIONS PASSED.")
         finally:
