@@ -1,6 +1,6 @@
 # Sollab capability inventory
 
-Scope at `main` `757e39c`: the reviewed baseline `f462df6` plus Themes A–C, the review corrections, the promoted impact and capture fixtures, practice batch 3, fail-closed override checks, declared event-balance checks and the authoring pilot (see §6–§7 for verification levels). Each row names a worked case and the evidence for its stated regime. **Dual** means native results on OpenModelica 1.27.1 and 1.28-dev. **Dev** means a native investigation on 1.28-dev. **Source** identifies a shipped interface. Browser evidence applies to the specific earlier snapshot in §7.
+Scope at `main` `cf185d7`: the reviewed baseline `f462df6` plus Themes A–C, the review corrections, the promoted impact and capture fixtures, practice batch 3, fail-closed override checks, declared event-balance checks, the authoring pilots, closure of review finding P1, the first complete teaching investigation and browser requalification (see §6–§7 for verification levels). Each row names a worked case and the evidence for its stated regime. **Dual** means native results on OpenModelica 1.27.1 and 1.28-dev. **Dev** means a native investigation on 1.28-dev. **Source** identifies a shipped interface. Browser evidence applies to the specific earlier snapshot in §7.
 
 ## 1. Supported physical regimes
 
@@ -49,6 +49,14 @@ Scope at `main` `757e39c`: the reviewed baseline `f462df6` plus Themes A–C, th
 | §14 Topology changes | Terminate at the physical boundary, map and audit the jump, then verify the successor's first native row with `phase_transfer`. For capture on an existing guide, impose the retained rows with the new row. |
 | §15 Circular track and corners | Use the measured normal reaction and material slip for curved friction. Check footprint margin, corner tipping and sliding-corner release into flight. |
 
+### Complete teaching investigations
+
+A teaching investigation poses a question, has the student predict the outcome, runs a native component-composed model, reads named native observables, derives the governing relations and validity inequalities, and refuses to continue past the regime boundary. A fail-closed verifier brackets the predicted boundaries.
+
+| Investigation | What the student predicts and checks |
+|---|---|
+| [Arm–cart sticking interval](../experiments/investigation-armcart/README.md) | The admissible drive interval −40μs/(4−3μs) ≤ F ≤ 40μs/(4+3μs), with no lower bound for μs ≥ 4/3. Contact forces are read from a native material-point pin. The derivation agrees with mech_sb's independent exact result. 41 native runs bracket both ends to ±10⁻⁴ N, and there are refusal and negative controls. |
+
 ## 4. Library components
 
 | Shipped interface (Source) | Purpose |
@@ -91,7 +99,7 @@ Use mech_sb as an independent oracle for a matching supported scene, comparing p
 | Override effectiveness — Dev | Harnesses that apply `-override` check both the runtime log (`require_overrides_applied`) and the **effective** parameter values read back from the result file (`require_effective_overrides`). In the tracked control OMC exits 0 after recording `derived = 4` for a requested 99, and the verifier exits 1. |
 | Authoring pilot | Fresh isolated LLM sessions authored five frozen held-out problems. The **preregistered** arm (Sollab `b0a80b8`) passed 1/5 on the first attempt and 5/5 within three iterations. All first-attempt failures were component API naming errors; there were no physics errors. The **exploratory** arm (`90f1969`, declared before running) passed 5/5 on the first attempt. [Pilot report](AUTHORING-PILOT.md). |
 | Scaling — not measured | No claim for large rope networks (for example 100 pulleys). Measure on a real larger system before changing any algorithm. |
-| Browser — pinned WASM | 10/10 examples from `4506c34` on the recorded 1.28 browser build. Browser qualification of the consolidated package remains open. [Build identity and model matrix][wasm] |
+| Browser — pinned WASM | 10/10 examples from `4506c34` on the recorded 1.28 browser build. On 2026-12-03 four current cases from `4b9f98e` were requalified on the hash-verified, self-hosted archive: rope friction, `PointLinePort` contact, a guarded fall, and impact plus slip-to-roll. Each case checked default and changed parameters with effective values read back and matched desktop results within stated tolerances, and the scenes rendered and could be scrubbed. Continuous playback on real tablets and phones awaits the owner checklist. Python-driven multi-phase orchestration does not run in the browser. [Requalification §11][wasm] |
 
 [m1]: ../tests/m1_planar_rope/README.md
 [m2]: ../tests/m2_jee_mechanics/README.md
