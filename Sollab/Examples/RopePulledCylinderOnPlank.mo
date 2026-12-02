@@ -279,7 +279,7 @@ equation
       Sollab(version = "0.1.0"),
       PlanarMechanics(version = "1.7.0"),
       Modelica(version = "4.1.0")),
-    experiment(StartTime = 0, StopTime = 2.0, Interval = 0.001, Tolerance = 1e-10),
+    experiment(StartTime = 0, StopTime = 2.0, Interval = 0.001, Tolerance = 1e-11),
     Documentation(info = "<html>
 <p>Phase 2B composition-seam model CS2: rolling/slipping solid cylinder on a freely moving
 finite plank, pulled at its axle by a horizontal <code>PlanarRope</code> over a fixed pulley

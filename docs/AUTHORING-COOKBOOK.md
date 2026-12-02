@@ -105,3 +105,36 @@ The `Sollab` library transfers **unchanged** to official browser OpenModelica (`
 3. **Preserve clean root-level `Sollab/` ZIP packaging:** Keep `Sollab/package.mo` at the top level of `Sollab/` so an unchanged `Sollab.zip` imports directly via `OMEdit-qt` → `File → Open Model/Library File(s)`.
 4. **Keep sweepable scalar parameters free of `Evaluate = true`, and keep `animate` switchable (`Evaluate = true`):** Exposing scalar parameters without `Evaluate = true` enables `~240 ms` warm browser `resimulate` and Variables Browser spinboxes; keeping `parameter Boolean animate = true annotation(Evaluate = true);` cuts large multi-assembly browser `SimCode` compilation by up to `6.7×` when `animate = false` and keeps `getSimulationResultVariables` under the built-in Assistant's `60,000`-character tool cap.
 5. **Keep standard native visualizers (`shapeType = "spring"` in `SpringView`) and target `1.28` `OMEdit-qt`:** Do not degrade `SpringView` to work around web `Simulator`'s simplified Three.js cylinder fallback (`anim/animation.js`); use `OMEdit-qt` WASM (`playground.openmodelica.org/1.28/` or an archived `OpenModelicaCompiler-web-1.28.zip` served via its bundled `coi_server.py`) for full Qt Quick 3D fidelity, and avoid `/latest/` while the upstream `rt_host_lin_solve` WASM-JIT `LinkError` persists.
+
+---
+
+## 7. Multi-Domain Composition Recipes & Observed Pitfalls (Phase 2B)
+
+Proven pure-component composition patterns (zero hand-written equations of motion) for bridging `PlanarMechanics`, `PlanarRope`, and 1-D MSL friction/rolling chains.
+
+### 7.1 Reusable Composition Recipes
+
+1. **Load-dependent Coulomb friction (`Prismatic` normal reaction → MSL `Brake`):**
+   - Connect `Prismatic(useFlange = true)` (`flange_a`, `support`) to `Translational.Components.Brake(useSupport = true, useHeatPort = true)` with `cgeo = 1.0`, `mu_pos = [0, mu_k; 1, mu_k]`, `peak = mu_s / mu_k`, and a positive reference scale `fn_max` (e.g., `m * g`).
+   - Measure the outward normal reaction exerted *on* `frame_b` directly from the prismatic guide's transverse cut force: `N = (-frame_b.fx)*(-e0[2]) + (-frame_b.fy)*e0[1]` (on a horizontal `+x` rail, simply `N = -frame_b.fy`), and wire `brake.f_normalized = N / fn_max`. `Brake` computes `fn = fn_max * f_normalized` without clamping `f_normalized` to `[0, 1]`; the signed friction force acting *on* the sliding body along `+e0` is `-brake.f`.
+   - **`fn <= 0` "free" pitfall:** When `N <= 0`, `Brake` enters `mode == Free` (`f = 0`) while the bilateral `Prismatic` still holds the body on the surface with a tensile reaction `N < 0`. Always pair `Brake` with explicit unilateral normal-force refusals (`N > 0` at initialization and `when N <= 0` at runtime).
+2. **Nested `Prismatic` for relative motion on a moving body:**
+   - Mount a child `Prismatic(useFlange = true)` directly on a moving parent `Prismatic.frame_b` (optionally through a geometric offset `FixedTranslation(animate = false)`).
+   - `childRail.s` is then natively the relative coordinate (`x_child - x_parent`), and the prismatic cut-force balance (`frame_a.f + frame_b.f = 0`) automatically delivers equal-and-opposite tangential forces (`+f` on the child, `-f` on the moving parent) without writing reaction equations.
+3. **Carrying the 1-D rolling/slip chain into a `PlanarMechanics` frame tree:**
+   - Chain `parentRail -> [FixedTranslation] -> childRail(useFlange = true) -> childSpin(useFlange = true) -> childBody`, then bridge the two flanges with `Rotational.Components.IdealGearR2T(ratio = +1/R, useSupportT = true)` (`childSpin.flange_a -> flangeR`, `childRail.flange_a -> supportT`) driving `Translational.Components.SupportFriction(useSupport = false, useHeatPort = true)` (`flangeT -> flange_a`).
+   - Because `childRail.s` is already relative to the carrier, `contact.v` equals the exact material contact-point slip velocity `u = v_child + R*omega - v_parent`, `SupportFriction` locks natively into pure rolling (`mode == 0`) with zero manual mode equations, and a `PlanarRope` can connect directly to the axle frame (`childRail.frame_b`).
+4. **Refusal-guard pattern (initialization + runtime, `stopOnRefusal` switchable):**
+   - Put initialization guards in a single **`initial algorithm`** block so assertions execute in guaranteed sequential order (e.g., geometric and well-posedness checks before `assert(N > 0)`), and avoid `==` on `Real` in non-function contexts (write `not (v0 > 0.0 or v0 < 0.0)` instead of `v0 == 0.0`).
+   - For runtime boundary/unilateral guards, latch `discrete Boolean refusedX(start = false, fixed = true)` inside `when <cond> then refusedX = true; if stopOnRefusal then terminate("..."); end if; end when;` (`parameter Boolean stopOnRefusal = true annotation(Evaluate = true);`), place `assert(stopOnRefusal or not refusedX, "...")` **outside** `when` (required for fail-closed behaviour on OMC `1.27.1`), and latch `t_refusal` on first trigger.
+5. **Unilateral well-posedness under load-dependent friction (general lesson):**
+   - A bilateral guide (`Prismatic`) plus a tangential friction state machine (`Brake`/`PartialFriction`) imposes `a_n = 0` and resolves tangential mode switching, but does **not** solve normal complementarity (`0 <= a_n ⟂ N >= 0`). Whenever friction feeds back into a load-dependent normal force (Painlevé-like algebraic loops), the bilateral solve can produce `N > 0` and `T > 0` while silently hiding a second lift-off solution (non-uniqueness) or sitting on a singular/inconsistent contact.
+   - Derive the problem-specific unilateral normal-complementarity indicator `D` (proportional to `∂a_n/∂N` in the active sliding direction), expose it as a diagnostic observable, and refuse `D <= 0` while sliding both in `initial algorithm` (before `assert(N > 0)`, with a tiny positive floor such as `1e-12 * m` to catch exact `D = 0` boundaries despite floating-point rounding) and at runtime.
+
+### 7.2 Observed Solver & Visualizer Pitfalls
+
+| Pitfall | Mechanism & Mitigation |
+|---|---|
+| **`PlanarRope.animateKinematicSpin = true` perturbs step control** | Enabling kinematic sheave spin adds continuous ODE states `der(phi_vis[k])` only when `animate = true`, altering DASSL's error-norm scaling and breaking exact `animate = false` invariance (up to `~3e-6 N` drift across stick-slip reversals). Keep `animateKinematicSpin = false` by default. |
+| **`SpringView` missing `noEvent`** | `Sollab.Visualizers.SpringView` uses `max(rawL, 1e-6)` and `if rawL > 1e-6` without `noEvent(...)`, registering extra DASSL zero-crossing slots when `animate = true` that can slightly shift event timestamps (`~1e-11 s`). Wrap purely visual clamps/branches in `noEvent(...)` in custom visualizers. |
+| **`HeatCapacitor.T` `nominal = 300 K` scaling** | `SI.Temperature` has default `nominal = 300 K`, so DASSL scales friction-calorimeter integration error by `300 * Tolerance` (`~1.5e-6 J` drift at `Tolerance = 1e-9`). Overriding `T(nominal = 1.0)` alone triggers an OMC alias-nominal conflict warning against `port.T`; instead keep default `nominal` and use `Tolerance = 1e-10`–`1e-11` for zero warnings and `< 1e-7 J` energy-budget drift. |

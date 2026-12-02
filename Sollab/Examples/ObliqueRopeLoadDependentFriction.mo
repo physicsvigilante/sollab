@@ -141,17 +141,33 @@ model ObliqueRopeLoadDependentFriction
     "Total mechanical energy + cumulative friction heat";
   SI.Length L_rope = rope.L_total "Total geometric rope length";
   SI.Length L_rope_drift = rope.L_total - rope.L0 "Rope geometric length drift";
+  Real j_active =
+    if frictionMode == 1 then 1.0
+    elseif frictionMode == -1 then -1.0
+    elseif noEvent(v_x > 0.0) then 1.0
+    elseif noEvent(v_x < 0.0) then -1.0
+    else (if noEvent(rope.u[1, 1] >= 0.0) then 1.0 else -1.0)
+    "Active sliding direction (+1 forward, -1 backward; unique pull-onset direction sign(c) at rest)";
+  SI.Mass D = m_block + M_hang * rope.u[1, 1] * (rope.u[1, 1] + j_active * mu_k * rope.u[1, 2])
+    "Unilateral contact well-posedness indicator D = m + M*c*(c + j*mu_k*b) for active sliding direction";
 
   // --- Refusal latches ---
   discrete Boolean refusedNormal(start = false, fixed = true);
   discrete Boolean refusedSlack(start = false, fixed = true);
   discrete Boolean refusedTableEdge(start = false, fixed = true);
+  discrete Boolean refusedWellPosedness(start = false, fixed = true);
   discrete SI.Time t_refusal(start = -1.0, fixed = true);
 
-initial equation
+initial algorithm
   assert(mu_s >= mu_k, "ObliqueRopeLoadDependentFriction: mu_s must be >= mu_k");
   assert(x0 < 0.0, "ObliqueRopeLoadDependentFriction: initial block position x0 must be < 0");
-  assert(N > 0.0, "ObliqueRopeLoadDependentFriction: initial normal force N must be strictly positive");
+  assert(
+    not (v0 > 0.0 or v0 < 0.0) or D > 1e-12 * m_block,
+    "ObliqueRopeLoadDependentFriction: Refusal at initialization - ill-posed unilateral contact (sliding with well-posedness indicator D <= 0; D = "
+    + String(D) + " kg)");
+  assert(N > 0.0,
+    "ObliqueRopeLoadDependentFriction: initial normal force N must be strictly positive (N = "
+    + String(N) + " N)");
 
 equation
   // Mechanical connections
@@ -196,7 +212,18 @@ equation
   assert(stopOnRefusal or not refusedTableEdge,
     "ObliqueRopeLoadDependentFriction: Refusal - block crossed x = 0 under pulley");
 
-  when {N <= 0.0, T <= 0.0, x >= 0.0} then
+  when (frictionMode == 1 or frictionMode == -1) and D <= 0.0 then
+    refusedWellPosedness = true;
+    if stopOnRefusal then
+      terminate("ObliqueRopeLoadDependentFriction: Refusal - ill-posed unilateral contact during sliding (well-posedness indicator D <= 0, D="
+        + String(D) + " kg)");
+    end if;
+  end when;
+  assert(stopOnRefusal or not refusedWellPosedness,
+    "ObliqueRopeLoadDependentFriction: Refusal - ill-posed unilateral contact during sliding (well-posedness indicator D <= 0, D="
+    + String(D) + " kg)");
+
+  when {N <= 0.0, T <= 0.0, x >= 0.0, (frictionMode == 1 or frictionMode == -1) and D <= 0.0} then
     t_refusal = if pre(t_refusal) < 0.0 then time else pre(t_refusal);
   end when;
 
@@ -205,13 +232,18 @@ equation
       Sollab(version = "0.1.0"),
       PlanarMechanics(version = "1.7.0"),
       Modelica(version = "4.1.0")),
-    experiment(StartTime = 0, StopTime = 2.0, Interval = 0.001, Tolerance = 1e-10),
+    experiment(StartTime = 0, StopTime = 2.0, Interval = 0.001, Tolerance = 1e-11),
     Documentation(info = "<html>
-<p>Phase 2B composition-seam model CS1b: oblique rope pull on a rough horizontal table with
+<p>Phase 2B composition-seam model CS1b/CS1c: oblique rope pull on a rough horizontal table with
 varying rope angle <code>beta</code> and dynamic normal-load-dependent Coulomb friction.</p>
 <p>Composes <code>PlanarMechanics</code> (<code>Fixed</code>, <code>Prismatic(useFlange=true)</code>,
 <code>Body</code>), <code>Sollab.Ropes.PlanarRope</code>, and MSL 4.1.0
 <code>Translational.Components.Brake</code> with its normal-force input driven directly by
 the prismatic guide's normal constraint reaction <code>N = -tableRail.frame_b.fy</code>.</p>
+<p>Monitors the reconciled unilateral contact well-posedness indicator
+<code>D = m_block + M_hang*c*(c + j*mu_k*b)</code> for the active sliding direction
+<code>j</code> (using rope span unit tangent <code>(c, b) = rope.u[1, :]</code>) and refuses
+ill-posed states (<code>D &lt;= 0</code> while sliding) both at initialization (CS1c-init,
+CS1c-singular) and at runtime.</p>
 </html>"));
 end ObliqueRopeLoadDependentFriction;

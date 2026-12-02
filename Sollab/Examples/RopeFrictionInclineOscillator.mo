@@ -232,7 +232,7 @@ equation
       Sollab(version = "0.1.0"),
       PlanarMechanics(version = "1.7.0"),
       Modelica(version = "4.1.0")),
-    experiment(StartTime = 0, StopTime = 6.0, Interval = 0.002, Tolerance = 1e-10),
+    experiment(StartTime = 0, StopTime = 6.0, Interval = 0.002, Tolerance = 1e-11),
     Documentation(info = "<html>
 <p>Phase 2B composition-seam model CS1a: rope-coupled Coulomb oscillator on a rough incline
 with rope parallel to the incline (constant normal load <code>N = m*g*cos(theta)</code>).</p>

@@ -270,7 +270,11 @@ class OMCRunner:
         m_err = re.search(r'__CHK_ERR__\s*"(.*?)"\s*__CHK_ERR_END__', out, re.S)
         chk_out = m_out.group(1).strip() if m_out else out
         chk_err = m_err.group(1).strip() if m_err else ""
-        balanced = ("completed successfully" in chk_out) and ("balanced" in chk_out) and ("Error:" not in chk_out)
+        m_eq = re.search(r"(\d+)\s+equation\(s\)\s+and\s+(\d+)\s+variable\(s\)", chk_out)
+        eq_balanced = ("globally balanced" in chk_out) or (
+            bool(m_eq) and int(m_eq.group(1)) == int(m_eq.group(2)) and int(m_eq.group(1)) > 0
+        )
+        balanced = ("completed successfully" in chk_out) and eq_balanced and ("Error:" not in chk_out)
         zero_warnings = (chk_err == "") and ("Warning:" not in chk_out)
         return {
             "balanced": balanced,
@@ -338,7 +342,7 @@ class OMCRunner:
         self,
         exe: Path,
         tag: str,
-        override: str,
+        override: str = "",
         *,
         stop_time: float | None = None,
         step_size: float | None = None,
@@ -346,11 +350,14 @@ class OMCRunner:
         mat_out = self.workdir / f"{tag}_res.mat"
         if mat_out.exists():
             mat_out.unlink()
-        cmd = [str(exe), f"-override={override}", f"-r={mat_out}"]
+        cmd = [str(exe)]
+        if override:
+            cmd.append(f"-override={override}")
+        cmd.append(f"-r={mat_out}")
         if stop_time is not None:
-            cmd.append(f"-stopTime={stop_time}")
+            cmd.append(f"-stopTime={stop_time:.15g}")
         if step_size is not None:
-            cmd.append(f"-stepSize={step_size}")
+            cmd.append(f"-stepSize={step_size:.15g}")
         proc = subprocess.run(cmd, cwd=str(self.workdir), capture_output=True, text=True, env=self.env, timeout=60)
         return {
             "success": proc.returncode == 0 and mat_out.exists(),
