@@ -291,3 +291,36 @@ No architectural changes to `Sollab`'s Modelica design are needed. The following
 - **Status:** Accepted and concluded on 2026-12-02 (`research/wasm-browser-compat`).
 - **Carry-forward:** Include these experimental findings and documented limitations (upstream `/latest/` regression, `Simulator` `SpringView` cylinder fallback, tablet/phone ergonomics and WASM memory footprint, `SimCode` visualizer scaling, and Assistant `60 KB` / missing load-save-animation tool gaps) in the forthcoming comprehensive `Sollab` report for the `mech_sb` team.
 - **Next-stage boundary:** Preserve the five browser-portability guidelines in [`docs/AUTHORING-COOKBOOK.md`](AUTHORING-COOKBOOK.md#6-browser-portability-guidelines-openmodelica-wasm) for future milestones; do not initiate frontend development, compiler optimization, or custom browser integration work at this stage.
+
+
+---
+
+## 11. Browser requalification (2026-12-03)
+
+Sollab at `4b9f98ecd1d2d2a2419d004ad0d48820ea63f505` passed all four cases on the locally served, official OpenModelica WASM `v1.28.0-dev.2223+g5793e15599.rust`. Before extracting, the 91,294,093-byte archive matched SHA-256 `c336db34daec81344f555504f743c2e3877664754c7db40fb1d3f044913e2f31` (§3.1). The browser used MSL 4.1.0 (`8df0769a`) and PlanarMechanics 1.7.0 (`8cfd9191`). The native comparator was OpenModelica `v1.28.0-dev.2213+gc3316fef06.cmake` with the same library versions. Each run loaded the unmodified Sollab package.
+
+### Simulation and rendering checks
+
+The browser compiler's `wasm-jit` and the desktop compiler both ran the default and changed setting for each case. Runtime logs showed no override rejection. The effective parameter matched the request in every MAT file, including the four changed runs exported separately by the stock Simulator. Time was finite and nondecreasing, started at zero, and covered the requested grid up to the expected boundary. The table reports maximum absolute differences over both parameter settings on a common grid, including the rechecked Simulator exports.
+
+| Model in `Sollab.Examples` | Effective parameter change and observed effect | Browser–native comparison, maximum error / tolerance |
+|---|---|---|
+| `RopeFrictionInclineOscillator` | `k_spring` 40 → 60 N/m. In the first 2 s the block's maximum incline coordinate fell from 1.55554 to 1.42036 m. | Position `s`: 7.2e-9 / 2e-5 m. Tension `T`: 2.2e-7 / 2e-3 N. Dissipated heat: 4.4e-8 / 2e-4 J. |
+| `ObliqueWedgeImpact` | `damping` 80 → 140 N·s/m. The minimum signed gap from `PointLinePort` changed from −6.215 to −5.897 mm, and the body separated again. | Gap: 1.5e-8 / 2e-6 m. `ElastoGap` force: 1.3e-3 / 0.2 N. Wedge speed: 1.7e-7 / 2e-5 m/s. |
+| `FallingRodBaseComparison` | `g` 9.81 → 6 m/s². The floor-guard time changed from 0.590436 to 0.754973 s. The MAT latch and compiler diagnostic confirmed the expected floor contact. | Both tilt angles: 9.7e-8 / 2e-5 rad. Sliding rod angular speed: 5.4e-7 / 2e-4 rad/s. Termination time: 1.9e-8 / 2e-6 s. |
+| `ElasticImpactSlipToRoll` | `mu` 0.20 → 0.30. Disk B entered pure rolling at 0.909684 → 0.739789 s after release. One impact and both rolling transitions ran inside the model. | Disk B position: 2.6e-9 / 2e-5 m. Slip speed: 2.2e-14 / 2e-4 m/s. Friction heat: 4.5e-8 / 2e-4 J. Impact and rolling times were within 2e-6 s. |
+
+The shared comparison grids used 2 ms (rope), 0.1 ms (contact), and 5 ms (rods and disks) spacing. The rope comparison covered 2 s of the Simulator's 6 s result, and the contact run covered 0.2 s. At the disk impact the comparison used the event timestamp and skipped the speed discontinuity itself. The stock Simulator produced nonblank WebGL frames with different pixels at the first and last scrub positions in all eight default/changed scenes. The preview delivered no animation-frame callbacks during the timed playback check, so this run establishes rendering and scrubbing. Continuous playback and frame rate need a hardware check.
+
+### Limits observed
+
+- The Simulator status bar advertised `t ∈ [0, 2]` for both falling-rod runs because it shows the requested interval. The scrubber and downloaded MAT stopped at the floor event, at 0.590 and 0.755 s. For a guarded run, use the recorded final sample, event latch and compiler diagnostic.
+- The stock Simulator loads installed libraries from its origin's package store. Stage the current Sollab package and install its pinned dependencies on that origin before opening a Simulator class URL. On a fresh origin, staging Sollab alone left the MSL and PlanarMechanics imports unresolved. An import into OMEdit or an extraction under `/persist` alone does not provide this path. This requalification used the stock Three.js viewer. The OMEdit-qt rendering evidence above belongs to the earlier baseline.
+- Python-driven phase orchestration, restarts and external ledgers do not execute in these browser clients. The verified impact and slip-to-roll sequence runs within one Modelica simulation.
+
+### Owner checklist for a tablet and a phone
+
+1. Verify and extract the archive as in §3. Use its `coi_server.py` for desktop loopback. For separate devices, serve the same files from a trusted HTTPS origin reachable from both devices, with the isolation headers in §3.3. `localhost` on a phone refers to the phone. A plain HTTP LAN address does not provide the secure context needed for this workflow.
+2. Extract the prepared `browser-requal-device-files.zip` over the extracted web root. On each device visit `https://<host>/current/stage.html` and wait for the Sollab staging confirmation. The links on that page open the stock Simulator with the pinned package. Keep the staging page open while it installs MSL and PlanarMechanics on first use. For the OMEdit workflow, build a fresh import with `git archive --format=zip --output=Sollab.zip 4b9f98e Sollab` and follow §4.
+3. **Tablet, landscape**. Open **Rope and incline friction**, play once, then change only `k_spring` from 40 to 60 N/m in **Initial Conditions & Parameters**. With the stiffer spring the block goes less far up the incline. The first maximum of `s` should drop from about 1.556 to 1.420 m. Check playback for stalls, touch rotation and pinch zoom, and whether the parameter pane and plot stay usable together.
+4. **Phone, portrait**. Open **Falling rods**, then change only `g` from 9.81 to 6 m/s². Scrub to the end after each run. The blue sliding-base rod approaches horizontal and the scrubber endpoint moves from about 0.590 to 0.755 s. Check whether the keyboard obscures the parameter, the scrubber is easy to drag, and the animation stays smooth after rotating the phone. Record the device, OS, browser, and any visible stutter or missed taps for both devices. Include measured FPS if the browser exposes it.
