@@ -15,7 +15,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 sys.path.insert(0, str(REPO / "tools"))
 
-from event_balance import Body, check_event_balance
+from event_balance import Body, check_event_balance, composite_body
 from native_toolchain import environment, require_effective_overrides, require_overrides_applied
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "m3-native-analysis"))
 from trajectory_checks import require_logged_coverage
@@ -209,36 +209,31 @@ def opposed(root):
 
     points = states[-1, :, :2]
     velocities = states[-1, :, 2:4]
-    mass = masses.sum()
-    cm = masses @ points / mass
-    speed = masses @ velocities / mass
-    offsets = points - cm
-    # Rigid composite CM inertia includes each body's intrinsic inertia plus parallel-axis term.
-    inertia = float(inertias.sum() + masses @ np.sum(offsets**2, axis=1))
-    omitted_intrinsic_I = float(bar_I + masses @ np.sum(offsets**2, axis=1))
-    angular = masses @ (offsets[:, 0]*velocities[:, 1]-offsets[:, 1]*velocities[:, 0])
     incoming = [Body(m, r, v, I, w) for m, r, v, I, w in
                 zip(masses, points, velocities, inertias, states[-1, :, 5], strict=True)]
-    expected_inertia = float(inertias.sum() + masses @ points[:, 0]**2 - mass*cm[0]**2)
-    loss = .5*(masses @ np.sum(velocities**2, axis=1) - mass*(speed @ speed)
-               - angular**2/expected_inertia)
+    merged = composite_body(incoming)
+    cm, speed = np.array(merged.position), np.array(merged.velocity)
+    offsets = points - cm
+    omitted_intrinsic_I = float(bar_I + masses @ np.sum(offsets**2, axis=1))
+    loss = .5*(masses @ np.sum(velocities**2, axis=1) - merged.mass*(speed @ speed)
+               - merged.inertia*merged.spin**2)
 
     # Independent rigid-assembly mass-property check: 1 N.m couple on the three bodies on FixedTranslation mounts.
     with phase(root, "Captures.OpposedRigidProbe") as run:
         probe = run(("bar.z",), .05, "rigid probe checkpoint", ledger=False)
         alpha = float(probe["bar.z"][0])
-        close(alpha, 1.0/expected_inertia, 1e-10)
-        close(1.0/alpha, expected_inertia, 1e-10)
+        close(alpha, 1.0/merged.inertia, 1e-10)
+        close(1.0/alpha, merged.inertia, 1e-10)
         print(f"  rigid-assembly couple probe: alpha={alpha:.12f} rad/s^2, I_eff={1.0/alpha:.12f} kg*m^2")
 
     after_keys = (*body("merged"), "left[1]", "left[2]", "right[1]", "right[2]", "merged.I", "merged.m")
     with phase(root, "Captures.OpposedComposite") as run:
         after = restart(run, after_keys, .8, "composite rotation checkpoint",
-                        BODY_START, body("merged"), (*cm, *speed, 0, angular/inertia),
-                        m=mass, I=inertia, armA=offsets[1, 0], armB=offsets[2, 0])
+                        BODY_START, body("merged"), (*cm, *speed, 0, merged.spin),
+                        m=merged.mass, I=merged.inertia, armA=offsets[1, 0], armB=offsets[2, 0])
         wrong = restart(run, after_keys, .8, "composite rotation checkpoint",
-                        BODY_START, body("merged"), (*cm, *speed, 0, angular/inertia),
-                        m=mass, I=omitted_intrinsic_I, armA=offsets[1, 0], armB=offsets[2, 0])
+                        BODY_START, body("merged"), (*cm, *speed, 0, merged.spin),
+                        m=merged.mass, I=omitted_intrinsic_I, armA=offsets[1, 0], armB=offsets[2, 0])
     def audit(result):
         first = columns(result, body("merged"))[0]
         composite = Body(result["merged.m"][0], first[:2], first[2:4], result["merged.I"][0], first[-1])
@@ -253,14 +248,14 @@ def opposed(root):
     t = after["time"]
     x, y, vx, vy, phi, spin = columns(after, body("merged")).T
     close([x, y], cm[:, None]+speed[:, None]*t)
-    close([mass*vx, mass*vy], np.broadcast_to((masses @ velocities)[:, None], (2, len(t))))
+    close([merged.mass*vx, merged.mass*vy], np.broadcast_to((masses @ velocities)[:, None], (2, len(t))))
     # Independent identity uses the original positions and eliminates the CM shift algebraically.
     initial_x = np.array([0, -.51, .32])
-    expected_I = float(inertias.sum() + masses @ initial_x**2 - mass*cm[0]**2)
+    expected_I = float(inertias.sum() + masses @ initial_x**2 - merged.mass*cm[0]**2)
     angular_lab = masses @ (initial_x*velocities[:, 1])
     close(after["merged.I"], expected_I)
-    close(expected_I*spin + mass*(x*vy-y*vx), angular_lab)
-    close(phi, t*(angular_lab-mass*cm[0]*speed[1])/expected_I)
+    close(expected_I*spin + merged.mass*(x*vy-y*vx), angular_lab)
+    close(phi, t*(angular_lab-merged.mass*cm[0]*speed[1])/expected_I)
     heading = np.column_stack([np.cos(phi), np.sin(phi)])
     for index, label in ((1, "left"), (2, "right")):
         marker = columns(after, (f"{label}[1]", f"{label}[2]"))
