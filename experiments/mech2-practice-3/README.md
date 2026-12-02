@@ -3,7 +3,7 @@
 | Case | Native investigation and independent check |
 | --- | --- |
 | `ridge` | A sliding rectangle catches on a ridge and rocks about its lower corner. Check the angular-momentum jump, energy loss, support load and the rising rear corner. |
-| `opposed` | Two synchronized incoming bodies attach to a free bar. Check the composite inertia, momentum, material points and subsequent free motion. |
+| `opposed` | Two synchronized incoming bodies (each with intrinsic inertia 0.02 kg·m²) attach to a free bar. Check the full composite inertia Σ[I_i + m_i‖r_i−r_CM‖²] against an independent rigid-assembly couple probe, reject omitted intrinsic attachment inertias, and verify momentum, material points and subsequent free motion. |
 | `cascade` | Four successive point captures increase the moving aggregate's mass. Check each event time, jump loss and the final coast. |
 | `slack` | A fixed-pivot tether slackens, enters projectile flight and captures at outward full extension. Check flight clearance, the tensile impulse and the successor tension. |
 | `rough` | A bead leaves a rough circular arc tangentially and stops on a rough horizontal track. Check load-dependent friction, heat and dwell after lock. |

@@ -9,8 +9,9 @@
     "Captures.RidgePivot InitialEquation: assert(w0 < 0, \"Ridge pivot requires outgoing clockwise spin\");\nassert(payload.f[2] > 0, \"Ridge pivot would pull on support at entry\");"
   ],
   "Captures.OpposedApproach": [
-    "Captures.OpposedApproach Equation: when left.r[2] >= 0 or right.r[2] <= 0 then\n  assert(abs(left.r[2] - bar.r[2]) < 1e-7 and abs(right.r[2] - bar.r[2]) < 1e-7, \"Opposed arrivals are asynchronous\");\n  terminate(\"opposed capture\");\nend when;",
-    "Captures.OpposedApproach InitialEquation: assert(uA > 0 and uB > 0 and delay > 0 and delayB > 0, \"Opposed capture requires two positive arrival times\");"
+    "Captures.OpposedApproach Equation: assert(not asyncArrival, \"Opposed arrivals are asynchronous\");",
+    "Captures.OpposedApproach InitialEquation: assert(uA > 0 and uB > 0 and delay > 0 and delayB > 0, \"Opposed capture requires two positive arrival times\");",
+    "Captures.OpposedApproach Algorithm: when left.r[2] >= 0 or right.r[2] <= 0 then\n  if abs(left.r[2] - bar.r[2]) >= 1e-7 or abs(right.r[2] - bar.r[2]) >= 1e-7 then\n    asyncArrival := true;\n  else\n    terminate(\"opposed capture\");\n  end if;\nend when;"
   ],
   "Captures.OpposedComposite": [
     "Captures.OpposedComposite Equation: when merged.phi <= phi0 - 0.32 then\n  terminate(\"composite rotation checkpoint\");\nend when;",
