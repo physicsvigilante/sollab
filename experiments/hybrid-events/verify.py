@@ -11,7 +11,7 @@ from scipy.integrate import quad, solve_ivp, trapezoid
 from scipy.optimize import brentq
 
 from build import environment
-from sollab_analysis import energy_ledger
+from sollab_analysis import energy_ledger, phase_transfer
 
 out = Path(sys.argv[1]).resolve()
 
@@ -53,11 +53,9 @@ def row(data, names, i):
 
 def restart(case, stop, step, message, bindings, **options):
     """Experiment-local transport. Caller owns the terminal event and physical map."""
-    overrides = {parameter:value for parameter, observable, value in bindings}
-    data = run(case, stop, step, message, **overrides, **options)
-    for _, observable, value in bindings:
-        close(data[observable][0], value)
-    return data
+    return phase_transfer(lambda **overrides: run(case, stop, step, message, **overrides, **options),
+                          {parameter: (observable, value) for parameter, observable, value in bindings},
+                          atol=2e-6)
 
 
 def release(moving):
