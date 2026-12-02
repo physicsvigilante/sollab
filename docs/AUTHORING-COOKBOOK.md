@@ -367,3 +367,17 @@ The [native B recipes](../experiments/transitions-b/verify_b.py) use ordinary co
 Use absolute physical tolerances in the jump audit. Restart positions come from the event row. A derived velocity or physical parameter belongs in the map only after the chosen impulse or energy balance has been checked.
 
 `phase_transfer(run, bindings, atol=...)` handles the repeated restart step. Supply a callback that runs the successor with `**overrides` and returns named native trajectory columns. Pass a mapping such as `{"vx0": ("body.v[1]", vx_at_event)}`. The helper checks the first value of each bound column. Keep the termination and physics checks in the calling recipe, where the choice of conserved quantities is explicit.
+
+## 15. Circular-track friction and corner contact
+
+See the [component assemblies](../experiments/transitions-b/CurvedTrack.mo) and the [native checks](../experiments/transitions-b/verify_c.py).
+
+| Situation | Composition and checks |
+|---|---|
+| Kinetic friction on a circular track | Project the body cut force onto the inward normal of the concave guide. Drive the orbit's rotational `Brake` with `N / fn_max` and set its geometry factor to the bead's orbit radius, so its torque is the tangential force times radius. Guard the unilateral branch at `N = 0`. |
+| Curved slip-to-roll | Gear the disk's relative-spin flange by `-R/r`. Connect the gear output to the `Brake` shaft and the orbit flange to the brake support. On the inner track the signed slip is `R*orbit.w + r*spinRel.w`; the brake's rate is `-slip/R`. Observe native lock, verify the static reserve after lock, and compare mechanical loss with heat. |
+| Rolling off a hemisphere | With the fixed rolling gear, roll inside an open lower hemisphere up to its rim. Verify positive normal load and a static friction reserve until the edge. Release at the geometric endpoint and carry CM position, velocity, orientation and spin into flight. Check clearance from the rim. A convex track with falling normal load requires a separate traction check before lift-off. |
+| Topple versus slip | For a candidate stationary support, extrapolate the holding wrench to the support plane. Compare the center of pressure with the footprint and the tangential force with `muS*N`. The first exhausted reserve identifies the first invalid support assumption. |
+| Corner pivot and detachment | Put a `Revolute` through the active corner and stop when the fixed-pivot traction or geometry becomes inadmissible. For an already sliding corner, mount that revolute on a horizontal `Prismatic` with a load-dependent `Brake`. Guard the normal reaction's well-posedness and the second-corner boundary. At zero load, transfer the whole rigid body's state and verify clearance of every corner in flight. The worked stationary-pivot and sliding-detachment cases have independent initial states. |
+
+The pinned compiler can report a symbolic Jacobian diagnostic for table-driven friction. The worked friction cases compare executable time histories with independent force, motion and energy checks.
