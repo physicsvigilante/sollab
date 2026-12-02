@@ -1,0 +1,71 @@
+{
+  "Captures.RidgeApproach": [
+    "Captures.RidgeApproach Equation: connect(base.frame, slide.frame_a);\nconnect(slide.frame_b, payload.frame_a);\nwhen cornerX >= 0 then\n  terminate(\"ridge impact\");\nend when;",
+    "Captures.RidgeApproach InitialEquation: assert(u0 > 0 and setback > 0, \"Ridge requires an approaching corner\");",
+    "Captures.RidgeApproach binding: cornerX = payload.r[1] + a"
+  ],
+  "Captures.RidgePivot": [
+    "Captures.RidgePivot Equation: connect(ridge.frame, hinge.frame_a);\nconnect(hinge.frame_b, arm.frame_a);\nconnect(arm.frame_b, payload.frame_a);\nwhen hinge.phi <= -0.18 then\n  terminate(\"ridge pivot checkpoint\");\nend when;\nwhen payload.f[2] <= 0 then\n  terminate(\"ridge pivot lost normal support\");\nend when;",
+    "Captures.RidgePivot InitialEquation: assert(w0 < 0, \"Ridge pivot requires outgoing clockwise spin\");\nassert(payload.f[2] > 0, \"Ridge pivot would pull on support at entry\");"
+  ],
+  "Captures.OpposedApproach": [
+    "Captures.OpposedApproach Equation: when left.r[2] >= 0 or right.r[2] <= 0 then\n  assert(abs(left.r[2] - bar.r[2]) < 1e-7 and abs(right.r[2] - bar.r[2]) < 1e-7, \"Opposed arrivals are asynchronous\");\n  terminate(\"opposed capture\");\nend when;",
+    "Captures.OpposedApproach InitialEquation: assert(uA > 0 and uB > 0 and delay > 0 and delayB > 0, \"Opposed capture requires two positive arrival times\");"
+  ],
+  "Captures.OpposedComposite": [
+    "Captures.OpposedComposite Equation: when merged.phi <= phi0 - 0.32 then\n  terminate(\"composite rotation checkpoint\");\nend when;",
+    "Captures.OpposedComposite binding: left = merged.r + armA*{cos(merged.phi), sin(merged.phi)}",
+    "Captures.OpposedComposite binding: right = merged.r + armB*{cos(merged.phi), sin(merged.phi)}"
+  ],
+  "Captures.CascadeApproach": [
+    "Captures.CascadeApproach Equation: when incoming.s >= target.s then\n  terminate(\"cascade contact\");\nend when;",
+    "Captures.CascadeApproach InitialEquation: assert(targetX > x0 and v0 > 0, \"Cascade requires separated, closing masses\");"
+  ],
+  "Captures.CascadeCoast": [
+    "Captures.CascadeCoast Equation: when joined.s >= x0 + 0.25 then\n  terminate(\"cascade coast checkpoint\");\nend when;"
+  ],
+  "Tracks.TautSwing": [
+    "Tracks.TautSwing Equation: connect(pivot.frame, swing.frame_a);\nconnect(swing.frame_b, tether.frame_a);\nconnect(tether.frame_b, bearing.frame_a);\nconnect(bearing.frame_b, bob.frame_a);\nwhen tension <= 0 then\n  terminate(\"tether slack\");\nend when;\nwhen capture and time >= checkpoint then\n  terminate(\"taut successor checkpoint\");\nend when;",
+    "Tracks.TautSwing InitialEquation: assert(tension > 0, \"Taut swing requires positive initial tension\");",
+    "Tracks.TautSwing binding: tension = {-sin(swing.phi), cos(swing.phi)}*bob.f"
+  ],
+  "Tracks.SlackFlight": [
+    "Tracks.SlackFlight Equation: when radius < L - 1e-5 then\n  armed = true;\nend when;\nwhen armed and radius >= L then\n  assert(radialRate > 0, \"Full extension requires outward motion\");\n  terminate(\"tether full extension\");\nend when;",
+    "Tracks.SlackFlight InitialEquation: assert(abs(radius - L) < 1e-7 and abs(radialRate) < 1e-7 and vy0 > 0, \"Slack flight requires a tangent upward departure at full extension\");",
+    "Tracks.SlackFlight binding: radius = sqrt(bob.r*bob.r)",
+    "Tracks.SlackFlight binding: radialRate = bob.r*bob.v/radius"
+  ],
+  "Tracks.RoughArc": [
+    "Tracks.RoughArc Equation: connect(center.frame, orbit.frame_a);\nconnect(orbit.frame_b, arm.frame_a);\nconnect(arm.frame_b, bead.frame_a);\nconnect(orbit.flange_a, brake.flange_a);\nbrake.f_normalized = max(normal, 0)/brake.fn_max;\nwhen orbit.phi >= 0 then\n  terminate(\"arc tangent exit\");\nend when;\nwhen normal <= 0 or orbit.w <= 0 then\n  terminate(\"arc lost forward contact\");\nend when;",
+    "Tracks.RoughArc InitialEquation: assert(q0 < 0 and w0 > 0 and normal > 0, \"Arc requires forward loaded entry\");",
+    "Tracks.RoughArc binding: normal = {-sin(orbit.phi), cos(orbit.phi)}*bead.f"
+  ],
+  "Tracks.RoughFlat": [
+    "Tracks.RoughFlat Equation: connect(floor.frame, rail.frame_a);\nconnect(rail.frame_b, bead.frame_a);\nconnect(rail.flange_a, friction.flange_a);\nwhen time >= checkpoint then\n  terminate(\"flat dwell checkpoint\");\nend when;",
+    "Tracks.RoughFlat InitialEquation: assert(u0 > 0 and mu > 0, \"Flat requires forward entry and positive friction\");"
+  ],
+  "Supports.SprungRod": [
+    "Supports.SprungRod Equation: connect(fulcrum.frame, pivot.frame_a);\nconnect(pivot.frame_b, cm.frame_a);\nconnect(pivot.frame_b, tip.frame_a);\nconnect(cm.frame_b, rod.frame_a);\nconnect(anchor.frame, aim.frame_a);\nconnect(aim.frame_b, guide.frame_a);\nconnect(guide.frame_b, swivel.frame_a);\nconnect(swivel.frame_b, tip.frame_b);\nconnect(guide.support, spring.flange_a);\nconnect(guide.flange_a, spring.flange_b);\nwhen pivot.phi <= -0.12 then\n  terminate(\"sprung rod checkpoint\");\nend when;\nwhen normal <= 0 or guide.s <= 0.05 then\n  terminate(\"sprung rod invalid support\");\nend when;",
+    "Supports.SprungRod InitialEquation: assert(normal > 0 and guide.s > 0, \"Sprung rod requires compressive support and positive spring length\");",
+    "Supports.SprungRod binding: normal = -fulcrum.frame.fy"
+  ],
+  "Supports.Footprint": [
+    "Supports.Footprint Equation: connect(origin.frame, cm.frame_a);\nconnect(origin.frame, top.frame_a);\nconnect(cm.frame_b, box.frame_a);\nconnect(top.frame_b, push.frame_b);\nwhen pressureCenter >= a then\n  terminate(\"pressure reaches edge\");\nend when;\nwhen reserve <= 0 then\n  terminate(\"footprint slips first\");\nend when;",
+    "Supports.Footprint InitialEquation: assert(pressureCenter < a and reserve > 0, \"Drive requires admissible footprint at entry\");",
+    "Supports.DrivenBox Equation: push.force = {applied, 0, 0};",
+    "Supports.DrivenBox binding: applied = F0 + slope*time",
+    "Supports.DrivenBox binding: normal = -origin.frame.fy",
+    "Supports.DrivenBox binding: tangent = -origin.frame.fx",
+    "Supports.DrivenBox binding: reserve = mu*normal - abs(tangent)",
+    "Supports.Footprint binding: pressureCenter = -origin.frame.t/normal"
+  ],
+  "Supports.DrivenPivot": [
+    "Supports.DrivenPivot Equation: connect(origin.frame, pivot.frame_a);\nconnect(pivot.frame_b, cm.frame_a);\nconnect(pivot.frame_b, top.frame_a);\nconnect(cm.frame_b, box.frame_a);\nconnect(top.frame_b, push.frame_b);\nwhen pivot.phi <= -0.16 then\n  terminate(\"driven pivot checkpoint\");\nend when;\nwhen normal <= 0 or reserve <= 0 then\n  terminate(\"driven pivot loses support\");\nend when;",
+    "Supports.DrivenPivot InitialEquation: assert(normal > 0 and reserve > 0, \"Driven pivot requires compressive no-slip contact\");",
+    "Supports.DrivenBox Equation: push.force = {applied, 0, 0};",
+    "Supports.DrivenBox binding: applied = F0 + slope*time",
+    "Supports.DrivenBox binding: normal = -origin.frame.fy",
+    "Supports.DrivenBox binding: tangent = -origin.frame.fx",
+    "Supports.DrivenBox binding: reserve = mu*normal - abs(tangent)"
+  ]
+}
