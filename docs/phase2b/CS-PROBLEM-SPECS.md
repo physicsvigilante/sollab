@@ -208,3 +208,48 @@ later re-slip time, and the refusal time in C2.
 - Energy accounting (KE + PE + heat): drift `≤ 1e-6 J`. Rope geometric length drift `≤ 1e-8 m`.
 - A disagreement is resolved by locating its cause (spec, derivation, composition or solver),
   never by loosening a tolerance after the fact.
+
+---
+
+## Amendment 1 — reconciled CS1c definition and clarifications (coordinator, after Astra/Opus reconciliation)
+
+Source: `assessments/phase2b-2026-12-02/RECONCILIATION-CS1-CS2.md` (outside the repository). Two
+independent derivations (Astra; Opus, sealed beforehand) agree. Implementation results were not
+used to reach any of the conclusions below.
+
+### A1.1 Well-posedness indicator for CS1b (normative)
+While the block slides in direction `j = sign(ẋ)`, with `c = cos β` and `b = sin β` of the
+straight rope span:
+
+    D = m + M·c·(c + j·μk·b)        [kg]
+
+The contact problem (unilateral normal contact, Coulomb friction, taut rope) has a unique
+positive-load solution only if `D > 0`. If `D ≤ 0`, a bilateral guide with `N > 0` and `T > 0`
+can hide a second, equally valid lift-off solution, or the problem has no solution at all.
+- Every CS1b model must check `D > 0` for the **active** sliding direction, both at
+  initialization and throughout the simulation.
+- When sliding with `D ≤ 0`, the model must **refuse**.
+- At rest, the stick test and the onset logic apply; an onset can only occur in the pull
+  direction, where `D > 0`.
+- Proven: for the CS1b geometry with `μk ≤ 2`, a trajectory that starts in a unique, supported,
+  taut state never reaches `D ≤ 0` before an `N → 0` or `T → 0` refusal. The guard must therefore
+  not fire in B1 or B2. It is a structural safeguard and is not expected to fire on valid
+  trajectories.
+
+### A1.2 CS1c scenarios (normative)
+- **CS1c-init (required).** CS1b geometry with `m = 0.2 kg`, `M = 1.0 kg`, `μs = μk = 2.0`,
+  `x(0) = −0.6091218365521842 m`, `ẋ(0) = −0.1 m/s`. The hanging mass is 1.00 m below the pulley
+  centre height, with its velocity given by the rope constraint. Here `D ≈ −0.3098 kg`, yet the
+  bilateral solution has `N ≈ 0.15577 N` and `T ≈ 2.52923 N`, both positive. The model must
+  **refuse at initialization**, with a message naming the well-posedness violation.
+- **CS1c-singular (optional probe).** `m = 0.6 kg`, `M = 1.0 kg`, `μs = μk = 2.0`. Choose `x(0)`
+  so that `cos β = 0.6` (ℓ = 0.725 m, x ≈ −0.475 m), with `ẋ(0) = −√(0.2·g·ℓ)/sin β`. At this
+  point `D = 0` exactly, so the model must refuse at initialization.
+
+### A1.3 Clarifications
+- **Stick preference:** stuck whenever statically feasible, including equality `|f| = μs·N`
+  (same as MSL PartialFriction, which unlocks only on strict exceedance).
+- **Energies:** compare as changes from `t = 0`. The datum is world `y = 0`; the CS2 plank centre
+  of mass is at half thickness.
+- **Event-time forces:** compare one-sided limits (the pre- and post-event values), never values
+  sampled exactly at the event.
