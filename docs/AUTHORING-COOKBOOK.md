@@ -93,3 +93,15 @@ Build reusable geometry primitives once instead of re-deriving rotated coordinat
 - **Every new physical component or non-trivial model:** Verify against an independent analytical or numerical oracle (energy conservation, momentum conservation, constraint residual, reaction signs, event-side impulse invariants, and `animate = false` physical invariance over matched distinct time grids).
 - **Domain admissibility:** Never trust `LOG_SUCCESS` alone. Assert positive tension (`T > 0`) for taut ropes, positive normal (`N > 0`) and static friction reserve (`mu_s * N >= |f|`) for rolling/resting contacts, and explicit termination/refusal at finite-surface edges, wrap boundaries, or unsupported recontact/sustained-contact regimes.
 - **No unnecessary infrastructure:** Keep verification scripts lightweight and problem-local; do not build JSON schemas, custom solvers, or desktop UI automation.
+
+---
+
+## 6. Browser-Portability Guidelines (OpenModelica WASM)
+
+The `Sollab` library transfers **unchanged** to official browser OpenModelica (`playground.openmodelica.org/1.28/` `OMEdit-qt` WASM, or a self-hosted copy of `OpenModelicaCompiler-web-1.28.zip`; see [WASM-BROWSER-COMPATIBILITY.md](WASM-BROWSER-COMPATIBILITY.md)). Preserve this zero-edit browser compatibility without introducing custom frontend, solver, renderer, or MCP infrastructure by following five lightweight practices:
+
+1. **Stay 100% pure Modelica (`MSL 4.1.0` + `PlanarMechanics 1.7.0`):** Avoid external C/Fortran libraries, OS-specific file paths, or host filesystem I/O so models compile cleanly via `wasm-jit` with zero warnings and desktop numerical parity.
+2. **Keep `Sollab/package.mo` `uses(...)` annotations exact and pinned:** Browser `OMEdit-qt` and `Simulator` rely on `uses(Modelica(version="4.1.0"), PlanarMechanics(version="1.7.0"))` to auto-resolve dependencies when a user opens `Sollab.zip` or a standalone model.
+3. **Preserve clean root-level `Sollab/` ZIP packaging:** Keep `Sollab/package.mo` at the top level of `Sollab/` so an unchanged `Sollab.zip` imports directly via `OMEdit-qt` → `File → Open Model/Library File(s)`.
+4. **Keep sweepable scalar parameters free of `Evaluate = true`, and keep `animate` switchable (`Evaluate = true`):** Exposing scalar parameters without `Evaluate = true` enables `~240 ms` warm browser `resimulate` and Variables Browser spinboxes; keeping `parameter Boolean animate = true annotation(Evaluate = true);` cuts large multi-assembly browser `SimCode` compilation by up to `6.7×` when `animate = false` and keeps `getSimulationResultVariables` under the built-in Assistant's `60,000`-character tool cap.
+5. **Keep standard native visualizers (`shapeType = "spring"` in `SpringView`) and target `1.28` `OMEdit-qt`:** Do not degrade `SpringView` to work around web `Simulator`'s simplified Three.js cylinder fallback (`anim/animation.js`); use `OMEdit-qt` WASM (`playground.openmodelica.org/1.28/` or an archived `OpenModelicaCompiler-web-1.28.zip` served via its bundled `coi_server.py`) for full Qt Quick 3D fidelity, and avoid `/latest/` while the upstream `rt_host_lin_solve` WASM-JIT `LinkError` persists.
