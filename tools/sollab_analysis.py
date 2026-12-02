@@ -12,7 +12,7 @@ from uuid import uuid4
 
 import numpy as np
 from OMPython import ModelicaSystemOMC, OMCSessionLocal
-from native_toolchain import OM, PM, PROFILE, REPO, environment
+from native_toolchain import OM, PM, REPO, environment
 
 
 def _parse_omc_string(raw):
@@ -49,7 +49,6 @@ def open_model(model_name, files, workdir):
     prior = {k: os.environ.get(k) for k in ("APPDATA", "PATH", "OPENMODELICALIBRARY")}
     env = environment()
     os.environ.update({k: env[k] for k in prior})
-    os.environ["OPENMODELICALIBRARY"] = str(PROFILE / ".openmodelica/libraries")
     try:
         session = OMCSessionLocal(omhome=str(OM))
         try:
@@ -85,6 +84,27 @@ def open_model(model_name, files, workdir):
                 os.environ.pop(key, None)
             else:
                 os.environ[key] = value
+
+
+def phase_transfer(run, bindings, *, atol):
+    """Apply {start_parameter: (native_column, value)} and verify scalar starts.
+
+    run(**overrides) returns a mapping of observable names to native sample
+    arrays. The caller owns event checks, the state map and physical balances.
+    """
+    if not bindings or not np.isfinite(atol) or atol < 0:
+        raise ValueError("Expected start bindings and a finite nonnegative absolute tolerance")
+    overrides = {key: float(value) for key, (_, value) in bindings.items()}
+    if not np.isfinite(list(overrides.values())).all():
+        raise ValueError("Nonfinite start value")
+    data = run(**overrides)
+    for key, (column, _) in bindings.items():
+        values = np.asarray(data[column], dtype=float)
+        if values.ndim != 1 or not values.size or not np.isfinite(values[0]):
+            raise ValueError(f"Expected a finite first sample for {column}")
+        if abs(values[0] - overrides[key]) > atol:
+            raise ValueError(f"{key} initialized {column} to {values[0]}, expected {overrides[key]}")
+    return data
 
 
 def operating_point(model, params, observables=(), must_be_zero=(), log_check=True):
@@ -207,7 +227,7 @@ planar = "PlanarMechanics."
 mb = "Modelica.Mechanics.MultiBody."
 world_class = planar + "PlanarWorld"
 mb_world_class = mb + "World"
-passive = {world_class, mb_world_class, planar+"Parts.Fixed", planar+"Parts.FixedTranslation",
+passive = {"Sollab.Mechanics.PointLinePort", world_class, mb_world_class, planar+"Parts.Fixed", planar+"Parts.FixedTranslation",
            planar+"Parts.FixedRotation", planar+"Joints.Prismatic", planar+"Joints.Revolute",
            rot+"Components.IdealGear", rot+"Components.IdealGearR2T",
            trans+"Components.Fixed", rot+"Components.Fixed",

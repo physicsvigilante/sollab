@@ -1,10 +1,21 @@
-﻿# Impulse mobility from a native linearization
+# Impulse mobility from a native linearization
+
+## Review controls
+
+| Fixture | Instantaneous law | Supported successor and limits |
+|---|---|---|
+| RailDisk | On the retained vertical rail, Newton normal restitution e = 0.5 and an arrest-first impulse cone. Measure both columns of the signed mobility by symbolic linearization and unit-force probes. | At μ = 0.4 the material point arrests tangentially, at 0.1 it slides, and at 12/41 the candidates coincide. All three native restarts separate. At e = 0.9, μ = 0.2 the diagnostic candidate gains 41/300 J. The passive recipe refuses it. |
+| BeforeCapture → RetainedCapture | A 1 kg guided mass arrives at (0,1) m moving upward at 1 m/s. Its anchor is (−1,0) m. At prescribed full extension, solve plastic simultaneous capture with the horizontal-velocity row and the unit length gradient. A constant 1 N upward force acts on both phases. | The mass stops. The guide supplies +1 N·s horizontally and the string transmits √2 N·s. The event loses 0.5 J. A strict fixed-length successor maintains √2 N tension and +1 N guide force over the verified millisecond. |
+| Retained-row counterexample | Unit Cartesian inertia, incoming (0,1), retained row (1,0), new row (1,1). Project onto both zero-rate constraints. | The compatible instantaneous velocity is (0,0). New-row-only projection gives (−½,½) and violates the guide. The case above supplies the physical successor. |
+| Unequal-mass capture | Plastic length-rate arrest for free 1 and 3 kg masses. | Both coast at 0.25 m/s with the explicit zero-tension option. J = 0.75 N·s and ΔK = −0.375 J. The [B0 model and verifier](../transitions-b/verify_b0.py) also check sustained slackening refusals. |
+
+RailDisk.mo retains the exact [public fixture](https://github.com/physicsvigilante/mech_sb/issues/1#issuecomment-7349613868) bytes (SHA-256 `89120fefb4003b7b7563d27b95ae79ba36e1ab822cb952a849b0a296c91b63ff`). The capture matches the [published guide geometry and load](https://github.com/physicsvigilante/mech_sb/issues/1#issuecomment-7351425172).
 
 For a rigid strike on an existing, unchanged bilateral assembly, expose a work-conjugate force input and normal-speed output. At the pre-impact configuration the force column of B gives the jump in selected state per unit impulse. The normal-speed row gives inverse effective mass K = C_rate B in 1/kg. The velocity feedthrough D_rate was zero. Asking OMC for the derivative of that same output also exposed D_der_rate = K. Select rows by name. In the derivative-instrumented build OMC put the acceleration output first.
 
 ## Reproduce
 
-From this directory run `python -B build.py <scratch>` and `python -B verify.py <scratch>` using the [Milestone 3 Python environment](../../docs/milestone3/QUICKSTART.md) with OMPython, NumPy and the repository's pinned native toolchain. Use a short, writable scratch path dedicated to these builds. The six binaries and their native CSVs, matrices and logs stay there. Each run starts at a specified contact boundary with a fixed smooth stop at the initial strike-point height. Impact localization is outside this experiment. Restitution is 0.55. Verification reads the first row after native reinitialization, then checks positive gap at every positive sample through 1 ms.
+From this directory run `python -B build.py <scratch>`, `python -B verify.py <scratch>` and `python -B verify_review.py <scratch>` using the [Milestone 3 Python environment](../../docs/milestone3/QUICKSTART.md) with OMPython, NumPy and the repository's pinned native toolchain. Use a short, writable scratch path dedicated to these builds. The nine binaries and their native CSVs, matrices and logs stay there. Each original strike trial starts at a specified contact boundary with a fixed smooth stop at the initial strike-point height. Impact localization is outside this experiment. Restitution is 0.55. Verification reads the first row after native reinitialization, then checks positive gap at every positive sample through 1 ms.
 
 | Assembly | Symbolic K (1/kg) | Strike impulse (N s) | Consequence checked at restart |
 |---|---:|---:|---|

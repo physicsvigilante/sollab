@@ -16,6 +16,11 @@ sys.path.insert(0, str(REPO / "tools"))
 
 from sollab_analysis import _audit_items, energy_ledger, export_energy_instance, open_model
 
+from trajectory_checks import read_trajectory, require_coverage
+
+# Reviewed component inputs, connections, event diagnostics and guards.
+EXPECTED_AUDITS = json.loads((HERE / "expected_audits.json").read_bytes())
+
 out = Path(sys.argv[1]).resolve()
 out.mkdir(parents=True, exist_ok=True)
 
@@ -30,17 +35,17 @@ def flip_channel_sign(src_mat: Path, dst_mat: Path, var_name: str):
     savemat(dst_mat, {k: v for k, v in m.items() if not k.startswith("__")}, format="4")
 
 
-def run_and_audit(model_name, files, *, stop_time, step_size, tol=1e-10, energy_tol=1e-5, expect_zero_audit=False):
+def run_and_audit(model_name, files, *, stop_time, step_size, audited_equations, tol=1e-10, energy_tol=1e-5):
     with open_model(model_name, files, out / "builds") as m:
         inst = export_energy_instance(m, model_name, out / f"{model_name}.json")
         mat = out / f"{model_name}.mat"
         m.setSimulationOptions(stopTime=stop_time, stepSize=step_size, tolerance=tol)
         m.simulate(resultfile=mat)
-        req = tuple(_audit_items(json.loads(inst.read_text(encoding="utf8"))))
-        if expect_zero_audit:
-            assert req == (), f"Expected zero audit items for {model_name}, got: {req}"
-        led = energy_ledger(mat, inst, energy_tol=energy_tol, rope_power_tol=1e-8, audited_equations=req)
-        return mat, inst, req, led
+        time, _ = read_trajectory(mat)
+        require_coverage(time, stop_time, step_size, model_name)
+        led = energy_ledger(mat, inst, energy_tol=energy_tol, rope_power_tol=1e-8,
+                            audited_equations=audited_equations)
+        return mat, inst, audited_equations, led
 
 
 print("=== 1. Positive Closure: AccretingCartSpringDamper1D (animate=true & animate=false) ===")
@@ -51,7 +56,10 @@ for anim in (True, False):
         f"model {nm}\n  extends Sollab.Examples.AccretingCartSpringDamper1D(animate={'true' if anim else 'false'});\nend {nm};\n",
         encoding="utf8",
     )
-    _, _, req, led = run_and_audit(nm, [p], stop_time=1.5, step_size=0.001, tol=1e-11, energy_tol=1e-4)
+    _, _, req, led = run_and_audit(
+        nm, [p], stop_time=1.5, step_size=0.001, tol=1e-11, energy_tol=1e-4,
+        audited_equations=EXPECTED_AUDITS["AccretingCartSpringDamper1D"],
+    )
     print(f"  [PASS] {nm}: max|res|={np.max(np.abs(led.residual)):.3e} J, conv={led.convected[-1]:.4f} J, int={led.internal_flux[-1]:.4f} J, heat={led.heat[-1]:.4f} J, elastic={led.elastic[-1]:.4f} J, n_audit={len(req)}")
     assert not any("track" in s or "cartBody" in s or "springVis" in s for s in req), f"Visualizer leaked into audit: {req}"
 
@@ -61,7 +69,19 @@ p_rk.write_text(
     "model RocketLedger\n  extends Sollab.Examples.VerticalRocketBurn1D(m0=50.0, m_dry=20.0, m_dot_burn=3.0, v_rel=200.0, animate=true);\nend RocketLedger;\n",
     encoding="utf8",
 )
-_, _, req_rk, led_rk = run_and_audit("RocketLedger", [p_rk], stop_time=25.0, step_size=0.005, tol=1e-11, energy_tol=5e-2)
+mat_rk, _, req_rk, led_rk = run_and_audit(
+    "RocketLedger", [p_rk], stop_time=25.0, step_size=0.005, tol=1e-11, energy_tol=5e-2,
+    audited_equations=EXPECTED_AUDITS["RocketLedger"],
+)
+time_rk, rocket = read_trajectory(mat_rk)
+assert rocket("burnedOut")[-1] == 1.0, "RocketLedger: missing burnout latch"
+t_burnout = (50.0 - 20.0) / 3.0
+np.testing.assert_allclose(rocket("t_burnout")[-1], t_burnout, rtol=0, atol=1e-6,
+                           err_msg="RocketLedger: incorrect burnout time")
+np.testing.assert_allclose(time_rk[np.flatnonzero(rocket("burnedOut") == 1.0)[0]], t_burnout,
+                           rtol=0, atol=1e-6, err_msg="RocketLedger: burnout latch at wrong time")
+np.testing.assert_allclose(rocket("vehicle.q")[time_rk > t_burnout + 0.005], 0.0, rtol=0, atol=1e-12,
+                           err_msg="RocketLedger: mass flow persisted after burnout")
 print(f"  [PASS] RocketLedger: max|res|={np.max(np.abs(led_rk.residual)):.3e} J (scale E_int={led_rk.internal_flux[-1]:.1f} J, rel={np.max(np.abs(led_rk.residual))/abs(led_rk.internal_flux[-1]):.2e}), n_audit={len(req_rk)}")
 assert not any("launchPad" in s or "rocketBody" in s or "exhaustPlume" in s for s in req_rk)
 
@@ -86,7 +106,10 @@ equation
   body.v_stream = {'body.v - 10.0' if q_val < 0 else '0.0'};
 end {tag};
 """, encoding="utf8")
-    mat_af, inst_af, req_af, led_af = run_and_audit(tag, [p_af], stop_time=3.0, step_size=0.001, tol=1e-11, energy_tol=1e-4)
+    mat_af, inst_af, req_af, led_af = run_and_audit(
+        tag, [p_af], stop_time=3.0, step_size=0.001, tol=1e-11, energy_tol=1e-4,
+        audited_equations=EXPECTED_AUDITS[tag],
+    )
     print(f"  [PASS] {tag}: max|res|={np.max(np.abs(led_af.residual)):.3e} J, work={led_af.work[-1]:.4f} J, conv={led_af.convected[-1]:.4f} J, int={led_af.internal_flux[-1]:.4f} J")
     if tag == "OpenMassAllFlanges_eject":
         mat_for_tamper, inst_for_tamper, req_for_tamper = mat_af, inst_af, req_af
@@ -102,7 +125,7 @@ for label, v0_y in (("ellipse", 3.2), ("parabola", 4.0), ("hyperbola", 5.0)):
   Sollab.Visualizers.ConicOrbitView ov(mu=20.0, nSeg=64, center={{0.0,0.0}}, r_xy={{sat.r_0[1],sat.r_0[2]}}, v_xy={{sat.v_0[1],sat.v_0[2]}});
 end {nm};
 """, encoding="utf8")
-    _, _, _, led_mb = run_and_audit(nm, [p_mb], stop_time=4.0, step_size=0.005, tol=1e-11, energy_tol=1e-6, expect_zero_audit=True)
+    _, _, _, led_mb = run_and_audit(nm, [p_mb], stop_time=4.0, step_size=0.005, tol=1e-11, energy_tol=1e-6, audited_equations=())
     print(f"  [PASS] {nm}: max|res|={np.max(np.abs(led_mb.residual)):.3e} J, audited=()")
 
 print("\n=== 5. Negative Controls (OpenMass1D + MultiBody PointGravity) ===")
@@ -159,6 +182,8 @@ with open_model("UnaccountedImpulseWork", [p_uw], out / "builds") as m:
     mat_uw = out / "UnaccountedImpulseWork.mat"
     m.setSimulationOptions(stopTime=2.0, stepSize=0.002, tolerance=1e-10)
     m.simulate(resultfile=mat_uw)
+    require_coverage(read_trajectory(mat_uw)[0], 2.0, 0.002, p_uw.stem)
+    # Bypass the audit in this negative control to exercise the closure rejection.
     req_uw = tuple(_audit_items(json.loads(inst_uw.read_text(encoding="utf8"))))
     try:
         energy_ledger(mat_uw, inst_uw, energy_tol=1e-4, rope_power_tol=1e-8)
@@ -189,6 +214,8 @@ with open_model("UnlistedConstantForce", [p_cf], out / "builds") as m:
     mat_cf = out / "UnlistedConstantForce.mat"
     m.setSimulationOptions(stopTime=2.0, stepSize=0.002, tolerance=1e-10)
     m.simulate(resultfile=mat_cf)
+    require_coverage(read_trajectory(mat_cf)[0], 2.0, 0.002, p_cf.stem)
+    # Bypass the audit in this negative control to exercise the unsupported source rejection.
     req_cf = tuple(_audit_items(json.loads(inst_cf.read_text(encoding="utf8"))))
     try:
         energy_ledger(mat_cf, inst_cf, energy_tol=1e-4, rope_power_tol=1e-8, audited_equations=req_cf)
@@ -205,6 +232,8 @@ with open_model("KeplerBurnLedgerNeg", [p_kb], out / "builds") as m:
     mat_kb = out / "KeplerBurnLedgerNeg.mat"
     m.setSimulationOptions(stopTime=3.0, stepSize=0.005, tolerance=1e-10)
     m.simulate(resultfile=mat_kb)
+    require_coverage(read_trajectory(mat_kb)[0], 3.0, 0.005, p_kb.stem)
+    # Bypass the audit in this negative control to exercise the closure rejection.
     req_kb = tuple(_audit_items(json.loads(inst_kb.read_text(encoding="utf8"))))
     try:
         energy_ledger(mat_kb, inst_kb, energy_tol=1e-5, rope_power_tol=1e-8)

@@ -18,6 +18,8 @@ from sollab_analysis import (
     energy_ledger,
 )
 
+from verify_controls import require_initial_refusal, run_qualified_ledger
+
 HERE = Path(__file__).resolve().parent
 
 
@@ -54,7 +56,8 @@ def unwrap_visualizer_conditions(inst_path, out_path):
     return out_path
 
 
-def probe_ledger(mat_path, inst_path, energy_tol=1e-5, rope_power_tol=1e-8):
+def probe_exploratory_ledger(mat_path, inst_path, energy_tol=1e-5, rope_power_tol=1e-8):
+    """Automatically accept the requested audit for exploratory output only."""
     def attempt(ip):
         try:
             return energy_ledger(mat_path, ip, energy_tol=energy_tol, rope_power_tol=rope_power_tol), ()
@@ -69,17 +72,17 @@ def probe_ledger(mat_path, inst_path, energy_tol=1e-5, rope_power_tol=1e-8):
 
     try:
         ledger, items = attempt(inst_path)
-        return dict(ok=True, residual=float(np.max(np.abs(ledger.residual))), audit_count=len(items), workaround=False)
+        return dict(evidence="exploratory (not qualification evidence)", ok=True, residual=float(np.max(np.abs(ledger.residual))), audit_count=len(items), workaround=False)
     except ValueError as exc:
         if "Unsupported component array or conditional" in str(exc):
             norm = Path(inst_path).with_suffix(".norm.json")
             unwrap_visualizer_conditions(inst_path, norm)
             try:
                 ledger, items = attempt(norm)
-                return dict(ok=True, residual=float(np.max(np.abs(ledger.residual))), audit_count=len(items), workaround=True)
+                return dict(evidence="exploratory (not qualification evidence)", ok=True, residual=float(np.max(np.abs(ledger.residual))), audit_count=len(items), workaround=True)
             except ValueError as exc2:
-                return dict(ok=False, reason=str(exc2), workaround=True)
-        return dict(ok=False, reason=str(exc), workaround=False)
+                return dict(evidence="exploratory (not qualification evidence)", ok=False, reason=str(exc2), workaround=True)
+        return dict(evidence="exploratory (not qualification evidence)", ok=False, reason=str(exc), workaround=False)
 
 
 def test_survey1(out_dir):
@@ -114,7 +117,7 @@ def test_survey1(out_dir):
         np.testing.assert_allclose(get("normalInward"), N_exact, atol=1e-6)
         np.testing.assert_allclose(get("tangentialCheck"), 0.0, atol=1e-6)
 
-        led = probe_ledger(mat, inst)
+        led = probe_exploratory_ledger(mat, inst)
         print(
             f"  alpha_zero={np.degrees(alpha_zero_num):.4f} deg (exp {np.degrees(alpha_zero_exp):.4f}), "
             f"t_zero={t_zero_num:.6f} s (exp {t_zero_exp:.6f} s, factor={t_zero_num/np.sqrt(R/g):.6f}), "
@@ -161,7 +164,7 @@ def test_survey2(out_dir):
         np.testing.assert_allclose(get("shaft.w")[-1], w_end_exp, atol=1e-5)
         np.testing.assert_allclose(get("railPos.v")[-1], v_r_end_exp, atol=1e-5)
 
-        led = probe_ledger(mat, inst)
+        led = run_qualified_ledger(mat, inst, "SlidingBeadsOnRotor")
         print(
             f"  t_end={t[-1]:.5f} s, w_end={get('shaft.w')[-1]:.5f} rad/s "
             f"(exact r0={r0}: {w_end_exp:.5f}, ideal r0->0: {w_ideal:.5f}), "
@@ -219,7 +222,7 @@ def test_survey3(out_dir):
                 f"Kr/K={Kr_bot/K_bot:.6f}, N_bot/(mg)={N_bot/(m*g):.6f} (17/7={17/7:.6f})"
             )
 
-        led = probe_ledger(out / "run_r15.mat", inst)
+        led = run_qualified_ledger(out / "run_r15.mat", inst, "SphereRollingInHemisphere")
         print("  ledger probe:", led)
 
 
@@ -264,7 +267,7 @@ def test_survey4(out_dir):
         np.testing.assert_allclose(fx30, fx_exp, atol=1e-3)
         np.testing.assert_allclose(fy30, fy_exp, atol=1e-3)
 
-        led = probe_ledger(mat, inst)
+        led = probe_exploratory_ledger(mat, inst)
         print(
             f"  At 30 deg from vert (t={t30:.5f} s): alpha={alpha30:.5f} (exp {alpha_exp:.5f}), "
             f"v_tip={vtip30:.5f} (exp {vtip_exp:.5f}), a_cm={acm30:.5f} (exp {acm_exp:.5f}), "
@@ -283,50 +286,46 @@ def test_survey5(out_dir):
         inst = export_energy_instance(model, "MassivePulleySpringDrop", out / "inst.json")
         mat = out / "run.mat"
         model.setSimulationOptions(stopTime=2.0, stepSize=0.001, tolerance=1e-10)
-        try:
-            model.simulate(resultfile=mat)
-            t, get, _ = read_mat(mat)
-            m = float(get("m_block"))
-            M = float(get("M_pulley"))
-            k = float(get("k"))
-            g = float(get("g"))
-            m_eff = m + 0.5 * M
-            w = np.sqrt(k / m_eff)
-            x_eq = m * g / k
-            x_exact = x_eq * (1.0 - np.cos(w * t))
-            v_exact = x_eq * w * np.sin(w * t)
-            np.testing.assert_allclose(get("drop.s"), x_exact, atol=1e-6)
-            np.testing.assert_allclose(get("drop.v"), v_exact, atol=1e-6)
-            # Check speed at x = 0.80 m (well below x_m = 2*x_eq = 1.4014 m)
-            x_probe = 0.80
-            half = t <= np.pi / w
-            t_p = float(np.interp(x_probe, get("drop.s")[half], t[half]))
-            v_p = float(np.interp(t_p, t[half], get("drop.v")[half]))
-            v_p_exp = np.sqrt((2.0 * m * g * x_probe - k * x_probe**2) / m_eff)
-            np.testing.assert_allclose(v_p, v_p_exp, atol=1e-4)
-            peak_rp = float(np.max(np.abs(get("ropePower"))))
-            assert peak_rp < 1e-8
-            led = probe_ledger(mat, inst)
-            print(
-                f"  Default (checkTaut=false) PASSED! x_m={2*x_eq:.5f} m, v(0.80m)={v_p:.5f} m/s (exp {v_p_exp:.5f}), "
-                f"min T_left={np.min(get('T_left')):.3e} N, min T_right={np.min(get('T_right')):.4f} N, "
-                f"peak_ropePower={peak_rp:.2e} W, ledger={led}"
+        model.simulate(resultfile=mat)
+        t, get, _ = read_mat(mat)
+        m = float(get("m_block"))
+        M = float(get("M_pulley"))
+        k = float(get("k"))
+        g = float(get("g"))
+        m_eff = m + 0.5 * M
+        w = np.sqrt(k / m_eff)
+        x_eq = m * g / k
+        x_exact = x_eq * (1.0 - np.cos(w * t))
+        v_exact = x_eq * w * np.sin(w * t)
+        np.testing.assert_allclose(get("drop.s"), x_exact, atol=1e-6)
+        np.testing.assert_allclose(get("drop.v"), v_exact, atol=1e-6)
+        # Check speed at x = 0.80 m (well below x_m = 2*x_eq = 1.4014 m)
+        x_probe = 0.80
+        half = t <= np.pi / w
+        t_p = float(np.interp(x_probe, get("drop.s")[half], t[half]))
+        v_p = float(np.interp(t_p, t[half], get("drop.v")[half]))
+        v_p_exp = np.sqrt((2.0 * m * g * x_probe - k * x_probe**2) / m_eff)
+        np.testing.assert_allclose(v_p, v_p_exp, atol=1e-4)
+        peak_rp = float(np.max(np.abs(get("ropePower"))))
+        assert peak_rp < 1e-8
+        led = probe_exploratory_ledger(mat, inst)
+        print(
+            f"  Default (checkTaut=false) PASSED! x_m={2*x_eq:.5f} m, v(0.80m)={v_p:.5f} m/s (exp {v_p_exp:.5f}), "
+            f"min T_left={np.min(get('T_left')):.3e} N, min T_right={np.min(get('T_right')):.4f} N, "
+            f"peak_ropePower={peak_rp:.2e} W, ledger={led}"
+        )
+        # Confirm strict checkTaut=true refuses at t=0 when spring starts unstretched (T_left(0)=0)
+        mo_strict = out / "MassivePulleySpringDropStrictTaut.mo"
+        mo_strict.write_text(
+            "model MassivePulleySpringDropStrictTaut extends MassivePulleySpringDrop(checkTaut=true); "
+            "end MassivePulleySpringDropStrictTaut;\n"
+        )
+        with open_model("MassivePulleySpringDropStrictTaut", [mo, mo_strict], out) as m_strict:
+            m_strict.setSimulationOptions(stopTime=0.2, stepSize=0.001, tolerance=1e-10)
+            require_initial_refusal(
+                m_strict, out / "run_strict.mat",
+                "PlanarRope: initial rope tension is non-positive (slack at t=0)",
             )
-            # Confirm strict checkTaut=true refuses at t=0 when spring starts unstretched (T_left(0)=0)
-            mo_strict = out / "MassivePulleySpringDropStrictTaut.mo"
-            mo_strict.write_text(
-                "model MassivePulleySpringDropStrictTaut extends MassivePulleySpringDrop(checkTaut=true); "
-                "end MassivePulleySpringDropStrictTaut;\n"
-            )
-            with open_model("MassivePulleySpringDropStrictTaut", [mo, mo_strict], out) as m_strict:
-                m_strict.setSimulationOptions(stopTime=0.2, stepSize=0.001, tolerance=1e-10)
-                try:
-                    m_strict.simulate(resultfile=out / "run_strict.mat")
-                    raise AssertionError("Expected strict checkTaut=true to fail at T_left(0)=0")
-                except Exception as exc_s:
-                    print(f"  Confirmed checkTaut=true refuses T_left(0)=0 as expected: {type(exc_s).__name__}")
-        except Exception as exc:
-            raise
 
 
 def test_survey6(out_dir):
@@ -366,7 +365,7 @@ def test_survey6(out_dir):
         Nx_exact = k * (1.0 - L0 / L_inst) * d
         np.testing.assert_allclose(get("rodNormalX"), Nx_exact, atol=1e-5)
 
-        led = probe_ledger(mat, inst)
+        led = probe_exploratory_ledger(mat, inst)
         print(
             f"  Dynamic y=0 crossing at t={t_h:.5f} s: |vy|={v_h:.5f} m/s (exp {v_h_exp:.5f}), "
             f"ledger={led}"

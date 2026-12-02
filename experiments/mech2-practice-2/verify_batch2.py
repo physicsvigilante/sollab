@@ -1,8 +1,10 @@
 """Verification suite for Mechanics II practical survey Batch 2 (6 investigations)."""
 import ast
+import json
 import sys
 from pathlib import Path
 import numpy as np
+from OMPython.modelica_system_abc import ModelicaSystemError
 from scipy.io import loadmat
 
 REPO = Path(__file__).resolve().parents[2]
@@ -17,6 +19,8 @@ from sollab_analysis import (
 )
 
 HERE = Path(__file__).resolve().parent
+# Reviewed connections, diagnostics, guards and inputs to counted sources/dissipators.
+EXPECTED_AUDITS = json.loads((HERE / "expected_audits.json").read_text(encoding="utf8"))
 
 
 def read_mat(mat_path):
@@ -33,11 +37,11 @@ def read_mat(mat_path):
     return t, get, idx
 
 
-def probe_ledger_direct(mat_path, inst_path, energy_tol=1e-5, rope_power_tol=1e-8):
-    """Call energy_ledger directly with zero workarounds; record exact pass or refusal reason."""
+def probe_exploratory_ledger(mat_path, inst_path, energy_tol=1e-5, rope_power_tol=1e-8):
+    """Automatically accept the requested audit for exploratory output only."""
     try:
         ledger = energy_ledger(mat_path, inst_path, energy_tol=energy_tol, rope_power_tol=rope_power_tol)
-        return dict(ok=True, residual=float(np.max(np.abs(ledger.residual))), audit_count=0, items=())
+        return dict(evidence="exploratory (not qualification evidence)", ok=True, residual=float(np.max(np.abs(ledger.residual))), audit_count=0, items=())
     except ValueError as exc:
         prefix = "Equation audit mismatch. Required items: "
         if str(exc).startswith(prefix):
@@ -47,14 +51,24 @@ def probe_ledger_direct(mat_path, inst_path, energy_tol=1e-5, rope_power_tol=1e-
                     mat_path, inst_path, energy_tol=energy_tol, rope_power_tol=rope_power_tol, audited_equations=items
                 )
                 return dict(
+                    evidence="exploratory (not qualification evidence)",
                     ok=True,
                     residual=float(np.max(np.abs(ledger.residual))),
                     audit_count=len(items),
                     items=items,
                 )
             except ValueError as exc2:
-                return dict(ok=False, reason=str(exc2), audit_count=len(items), items=items)
-        return dict(ok=False, reason=str(exc), audit_count=0, items=())
+                return dict(evidence="exploratory (not qualification evidence)", ok=False, reason=str(exc2), audit_count=len(items), items=items)
+        return dict(evidence="exploratory (not qualification evidence)", ok=False, reason=str(exc), audit_count=0, items=())
+
+
+def run_qualified_ledger(mat_path, inst_path, audit_case, *, energy_tol=1e-5):
+    items = EXPECTED_AUDITS[audit_case]
+    ledger = energy_ledger(
+        mat_path, inst_path, energy_tol=energy_tol, rope_power_tol=1e-8, audited_equations=items,
+    )
+    return dict(evidence="qualification", residual=float(np.max(np.abs(ledger.residual))),
+                audit_count=len(items))
 
 
 def test_p1_block_on_free_wedge(out_dir):
@@ -105,8 +119,8 @@ def test_p1_block_on_free_wedge(out_dir):
                 f"N_slope={N_slope_exp:.3f} N, N_floor={N_floor_exp:.3f} N, max|dX_cm|={np.max(np.abs(x_cm - x_cm[0])):.2e}"
             )
 
-        led = probe_ledger_direct(out / "run_m15.mat", inst)
-        print("  ledger probe:", {k: v for k, v in led.items() if k != "items"})
+        led = run_qualified_ledger(out / "run_m15.mat", inst, "BlockOnFreeWedge")
+        print("  ledger probe:", led)
 
 
 def test_p2_incline_backspin_sphere(out_dir):
@@ -171,8 +185,12 @@ def test_p2_incline_backspin_sphere(out_dir):
                 f"Q_heat_end={get('Q_heat')[-1]:.4f} J | {regime}"
             )
 
-        led = probe_ledger_direct(out / "run_mu50.mat", inst, energy_tol=1e-4)
-        print("  ledger probe (mu=0.50):", {k: v for k, v in led.items() if k != "items"})
+        led = run_qualified_ledger(out / "run_mu50.mat", inst, "InclineBackspinSphere", energy_tol=1e-4)
+        print("  ledger probe (mu=0.50):", led)
+
+
+def check_live_cut_loss_power(max_loss):
+    assert max_loss <= 1e-8, f"Live cut lossPower exceeded 1e-8 W: {max_loss:g} W"
 
 
 def test_p3_twin_string_cut_rod(out_dir):
@@ -222,69 +240,74 @@ def test_p3_twin_string_cut_rod(out_dir):
                 post_trajs["phiA"] = get("hingeA.phi")
                 post_trajs["T_OA"] = get("T_OA")
 
-        led_post = probe_ledger_direct(out / "post_a60.mat", inst_post)
-        print("  Post-cut ledger probe:", {k: v for k, v in led_post.items() if k != "items"})
+        led_post = run_qualified_ledger(out / "post_a60.mat", inst_post, "TwinStringCutRodPost")
+        print("  Post-cut ledger probe:", led_post)
 
     # Route B: Single-model mid-run cut via MSL Brake on radial Revolute+Prismatic tether OB
     mo_live = HERE / "TwinStringCutRodLive.mo"
-    try:
-        with open_model("TwinStringCutRodLive", [mo_live], out) as model:
-            chk = model.sendExpression("checkModel(TwinStringCutRodLive)")
-            print("  Live-cut checkModel:", chk.splitlines()[0] if isinstance(chk, str) else chk)
-            inst_live = export_energy_instance(model, "TwinStringCutRodLive", out / "inst_live.json")
-            mat_live = out / "live_a60.mat"
-            model.setSimulationOptions(stopTime=1.05, stepSize=0.001, tolerance=1e-10)
-            model.simulate(resultfile=mat_live)
-            t, get, _ = read_mat(mat_live)
-            t_cut = float(get("t_cut"))
-            m = float(get("m"))
-            alpha = float(get("alpha"))
-            g = float(get("g"))
-            Ti = m * g / (2.0 * np.sin(alpha))
-            Tf = m * g * np.sin(alpha) / (1.0 + 3.0 * np.sin(alpha) ** 2)
+    with open_model("TwinStringCutRodLive", [mo_live], out) as model:
+        chk = model.sendExpression("checkModel(TwinStringCutRodLive)")
+        print("  Live-cut checkModel:", chk.splitlines()[0] if isinstance(chk, str) else chk)
+        inst_live = export_energy_instance(model, "TwinStringCutRodLive", out / "inst_live.json")
+        mat_live = out / "live_a60.mat"
+        model.setSimulationOptions(stopTime=1.05, stepSize=0.001, tolerance=1e-10)
+        model.simulate(resultfile=mat_live)
+        t, get, _ = read_mat(mat_live)
+        t_cut = float(get("t_cut"))
+        m = float(get("m"))
+        alpha = float(get("alpha"))
+        g = float(get("g"))
+        Ti = m * g / (2.0 * np.sin(alpha))
+        Tf = m * g * np.sin(alpha) / (1.0 + 3.0 * np.sin(alpha) ** 2)
 
-            pre_mask = t < t_cut - 1e-4
-            post_mask = t > t_cut + 1e-4
-            # Check pre-cut equilibrium: rod motionless, T_OA == T_OB == Ti
-            np.testing.assert_allclose(get("T_OA")[pre_mask], Ti, atol=1e-4)
-            np.testing.assert_allclose(get("T_OB")[pre_mask], Ti, atol=1e-4)
-            np.testing.assert_allclose(get("pivotO.w")[pre_mask], 0.0, atol=1e-7)
-            np.testing.assert_allclose(get("hingeA.w")[pre_mask], 0.0, atol=1e-7)
+        np.testing.assert_allclose(t[[0, -1]], [0.0, 1.05], rtol=0, atol=1e-8,
+                                   err_msg="Live cut did not cover its requested interval")
+        steps = np.diff(t)
+        assert np.all((steps >= 0) & (steps <= 0.00101)), "Live cut is missing interior time coverage"
+        pre_mask = t < t_cut - 1e-4
+        post_mask = t > t_cut + 1e-4
+        assert np.count_nonzero(pre_mask) > 1, "Live cut is missing pre-cut coverage"
+        assert np.count_nonzero(post_mask) > 1, "Live cut is missing post-cut coverage"
+        # Check pre-cut equilibrium: rod motionless, T_OA == T_OB == Ti
+        np.testing.assert_allclose(get("T_OA")[pre_mask], Ti, atol=1e-4)
+        np.testing.assert_allclose(get("T_OB")[pre_mask], Ti, atol=1e-4)
+        np.testing.assert_allclose(get("pivotO.w")[pre_mask], 0.0, atol=1e-7)
+        np.testing.assert_allclose(get("hingeA.w")[pre_mask], 0.0, atol=1e-7)
 
-            # Check immediate post-cut jump at first sample after t_cut
-            idx_after = int(np.where(t > t_cut + 1e-7)[0][0])
-            # Compare entire post-cut trajectory against Route A shifted by t_cut (cubic spline avoids linear interp error on 300 N peak)
-            t_rel = t[post_mask] - t_cut
-            t_post = post_trajs["t"]
-            valid = t_rel <= t_post[-1] - 1e-4
-            # Deduplicate event timestamps for cubic/exact comparison
-            _, uidx_p = np.unique(t_post, return_index=True)
-            t_p_u = t_post[uidx_p]
-            from scipy.interpolate import CubicSpline
-            phiO_ref = CubicSpline(t_p_u, post_trajs["phiO"][uidx_p])(t_rel[valid])
-            phiA_ref = CubicSpline(t_p_u, post_trajs["phiA"][uidx_p])(t_rel[valid])
-            TOA_ref = CubicSpline(t_p_u, post_trajs["T_OA"][uidx_p])(t_rel[valid])
+        # Check immediate post-cut jump at first sample after t_cut
+        idx_after = int(np.where(t > t_cut + 1e-7)[0][0])
+        # Compare entire post-cut trajectory against Route A shifted by t_cut (cubic spline avoids linear interp error on 300 N peak)
+        t_rel = t[post_mask] - t_cut
+        t_post = post_trajs["t"]
+        np.testing.assert_allclose(t_post[[0, -1]], [0.0, 0.8], rtol=0, atol=1e-8,
+                                   err_msg="Post-cut reference did not cover its requested interval")
+        valid = t_rel <= t_post[-1] - 1e-4
+        # Deduplicate event timestamps for cubic/exact comparison
+        _, uidx_p = np.unique(t_post, return_index=True)
+        t_p_u = t_post[uidx_p]
+        from scipy.interpolate import CubicSpline
+        phiO_ref = CubicSpline(t_p_u, post_trajs["phiO"][uidx_p])(t_rel[valid])
+        phiA_ref = CubicSpline(t_p_u, post_trajs["phiA"][uidx_p])(t_rel[valid])
+        TOA_ref = CubicSpline(t_p_u, post_trajs["T_OA"][uidx_p])(t_rel[valid])
 
-            err_phiO = float(np.max(np.abs(get("pivotO.phi")[post_mask][valid] - phiO_ref)))
-            err_phiA = float(np.max(np.abs(get("hingeA.phi")[post_mask][valid] - phiA_ref)))
-            err_TOA = float(np.max(np.abs(get("T_OA")[post_mask][valid] - TOA_ref)))
-            max_TOB_post = float(np.max(np.abs(get("T_OB")[post_mask])))
-            max_loss = float(np.max(np.abs(get("lossPower"))))
+        err_phiO = float(np.max(np.abs(get("pivotO.phi")[post_mask][valid] - phiO_ref)))
+        err_phiA = float(np.max(np.abs(get("hingeA.phi")[post_mask][valid] - phiA_ref)))
+        err_TOA = float(np.max(np.abs(get("T_OA")[post_mask][valid] - TOA_ref)))
+        max_TOB_post = float(np.max(np.abs(get("T_OB")[post_mask])))
+        max_loss = float(np.max(np.abs(get("lossPower"))))
 
-            np.testing.assert_allclose(max_TOB_post, 0.0, atol=1e-8)
-            np.testing.assert_allclose(max_loss, 0.0, atol=1e-8)
-            assert err_phiO < 1e-5 and err_phiA < 1e-5 and err_TOA < 1e-2, (
-                f"Live-cut diverged from exact post-cut: err_phiO={err_phiO}, err_phiA={err_phiA}, err_TOA={err_TOA}"
-            )
-            led_live = probe_ledger_direct(mat_live, inst_live)
-            print(
-                f"  LIVE BRAKE-CUT PASSED! Pre-cut T_OA={get('T_OA')[0]:.4f} N, T_OB={get('T_OB')[0]:.4f} N (exp {Ti:.4f}); "
-                f"post-cut T_OA({t[idx_after]:.4f}s)={get('T_OA')[idx_after]:.4f} N (exp {Tf:.4f}), max|T_OB_post|={max_TOB_post:.2e}; "
-                f"vs PostCut max|dPhiO|={err_phiO:.2e}, max|dPhiA|={err_phiA:.2e}, max|dT_OA|={err_TOA:.2e}, max|lossPower|={max_loss:.2e}"
-            )
-            print("  Live-cut ledger probe:", {k: v for k, v in led_live.items() if k != "items"})
-    except Exception as exc:
-        print(f"  LIVE BRAKE-CUT FAILED / BLOCKED: {type(exc).__name__}: {exc}")
+        np.testing.assert_allclose(max_TOB_post, 0.0, atol=1e-8)
+        check_live_cut_loss_power(max_loss)
+        assert err_phiO < 1e-5 and err_phiA < 1e-5 and err_TOA < 1e-2, (
+            f"Live-cut diverged from exact post-cut: err_phiO={err_phiO}, err_phiA={err_phiA}, err_TOA={err_TOA}"
+        )
+        led_live = run_qualified_ledger(mat_live, inst_live, "TwinStringCutRodLive")
+        print(
+            f"  LIVE BRAKE-CUT PASSED! Pre-cut T_OA={get('T_OA')[0]:.4f} N, T_OB={get('T_OB')[0]:.4f} N (exp {Ti:.4f}); "
+            f"post-cut T_OA({t[idx_after]:.4f}s)={get('T_OA')[idx_after]:.4f} N (exp {Tf:.4f}), max|T_OB_post|={max_TOB_post:.2e}; "
+            f"vs PostCut max|dPhiO|={err_phiO:.2e}, max|dPhiA|={err_phiA:.2e}, max|dT_OA|={err_TOA:.2e}, max|lossPower|={max_loss:.2e}"
+        )
+        print("  Live-cut ledger probe:", led_live)
 
 
 def test_p4_conical_rotating_rod(out_dir):
@@ -324,7 +347,7 @@ def test_p4_conical_rotating_rod(out_dir):
         )
 
         # Probe energy_ledger on MultiBody model (expected to refuse MultiBody classes)
-        led = probe_ledger_direct(mat, inst)
+        led = probe_exploratory_ledger(mat, inst)
         print("  MultiBody ledger probe:", {k: v for k, v in led.items() if k != "items"})
 
     # Part B: M3 operating_point + spectrum pitchfork bifurcation sweep across omega_c = sqrt(3g/(2L)) = 3.50179 rad/s
@@ -439,9 +462,8 @@ def test_p5_constant_power_friction_drive(out_dir):
         model.setParameters(P_motor=24.0)
         model.setSimulationOptions(stopTime=8.0, stepSize=0.0005, tolerance=1e-10)
         model.simulate(resultfile=mat_led)
-        led = probe_ledger_direct(mat_led, inst, energy_tol=5e-5)
-        print("  ledger probe (P=24 W, dt=0.5ms):", {k: v for k, v in led.items() if k != "items"})
-        assert led["ok"], f"ConstantPowerFrictionDrive ledger failed: {led}"
+        led = run_qualified_ledger(mat_led, inst, "ConstantPowerFrictionDrive", energy_tol=5e-5)
+        print("  ledger probe (P=24 W, dt=0.5ms):", led)
 
 
 def test_p6_coaxial_disk_clutch(out_dir):
@@ -488,8 +510,8 @@ def test_p6_coaxial_disk_clutch(out_dir):
                 f"Q_heat={get('Q_heat')[-1]:.5f} J (exp {Q_exp:.5f} J)"
             )
 
-        led_clutch = probe_ledger_direct(out / "run_tau4_w2_0.mat", inst)
-        print("  Clutch ledger probe:", {k: v for k, v in led_clutch.items() if k != "items"})
+        led_clutch = run_qualified_ledger(out / "run_tau4_w2_0.mat", inst, "CoaxialDiskClutch")
+        print("  Clutch ledger probe:", led_clutch)
 
     # Also test whether BearingFriction(useSupport=true) passes energy_ledger natively for immediate engagement
     mo_bf = out / "CoaxialDiskBearingProbe.mo"
@@ -514,16 +536,22 @@ end CoaxialDiskBearingProbe;
         mat_bf = out / "bf.mat"
         m_bf.setSimulationOptions(stopTime=3.0, stepSize=0.001, tolerance=1e-10)
         m_bf.simulate(resultfile=mat_bf)
-        led_bf = probe_ledger_direct(mat_bf, inst_bf, energy_tol=1e-3)
-        print("  BearingFriction(useSupport=true) ledger probe:", {k: v for k, v in led_bf.items() if k != "items"})
+        led_bf = run_qualified_ledger(mat_bf, inst_bf, "CoaxialDiskBearingProbe", energy_tol=1e-3)
+        print("  BearingFriction(useSupport=true) ledger probe:", led_bf)
 
 
 if __name__ == "__main__":
     out_dir = Path(sys.argv[1]).resolve()
-    test_p1_block_on_free_wedge(out_dir)
-    test_p2_incline_backspin_sphere(out_dir)
-    test_p3_twin_string_cut_rod(out_dir)
-    test_p4_conical_rotating_rod(out_dir)
-    test_p5_constant_power_friction_drive(out_dir)
-    test_p6_coaxial_disk_clutch(out_dir)
+    for test_case in (
+        test_p1_block_on_free_wedge,
+        test_p2_incline_backspin_sphere,
+        test_p3_twin_string_cut_rod,
+        test_p4_conical_rotating_rod,
+        test_p5_constant_power_friction_drive,
+        test_p6_coaxial_disk_clutch,
+    ):
+        try:
+            test_case(out_dir)
+        except (ModelicaSystemError, OSError, RuntimeError) as exc:
+            raise RuntimeError(f"{test_case.__name__}: verification incomplete: {exc}") from exc
     print("\nALL 6 BATCH 2 SURVEY INVESTIGATIONS VERIFIED!")
