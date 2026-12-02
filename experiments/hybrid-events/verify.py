@@ -26,7 +26,9 @@ def run(case, stop, step, message="simulation finished successfully", tag="trial
     args = [dest/("Hybrid."+case+".exe"), "-r="+str(mat), "-lv=LOG_STATS",
             "-stopTime="+str(stop), "-stepSize="+str(step)]
     if params:
-        args.append("-override="+",".join(f"{k}={v:.17g}" for k,v in params.items()))
+        args.append("-override="+",".join(
+            f"{k}={'true' if v is True else 'false' if v is False else f'{v:.17g}'}"
+            for k, v in params.items()))
     p = subprocess.run(args, cwd=dest, env=environment(), capture_output=True, text=True)
     log = p.stdout+p.stderr
     mat.with_suffix(".log").write_text(log)
@@ -215,6 +217,47 @@ def floor():
             raise AssertionError("negative control accepted")
 
 
+def tether():
+    dest = out / "TetherLatch"
+    exe = dest / "Hybrid.TetherLatch.exe"
+
+    def run_raw(stop, step, tag, **params):
+        mat = dest / (tag + ".mat")
+        mat.unlink(missing_ok=True)
+        args = [str(exe), "-r=" + str(mat), "-stopTime=" + str(stop),
+                "-stepSize=" + str(step), "-tolerance=1e-11"]
+        if params:
+            args.append("-override=" + ",".join(
+                f"{k}={'true' if v is True else 'false' if v is False else f'{v:.17g}'}"
+                for k, v in params.items()))
+        p = subprocess.run(args, cwd=dest, env=environment(), capture_output=True, text=True)
+        log = p.stdout + p.stderr
+        mat.with_suffix(".log").write_text(log, encoding="utf8")
+        require_overrides_applied(log)
+        return p.returncode, mat, log
+
+    # 1. Positive control: exact 5gL with releaseTol=0 stays taut across the apex.
+    ok = run("TetherLatch", 1.0, .0001, tag="5gL_taut", v0SqOverGL=5.0, releaseTol=0.0, guardTether=True)
+    assert not np.any(ok["released"] > 0.5)
+    close(ok["radial.s"], 1.0, 1e-9)
+
+    # 2. Unguarded escape witness: near-apex grazing trip escapes past r = L without refusal.
+    esc = run("TetherLatch", 1.0, .0001, tag="5gL_unguarded_escape",
+              v0SqOverGL=5.0, releaseTol=1e-5, guardTether=False)
+    assert esc["released"][-1] > 0.5 and esc["radial.s"][-1] > 1.17
+    close(esc["tRelease"][-1], 0.644324, 5e-5)
+
+    # 3. Guarded negative controls: both grazing escape and 3gL post-re-extension escape must fail closed.
+    for tag, stop, step, params in [
+        ("5gL_guarded_refuse", 1.0, .0001, dict(v0SqOverGL=5.0, releaseTol=1e-5, guardTether=True)),
+        ("5m1e6_guarded_refuse", 1.0, .0001, dict(v0SqOverGL=5.0 - 1e-6, releaseTol=0.0, guardTether=True)),
+        ("3gL_guarded_refuse", 1.5, .001, dict(v0SqOverGL=3.0, releaseTol=0.0, guardTether=True)),
+    ]:
+        rc, _, log = run_raw(stop, step, tag, **params)
+        assert rc != 0 and "escaped past r = L" in log, f"{tag} did not fail closed:\n{log}"
+    print("tether latch controls passed (exact 5gL taut; 3gL and grazing escapes refused fail-closed)")
+
+
 if __name__ == "__main__":
-    for case in sys.argv[2:] or ["fixed","moving","impact","floor"]:
-        {"fixed":lambda:release(False),"moving":lambda:release(True),"impact":impact,"floor":floor}[case]()
+    for case in sys.argv[2:] or ["fixed","moving","tether","impact","floor"]:
+        {"fixed":lambda:release(False),"moving":lambda:release(True),"tether":tether,"impact":impact,"floor":floor}[case]()
