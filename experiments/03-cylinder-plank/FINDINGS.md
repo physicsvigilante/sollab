@@ -1,6 +1,6 @@
 # Findings — Exploration 03
 
-Source: user-held mechanics PDF, page 38, printed page 3.163, comprehension 24, Q59–61 (index M04). Source assumptions and model scope in README.md.
+Inspired by a privately held exercise (problem index M04); the source locator is kept outside this public repository. Source assumptions and model scope in README.md.
 
 Executed commit [f90155d](https://github.com/physicsvigilante/sollab/commit/f90155d6e1124a3ddda50fde81d82d25f2df1912), [Actions run 46461388449](https://github.com/physicsvigilante/sollab/actions/runs/46461388449), job 141998270557, [artifact 15399950706](https://github.com/physicsvigilante/sollab/actions/runs/46461388449/artifacts/15399950706). GitHub-reported artifact SHA256: 52e71ba3120de66a409fd12683cdff82b749201121c77dda2f73a182c12d73f5. Artifact retention: seven days.
 

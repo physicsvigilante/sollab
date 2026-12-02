@@ -1,6 +1,6 @@
 # Exploration 03 — Cylinder on a moving finite plank
 
-Source locator: user-held 02_mech.pdf, PDF page 38, printed page 3.163, linked comprehension 24, Q59–61 (problem index M04). This is an original native Modelica experiment, not a copy of the source.
+Inspired by a privately held exercise (problem index M04); the source locator is kept outside this public repository. This is an original native Modelica experiment, not a copy of the source.
 
 The stated masses are 2 kg each, plank length 40 m, initial plank velocity 10 m/s leftward and coefficient of friction 0.1. To close the specification, assume a homogeneous solid cylinder, g=10 m/s^2, initially stationary and initially at the left edge (ideal point contact). The diagram places the cylinder toward the left but does not dimension the initial offset. The radius is arbitrary for the three requested times/accelerations; choose 1 m to give angular speed a numerical value. The plank receives its initial velocity as an initial condition; the impulse delivering it is not simulated. Assume constant normal reaction mg until contact reaches the edge, no rolling resistance or other horizontal force, and equal static and kinetic coefficients. Rolling is the zero-relative-speed state of native friction, not an imposed no-slip constraint.
 
