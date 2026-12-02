@@ -13,6 +13,7 @@ model SheaveView
   parameter Real hubColor[3] = {48, 70, 96} "Hub axle RGB color in [0, 255]";
   parameter Real spokeColor[3] = {235, 240, 246} "Kinematic rotation spoke RGB color in [0, 255]";
   parameter Boolean showSpoke = false "Show radial rotation marker at angle phi" annotation(Evaluate = true);
+  parameter Boolean visible = true "Render this sheave disc, hub, and spoke" annotation(Evaluate = true);
   parameter SI.Position zOffset = 0 "Out-of-plane z offset";
 
   SI.Position center[2] "Pulley center {x, y} in world plane";
@@ -32,7 +33,7 @@ protected
     width = 2 * discRadius,
     height = 2 * discRadius,
     color = color,
-    specularCoefficient = 0.4);
+    specularCoefficient = 0.4) if visible;
   Shape hub(
     shapeType = "cylinder",
     r = {center[1], center[2], zOffset - 0.65 * thickness},
@@ -42,7 +43,7 @@ protected
     width = 2 * hubRadius,
     height = 2 * hubRadius,
     color = hubColor,
-    specularCoefficient = 0.5);
+    specularCoefficient = 0.5) if visible;
   Shape spoke(
     shapeType = "box",
     r = {center[1], center[2], zOffset + 0.52 * thickness},
@@ -52,16 +53,18 @@ protected
     width = max(0.08 * R, 0.015),
     height = 0.16 * thickness,
     color = spokeColor,
-    specularCoefficient = 0.5) if showSpoke;
+    specularCoefficient = 0.5) if visible and showSpoke;
 
 equation
   // Chord-sagitta clearance (Roll2RollDynamics WebWrap technique):
   // Inscribed nArcSegments chords over wrap <= 2*pi dip to radius R*cos(wrap/(2*nArcSegments)).
   // Keep drawn disc inside chordMidRadius - ropeRadius when R and nArcSegments support the 0.2*R floor.
   chordMidRadius = R * cos(min(max(abs(wrap), 0.0), 2 * pi) / (2 * nArcSegments));
-  assert(chordMidRadius - ropeRadius >= 0.2 * R,
-    "SheaveView: visual ropeRadius is too large relative to R and nArcSegments for sagitta clearance; increase nArcSegments or reduce ropeRadius",
-    AssertionLevel.warning);
+  if visible then
+    assert(chordMidRadius - ropeRadius >= 0.2 * R,
+      "SheaveView: visual ropeRadius is too large relative to R and nArcSegments for sagitta clearance; increase nArcSegments or reduce ropeRadius",
+      AssertionLevel.warning);
+  end if;
   discRadius = max(chordMidRadius - 1.1 * ropeRadius, 0.2 * R);
   hubRadius = min(0.2 * discRadius, 0.05);
 
