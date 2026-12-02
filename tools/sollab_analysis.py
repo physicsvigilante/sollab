@@ -15,6 +15,31 @@ from OMPython import ModelicaSystemOMC, OMCSessionLocal
 from native_toolchain import OM, PM, PROFILE, REPO, environment
 
 
+def _parse_omc_string(raw):
+    if not isinstance(raw, str):
+        return ""
+    text = raw.strip()
+    try:
+        decoded = json.loads(text)
+        return decoded.strip() if isinstance(decoded, str) else ""
+    except json.JSONDecodeError:
+        return text.strip('"').strip()
+
+
+def _omc_error(session, workdir, stmt=None):
+    """Return OMC's getErrorString(), re-running stmt via runScript if OMPython drained the queue."""
+    err = _parse_omc_string(session.sendExpression("getErrorString()", parsed=False))
+    if err or not stmt:
+        return err
+    workdir = Path(workdir)
+    mos = workdir / "_omc_error_probe.mos"
+    out = workdir / "_omc_error_probe.txt"
+    out.unlink(missing_ok=True)
+    mos.write_text(f'{stmt};\nwriteFile("{out.as_posix()}", getErrorString());\n', encoding="utf8")
+    session.sendExpression(f'runScript("{mos.as_posix()}")', parsed=False, raise_on_error=False)
+    return out.read_text(encoding="utf8").strip() if out.exists() else ""
+
+
 @contextmanager
 def open_model(model_name, files, workdir):
     """Build once. files lists dependencies first and the defining .mo last."""
@@ -33,10 +58,24 @@ def open_model(model_name, files, workdir):
                 setup.append(f'loadFile("{Path(path).resolve().as_posix()}")')
             for expr in setup:
                 if not session.sendExpression(expr):
-                    raise RuntimeError(f"{expr}: {session.sendExpression('getErrorString()')}")
+                    raise RuntimeError(f"{expr}: {_omc_error(session, build, expr)}")
             model = ModelicaSystemOMC(session=session, work_directory=build)
             model.set_command_line_options(command_line_option="-d=infoXmlOperations")
-            model.model(model_name=model_name, model_file=Path(files[-1]).resolve())
+            model_file = Path(files[-1]).resolve()
+            try:
+                model.model(model_name=model_name, model_file=model_file)
+            except Exception as exc:
+                if not model_file.is_file():
+                    raise
+                err = _omc_error(session, build)
+                if not err:
+                    if not session.sendExpression(f"existClass({model_name})", raise_on_error=False):
+                        err = _omc_error(session, build, f'loadFile("{model_file.as_posix()}")')
+                    if not err:
+                        err = _omc_error(session, build, f"buildModel({model_name})")
+                if err:
+                    raise RuntimeError(f"Failed to build {model_name}:\n{err}") from exc
+                raise
             yield model
         finally:
             session.sendExpression("quit()")
@@ -134,12 +173,24 @@ def mode_shape(op, mode, coords, reference):
     return np.array([mode[op.states.index(n)] / ref for n in coords])
 
 
+def _resolve_condition(element):
+    """Resolve bare bool or OMC {'binding': bool} condition; return None if unresolved."""
+    if "condition" not in element:
+        return True
+    cond = element["condition"]
+    if isinstance(cond, bool):
+        return cond
+    if isinstance(cond, dict) and set(cond) == {"binding"} and isinstance(cond["binding"], bool):
+        return cond["binding"]
+    return None
+
+
 def _assembly_elements(instance):
     """OMC leaves inherited declarations under extends, with modifiers applied."""
     for element in instance.get("elements", []):
         if element["$kind"] == "extends":
             yield from _assembly_elements(element["baseClass"])
-        elif element["$kind"] == "component" and element.get("condition") is not False:
+        elif element["$kind"] == "component" and _resolve_condition(element) is not False:
             yield element
 
 
@@ -148,11 +199,24 @@ rot = "Modelica.Mechanics.Rotational."
 planar = "PlanarMechanics."
 world_class = planar + "PlanarWorld"
 passive = {world_class, planar+"Parts.Fixed", planar+"Parts.FixedTranslation",
-           planar+"Joints.Prismatic", planar+"Joints.Revolute", rot+"Components.IdealGearR2T",
+           planar+"Joints.Prismatic", planar+"Joints.Revolute",
+           rot+"Components.IdealGear", rot+"Components.IdealGearR2T",
            trans+"Components.Fixed", rot+"Components.Fixed",
            "Modelica.Thermal.HeatTransfer.Components.HeatCapacitor"}
-passive.update("Sollab.Visualizers." + view for view in
-               ("BoxView", "RodView", "SpringView", "DiskView", "WeightView"))
+_visualizer_inputs = {
+    "Sollab.Visualizers.ArcWrapView": frozenset({"center", "thetaIn", "wrap"}),
+    "Sollab.Visualizers.BoxView": frozenset({"x", "y", "phi"}),
+    "Sollab.Visualizers.DiskView": frozenset({"x", "y", "phi"}),
+    "Sollab.Visualizers.RodView": frozenset({"A", "B"}),
+    "Sollab.Visualizers.SheaveView": frozenset({"center", "phi", "wrap"}),
+    "Sollab.Visualizers.SpringView": frozenset({"A", "B"}),
+    "Sollab.Visualizers.WeightView": frozenset({"x", "yTop"}),
+    planar + "Visualizers.Advanced.Arrow": frozenset({
+        "R", "r", "r_tail", "r_head", "diameter", "headDiameter", "headLength", "color", "specularCoefficient",
+    }),
+}
+passive_visualizers = frozenset(_visualizer_inputs)
+passive.update(passive_visualizers)
 passive.update({trans+"Sensors.PowerSensor", rot+"Sensors.PowerSensor", planar+"Sensors.Power"})
 dissipators = {trans+"Components.SupportFriction", rot+"Components.BearingFriction",
                *(domain+"Components."+part for domain in (trans, rot) for part in ("Brake", "Damper"))}
@@ -193,12 +257,14 @@ def export_energy_instance(model, class_name, path):
     return path
 
 
-def _modifier_items(owner, typ, modifiers):
+def _modifier_items(owner, typ, modifiers, *, skip_fields=()):
     """Bindings on a flange, input or nested component can also impose work."""
     fields = {e["name"]: e for e in _assembly_elements(typ)}
     for name, value in modifiers.items():
         field = fields.get(name, {})
         if field.get("prefixes", {}).get("variability") in ("parameter", "constant"):
+            continue
+        if name in skip_fields:
             continue
         if isinstance(value, dict) and set(value) <= {"start", "fixed", "nominal", "stateSelect", "min", "max"}:
             continue
@@ -213,16 +279,17 @@ def _audit_items(node):
         if e["$kind"] == "extends":
             yield from _modifier_items(node["name"], e["baseClass"], e.get("modifiers", {}))
             yield from _audit_items(e["baseClass"])
-        elif (e["$kind"] == "component" and e.get("condition") is not False
-              and isinstance(e["type"], dict) and e["type"].get("restriction") in ("model", "block", "class")
-              and isinstance(e.get("modifiers"), dict)):
-            yield from _modifier_items(f"{node['name']}.{e['name']}", e["type"], e["modifiers"])
-        elif (e["$kind"] == "component" and "binding" in e.get("value", {})
-              and e.get("prefixes", {}).get("variability") not in ("parameter", "constant")):
-            expr = e.get("modifiers", e["value"]["binding"])
-            if isinstance(expr, dict):
-                expr = expr.get("$value", json.dumps(e["value"]["binding"], sort_keys=True))
-            yield f"{node['name']} binding: {e['name']} = {expr}"
+        elif e["$kind"] == "component" and _resolve_condition(e) is not False:
+            if (isinstance(e["type"], dict) and e["type"].get("restriction") in ("model", "block", "class")
+                    and isinstance(e.get("modifiers"), dict)):
+                skip = _visualizer_inputs.get(e["type"].get("name"), ())
+                yield from _modifier_items(f"{node['name']}.{e['name']}", e["type"], e["modifiers"], skip_fields=skip)
+            elif ("binding" in e.get("value", {})
+                  and e.get("prefixes", {}).get("variability") not in ("parameter", "constant")):
+                expr = e.get("modifiers", e["value"]["binding"])
+                if isinstance(expr, dict):
+                    expr = expr.get("$value", json.dumps(e["value"]["binding"], sort_keys=True))
+                yield f"{node['name']} binding: {e['name']} = {expr}"
 
 
 def _assembly_connections(node):
@@ -305,8 +372,9 @@ def energy_ledger(result_file, instance_file, *, energy_tol, rope_power_tol, aud
             raise ValueError(f"Unresolved component type {typ}")
         if typ["restriction"] in {"type", "enumeration"}:
             continue
-        conditional_physics = "condition" in e and not typ["name"].startswith("Sollab.Visualizers.")
-        if e.get("dims") or conditional_physics or e.get("condition", True) is not True:
+        cond = _resolve_condition(e)
+        conditional_physics = "condition" in e and typ["name"] not in passive_visualizers
+        if e.get("dims") or conditional_physics or cond is not True:
             raise ValueError(f"Unsupported component array or conditional {e['name']}")
         components[e["name"]] = typ
     _check_calorimeters(instance, components)
