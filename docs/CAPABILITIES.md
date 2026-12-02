@@ -1,6 +1,6 @@
 # Sollab capability inventory
 
-Scope at `main` `cf185d7`: the reviewed baseline `f462df6` plus Themes A–C, the review corrections, the promoted impact and capture fixtures, practice batch 3, fail-closed override checks, declared event-balance checks, the authoring pilots, closure of review finding P1, the first complete teaching investigation and browser requalification (see §6–§7 for verification levels). Each row names a worked case and the evidence for its stated regime. **Dual** means native results on OpenModelica 1.27.1 and 1.28-dev. **Dev** means a native investigation on 1.28-dev. **Source** identifies a shipped interface. Browser evidence applies to the specific earlier snapshot in §7.
+Scope at `main` `3a473fd`: the reviewed baseline `f462df6` plus Themes A–C, the review corrections, the promoted impact and capture fixtures, practice batch 3, fail-closed override checks, declared event-balance checks, the authoring pilots, closure of review finding P1, four complete teaching investigations and browser requalification (see §6–§7 for verification levels). Each row names a worked case and the evidence for its stated regime. **Dual** means native results on OpenModelica 1.27.1 and 1.28-dev. **Dev** means a native investigation on 1.28-dev. **Source** identifies a shipped interface. Browser evidence applies to the specific earlier snapshot in §7.
 
 ## 1. Supported physical regimes
 
@@ -56,6 +56,9 @@ A teaching investigation poses a question, has the student predict the outcome, 
 | Investigation | What the student predicts and checks |
 |---|---|
 | [Arm–cart sticking interval](../experiments/investigation-armcart/README.md) | The admissible drive interval −40μs/(4−3μs) ≤ F ≤ 40μs/(4+3μs), with no lower bound for μs ≥ 4/3. Contact forces are read from a native material-point pin. The derivation agrees with mech_sb's independent exact result. 41 native runs bracket both ends to ±10⁻⁴ N, and there are refusal and negative controls. |
+| [Chain over a rough lip](../experiments/investigation-chain-lip/README.md) | The static threshold x₀/L = μs/(1+μs) and the subsequent motion to tail exit. Built from equal native masses on one path coordinate, with weight transferring from a bench scale to the hanging load, and a native `Brake` driven by the measured load in a captive smooth guide. It converges to the continuum as the number of cells grows (exit-time error 0.48 ms at 80 cells). Energy: gravitational work = heat + kinetic energy, to 3.6 µJ. A negative control rejects friction acting on the whole chain. This is a 1-D path model; a freely detaching chain is out of scope. |
+| [String caught by a peg](../experiments/investigation-peg/README.md) | Two native phases. Speed and energy are continuous while the tension jumps from mg + mv²/L to mg + mv²/r. The bob returns to its release height. The slack threshold, peg depth = L cos θ₀, is bracketed. `check_event_balance` rejects an injected radial impulse. |
+| [Spring cart shaking off a rider](../experiments/investigation-spring-rider/README.md) | Stick amplitude A_crit = μs g (M+m)/k, bracketed. Below it the rider sticks for a full cycle; above it slips at once with the derived one-sided accelerations. A negative control rejects the sticking prediction above the threshold. |
 
 ## 4. Library components
 
