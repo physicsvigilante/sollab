@@ -8,3 +8,6 @@ InclineFourPulleySpring
 CylinderOnMovingPlank
 FallingRodBaseComparison
 ElasticImpactSlipToRoll
+RopeFrictionInclineOscillator
+ObliqueRopeLoadDependentFriction
+RopePulledCylinderOnPlank
