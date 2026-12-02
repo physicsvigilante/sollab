@@ -7,7 +7,8 @@ import sys
 from pathlib import Path
 
 import numpy as np
-from build import environment
+from build import HERE, environment
+from sollab_analysis import open_model, operating_point
 
 E = 0.55
 
@@ -39,16 +40,24 @@ def trial(root, mode, case, tag, params):
     rod = case == "HingedRod"
     vel = "hinge.w" if rod else "a.v"
     pos = "hinge.phi" if rod else "a.s"
-    point = run(dest, tag+"-pre", params, True)[0]
-    matrix = dest / "linearized_model.py"
-    (dest / (tag+"-matrix.txt")).write_bytes(matrix.read_bytes())
-    _, _, _, x, u, _, B, C, D, states, inputs, outputs = runpy.run_path(str(matrix))["linearized_model"]()
+    point = run(dest, tag+"-pre", params, mode == "numeric")[0]
+    if mode == "symbolic":
+        with open_model(case, [HERE / (case + ".mo")], root / "op") as model:
+            op = operating_point(model, params, ["rate", "push"])
+        check(op.x0, [point[name] for name in op.states])
+        check([op.row["rate"], op.row["push"]], [point["rate"], 0])
+        B, C, D, inputs, outputs = op.B, op.C, op.D, op.inputs, op.outputs
+        jv = op.states.index(vel)
+    else:
+        matrix = dest / "linearized_model.py"
+        (dest / (tag+"-matrix.txt")).write_bytes(matrix.read_bytes())
+        _, _, _, x, u, _, B, C, D, states, inputs, outputs = runpy.run_path(str(matrix))["linearized_model"]()
+        labels = {key.translate(str.maketrans(".[]", "_()")): key for key in [pos, vel, "rope.wrap[1]"]}
+        check(x, [point[labels[s]] for s in states])
+        check(u, [0])
+        jv = states.index(vel.replace(".", "_"))
     assert inputs == ["push"] and "rate" in outputs
-    labels = {key.translate(str.maketrans(".[]", "_()")): key for key in [pos, vel, "rope.wrap[1]"]}
-    check(x, [point[labels[s]] for s in states])
-    check(u, [0])
-    jv = states.index(vel.replace(".", "_"))
-    column = np.asarray(B)[:, 0]
+    column = np.asarray(B)[:, inputs.index("push")]
     check(np.delete(column, jv), 0)
     W = float((np.asarray(C) @ column)[outputs.index("rate")])
     check(D[outputs.index("rate")], [0])

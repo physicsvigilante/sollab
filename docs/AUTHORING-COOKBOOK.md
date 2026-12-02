@@ -253,10 +253,30 @@ Read each exterior span's own rope tension in the split construction. On a **sha
 | Situation | Route and author effort | Limits and checks |
 |---|---|---|
 | Free-body strike, with or without spring loads | Detect closure on approach and use `reinit` on the independent component velocities. For two equal masses in an elastic head-on strike, swap their pre-event velocities. | Supply the impact law. Leave positions and velocities of bodies subject only to finite forces continuous. |
-| Strike on a constrained mechanism | Add compliant contact at a mechanical port and resolve its force history, or end the approach phase and restart with an exact constrained velocity jump. | Compliance needs stiffness, damping and time resolution. The exact jump needs the active constraints and their effective inertia. Verify dependent velocities after initialization. |
+| Strike on a constrained mechanism | For an exact jump with unchanged bilateral constraints, use the symbolic port mobility below and restart. For a finite-duration collision, add compliant contact at the mechanical port. | Verify dependent velocities after initialization. Compliance needs stiffness, damping and time resolution. |
 | Repeated impacts | For rigid rebounds, rearm on separation and specify a cutoff and a supported rest mode. For finite-duration contact, connect an MSL `ElastoGap` and resolve each contact episode. | Quantify the omitted rigid tail. For vertical flight under constant gravity, if the first suppressed launch speed is u and restitution is constant (0 ≤ e < 1), remaining flight time is 2u/[g(1−e)] and maximum omitted height is u²/(2g). For compliant settling, check the final contact load. |
 | Smooth release from a surface | Terminate at loss of compressive reaction and transfer the lab state to a flight model. For a circular guide, a single radial `Prismatic` and `Brake` can hold the radius, then unlatch once at zero reaction. | The chain needs two solves and an explicit state map. The latch needs sufficient static capacity and a nonsingular radial coordinate. Verify locking before release and clearance afterward. |
 | Rigid re-entry or simultaneous unilateral impacts | Refuse at the boundary or analyse and qualify the specific active set and successor motion. | These cases have no qualified general route. Ordering independent pairwise resets can change the result. |
+
+### Exact constrained jump from symbolic port mobility
+
+At zero gap, freeze the pre-impact pose and keep the existing bilateral constraints active. Expose one signed force input `push` at the strike point and one normal-rate output `rate` oriented toward increasing gap. Their product must equal the power delivered by the strike. Use OMC symbolic linearization (`--generateSymbolicLinearization`) at the measured incoming state with zero applied strike force. For rigid, force-affine dynamics with selected velocities linear in physical speed at fixed pose, the input column **W** gives the selected-state jump per unit impulse. The normal mobility **H·W = C_rate·B_push** (1/kg) also equals the strike-force feedthrough of a normal-acceleration output when exposed.
+
+```python
+op = operating_point(model, pre_impact_params, ["rate"])
+i, r = op.inputs.index("push"), op.outputs.index("rate")
+W = op.B[:, i]
+mobility = op.C[r] @ W
+incoming = op.row["rate"]  # H v⁻
+assert incoming < 0 and mobility > 0 and op.D[r, i] == 0
+J = -(1 + e) * incoming / mobility
+delta_x = W * J
+x_after = op.x0 + delta_x
+```
+
+Require a compressive impulse (J > 0). Map `x_after` in `op.states` order to the successor's independent start parameters. Positions stay continuous. Check the first native row for the selected states, dependent body velocities, and restitution (outgoing rate = −e × incoming rate). Check positive gap on departure for a rebound, or qualify sustained contact for zero outgoing rate. For a taut rope also check tensile transmission and post-impact tension. The [hinged rod and taut pair](../experiments/constrained-impacts/README.md) exercise these restart checks.
+
+Geometry sets W and H at the strike pose. Geometry-rate and velocity-dependent acceleration biases stay finite and contribute no instantaneous jump. Several simultaneous strike rows can give a rank-deficient mobility matrix and non-unique impulse splits even when the post-impact velocities are unique. Check admissibility of the impulses and constraints. A newly taut rope changes the active set and needs a plastic-capture law at full extension, zero outgoing length rate and tensile impulse. mech_sb covers this activation. The OMC capture and restart are untested.
 
 ### Restart at a native event
 
@@ -265,7 +285,7 @@ Read each exterior span's own rope tension in the split construction. On a **sha
 3. Map lab data to the receiving component's coordinates. For a `Prismatic`, project the displacement and velocity of frame B relative to frame A onto the joint's world unit axis to obtain `s,v`. For a `Revolute`, subtract frame A's angle and spin from frame B's to obtain `phi,w`, preserving the angle branch. Use the physical joint attachment points. In the geared wheel restart, initialize only wheel and projectile positions and speeds, then check that the gear reconstructs the predicted spin.
 4. Apply fresh overrides and compare **every triple** with the first native row, including pose and velocity in physical units. Check dependent constraints and the departure mode. For a smooth release verify nonpenetration through the flight. With zero-based phase clocks, global time is the accumulated duration of earlier phases plus the current local time. Apply the same offset to any time-dependent driving signal.
 
-### Optional exact jump with mech_sb
+### Independent oracle or direct jump with mech_sb
 
 When the mass matrix and active velocity rows are known, use mech_sb at commit `8ba3886` in the phase driver. Use Python ≥3.10 and SymPy ≥1.12, with the pinned package installed or its source on `PYTHONPATH`. The author chooses independent restart coordinates, orders the generalized velocities consistently with the mass matrix and rows, and supplies the active set and row signs. The wheel example uses velocities ordered as wheel translation, spin, projectile translation, with the rolling constraint explicit.
 

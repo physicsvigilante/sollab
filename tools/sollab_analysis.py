@@ -111,7 +111,14 @@ def operating_point(model, params, observables=(), must_be_zero=(), log_check=Tr
         if min(reserve.values()) <= 0:
             raise ValueError(f"{prefix} outside taut smooth domain: {reserve}")
         margins[prefix[:-1]] = reserve
-    return SimpleNamespace(A=np.asarray(result.A), states=states, x0=x0, row=row, margins=margins, file=mat)
+    inputs, outputs = list(result.inputVars), list(result.outputVars)
+    return SimpleNamespace(
+        A=np.asarray(result.A), states=states, x0=x0, row=row, margins=margins, file=mat,
+        B=np.asarray(result.B).reshape(len(states), len(inputs)),
+        C=np.asarray(result.C).reshape(len(outputs), len(states)),
+        D=np.asarray(result.D).reshape(len(outputs), len(inputs)),
+        inputs=inputs, outputs=outputs,
+    )
 
 
 def spectrum(op, zero_tol=1e-8):
