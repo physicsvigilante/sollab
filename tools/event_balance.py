@@ -42,6 +42,30 @@ def _totals(bodies, reference):
     return dict(mass=mass, linear=linear, angular=angular, kinetic=energy)
 
 
+def composite_body(bodies):
+    """Aggregate mass, CM state, CM inertia and free-merge spin from declared bodies.
+
+    Uses I_CM = sum_i [I_i + m_i * ||r_i - r_CM||^2] so intrinsic inertias are never
+    omitted. The returned spin is L_CM / I_CM when I_CM > 0 (exact for a free
+    impulse-free rigid merge) and 0.0 otherwise; for a pivoted merge, take mass,
+    position and inertia here and solve spin from the pivot balance.
+    """
+    bodies = tuple(bodies)
+    if not bodies:
+        raise ValueError("Expected at least one body")
+    totals = _totals(bodies, np.zeros(2))
+    mass = totals["mass"]
+    cm = sum(body.mass * _vector(body.position) for body in bodies) / mass
+    velocity = totals["linear"] / mass
+    inertia = sum(
+        body.inertia + body.mass * float(np.sum((_vector(body.position) - cm) ** 2))
+        for body in bodies
+    )
+    cm_totals = _totals(bodies, cm)
+    spin = float(cm_totals["angular"] / inertia) if inertia > 0 else 0.0
+    return Body(float(mass), tuple(map(float, cm)), tuple(map(float, velocity)), float(inertia), spin)
+
+
 def check_event_balance(before, after, *, tolerances, mass_transfer=None, impulses=None,
                         reference=None, couple_impulse=None, energy_transfers=None):
     """Return residuals (post minus pre minus external terms), or raise ValueError.
