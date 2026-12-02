@@ -8,6 +8,8 @@ from pathlib import Path
 import numpy as np
 from build import HERE, environment
 from native_toolchain import load_mat, require_effective_overrides, require_overrides_applied
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "m3-native-analysis"))
+from trajectory_checks import require_logged_coverage
 from sollab_analysis import open_model, operating_point
 
 E = 0.55
@@ -35,7 +37,13 @@ def run(dest, tag, params, linear=False):
     if "simulation finished successfully" not in log or "ignored" in log.lower():
         raise RuntimeError(log)
     require_effective_overrides(mat, params)
-    return load_mat(mat)
+    rows = load_mat(mat)
+    time = np.array([row["time"] for row in rows])
+    if linear:  # -l=0 requests a snapshot and exits at initialization.
+        assert time.size and np.all(time == 0), f"{tag}: expected a t=0 linearization"
+    else:
+        require_logged_coverage(time, .001, .0001, tag, log)
+    return rows
 
 
 def trial(root, mode, case, tag, params):

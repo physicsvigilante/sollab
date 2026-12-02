@@ -1,22 +1,52 @@
 """Fast fail-closed self-tests and a native ignored-override probe."""
 from pathlib import Path
+from shutil import copyfile
 import runpy
-from subprocess import CalledProcessError, run
+from subprocess import CalledProcessError, CompletedProcess, run
 import sys
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
+
+import numpy as np
 
 from verify_controls import ModelExecutionException, ModelicaSystemError, require_initial_refusal
 
 from native_toolchain import environment, require_effective_overrides, require_overrides_applied
 from sollab_analysis import open_model
+from trajectory_checks import require_coverage
 
 BATCH2 = Path(__file__).resolve().parents[1] / "mech2-practice-2" / "verify_batch2.py"
 check_live_cut_loss_power = runpy.run_path(str(BATCH2))["check_live_cut_loss_power"]
+B0 = BATCH2.parents[1] / "transitions-b" / "verify_b0.py"
+simulate_b0 = runpy.run_path(str(B0))["simulate"]
+CROPPED_COAST = Path(__file__).with_name("b0_coast_cropped.mat")
+
+
+def cropped_coast_control():
+    with TemporaryDirectory(prefix="b0-cropped-") as scratch:
+        root = Path(scratch)
+        mat = root / "joined_p2.mat"
+        model = Mock()
+        model.getWorkDirectory.return_value = root
+
+        def reply(*args, **kwargs):
+            copyfile(CROPPED_COAST, mat)
+            return CompletedProcess(args, 0, "The simulation finished successfully.", "")
+
+        with patch("subprocess.run", side_effect=reply):
+            simulate_b0(model, "RopeCaptureB0.JoinedCapture", mat, stop_time=3.0, step_size=0.01)
+
 
 
 class FailurePaths(unittest.TestCase):
+    def test_cropped_coast_rejects_successful_runtime(self):
+        with self.assertRaisesRegex(AssertionError, "JoinedCapture: wrong final time"):
+            cropped_coast_control()
+
+    def test_coverage_rejects_missing_interval(self):
+        with self.assertRaisesRegex(AssertionError, "incomplete time grid"):
+            require_coverage(np.array([0.0, 0.01, 0.03]), 0.03, 0.01, "coast")
     def test_override_warnings_name_every_rejected_quantity(self):
         require_overrides_applied("The simulation finished successfully.")
         log = (
@@ -97,4 +127,7 @@ def native_override_control():
 if __name__ == "__main__":
     if sys.argv[1:] == ["--native-override"]:
         native_override_control()
+    if sys.argv[1:] == ["--cropped-coast"]:
+        cropped_coast_control()
+        sys.exit(0)
     unittest.main()

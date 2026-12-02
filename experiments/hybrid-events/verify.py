@@ -12,6 +12,8 @@ from scipy.optimize import brentq
 
 from build import environment
 from native_toolchain import require_effective_overrides, require_overrides_applied
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "m3-native-analysis"))
+from trajectory_checks import require_logged_coverage
 from sollab_analysis import energy_ledger, phase_transfer
 
 out = Path(sys.argv[1]).resolve()
@@ -40,6 +42,8 @@ def run(case, stop, step, message="simulation finished successfully", tag="trial
             continue
         values = data["data_"+str(i)][abs(j)-1].astype(float)*np.sign(j)
         table[name] = values if i==2 else np.repeat(values[0],data["data_2"].shape[1])
+    event = None if message == "simulation finished successfully" else message
+    require_logged_coverage(table["time"], stop, step, case, log, event=event)
     print(case, tag, "event/steps", re.findall(r"(\d+) (?:state events|steps taken)",log),
           "end",table["time"][-1])
     return table

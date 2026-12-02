@@ -2,6 +2,7 @@
 import os
 import sys
 from build import OUT, PM, HERE, REPO, PROFILE, OM, environment
+from trajectory_checks import require_coverage
 
 os.environ.update(environment())
 os.environ["OPENMODELICALIBRARY"] = str(PROFILE/".openmodelica/libraries")
@@ -28,7 +29,8 @@ elif trial == "fmpy":
     from fmpy import simulate_fmu, read_model_description
     fmu = OUT/"inventory/fmi/PendulumRest.fmu"
     print(read_model_description(fmu).modelExchange)
-    result=simulate_fmu(str(fmu),stop_time=0.01,start_values={"seed":-2},output=["joint.phi","joint.w"])
+    result=simulate_fmu(str(fmu),stop_time=0.01,output_interval=0.001,start_values={"seed":-2},output=["joint.phi","joint.w"])
+    require_coverage(result["time"], 0.01, 0.001, "PendulumRest FMU")
     print(result[[0,-1]])
     assert abs(result["joint.phi"][-1]+1.37452073)<1e-6
 elif trial == "casadi":

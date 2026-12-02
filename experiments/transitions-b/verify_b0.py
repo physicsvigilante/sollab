@@ -15,6 +15,8 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "tools"))
 
 from native_toolchain import environment, require_effective_overrides, require_overrides_applied
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "m3-native-analysis"))
+from trajectory_checks import require_logged_coverage
 from sollab_analysis import energy_ledger, export_energy_instance, open_model, operating_point
 
 MO = Path(__file__).resolve().parent / "RopeCaptureB0.mo"
@@ -65,8 +67,8 @@ def simulate(model, model_name: str, mat_path: Path, *, stop_time: float, step_s
     if proc.returncode != 0 or not mat_path.exists():
         raise RuntimeError(f"Simulation failed unexpectedly (rc={proc.returncode}):\n{log_text}")
     assert "simulation finished successfully" in log_text, log_text
-    if expect_message:
-        assert expect_message in log_text, f"Expected message {expect_message!r} in log:\n{log_text}"
+    time = load_mat_vars(mat_path, [])["time"]
+    require_logged_coverage(time, stop_time, step_size, model_name, log_text, event=expect_message)
     require_effective_overrides(mat_path, params)
     return mat_path, log_text
 

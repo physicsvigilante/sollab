@@ -16,6 +16,8 @@ sys.path.insert(0, str(REPO / "tools"))
 
 from OMPython import ModelicaSystemOMC, OMCSessionLocal
 from native_toolchain import OM, PM, PROFILE, environment, require_effective_overrides, require_overrides_applied
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "m3-native-analysis"))
+from trajectory_checks import require_logged_coverage
 from sollab_analysis import energy_ledger, export_energy_instance
 
 EXP_DIR = Path(__file__).resolve().parent
@@ -78,6 +80,7 @@ def sim_model(
     tolerance: float = 1e-10,
     overrides: dict[str, float | int | str] | None = None,
     cflags: str = "",
+    event: str | None = None,
 ) -> tuple[Path, str]:
     workdir.mkdir(parents=True, exist_ok=True)
     session.sendExpression(f'cd("{workdir.resolve().as_posix()}")')
@@ -104,6 +107,8 @@ def sim_model(
     if (not mat_file.exists()) or ("The simulation finished successfully." not in msgs):
         raise RuntimeError(f"Simulation of {class_name} failed.\nres={res}\nerr={err}")
     require_effective_overrides(mat_file, overrides)
+    require_logged_coverage(load_mat_vars(mat_file, [])["time"], stop_time, stop_time/n_intervals,
+                            class_name, log, event=event)
     return mat_file, log
 
 
@@ -242,6 +247,7 @@ def verify_all() -> None:
                 session, "Orbits.TangentialBurnMultiBody", scratch / "tb_impact",
                 stop_time=15.0, step_size=0.02, tolerance=1e-10,
                 overrides={"speedFactor": 0.55},
+                event="Orbiter intersected central body surface",
             )
             dimp = load_mat_vars(mat_imp, ["r", "impacted", "t_impact"])
             print(f"  Surface-impact guard (kappa=0.55): impacted={bool(dimp['impacted'][-1])}, "
@@ -295,6 +301,7 @@ def verify_all() -> None:
             mat_p1, _ = sim_model(
                 session, "Orbits.InelasticCapturePhase1", scratch / "cap_p1",
                 stop_time=5.0, step_size=0.005, tolerance=1e-11,
+                event="Phase 1 reached encounter radius r0.",
                 overrides={
                     "r2_init[1]": 6.0, "r2_init[2]": 0.0,
                     "v2_init[1]": v2_start, "v2_init[2]": 0.0,
@@ -333,6 +340,7 @@ def verify_all() -> None:
                 session, "Orbits.InelasticCapturePhase2", scratch / "cap_trunc",
                 stop_time=10.0, step_size=0.01, tolerance=1e-10,
                 overrides={"R_central": 1.2},
+                event="Merged body intersected central body surface",
             )
             dtr = load_mat_vars(mat_trunc, ["r", "impacted", "t_impact", "n_peri"])
             print(f"  Capture surface truncation (R_central=1.2 > r_p): impacted={bool(dtr['impacted'][-1])}, "

@@ -1,4 +1,6 @@
 """Trajectory completion checks for the native ledger regressions."""
+import re
+
 import numpy as np
 from scipy.io import loadmat
 
@@ -24,3 +26,17 @@ def require_coverage(time, end, step, label, *, end_tol=1e-8):
     gaps = np.diff(time)
     # Keep event-side duplicates while rejecting skipped output intervals.
     assert np.all(gaps >= 0) and np.max(gaps) <= 1.01 * step, f"{label}: incomplete time grid"
+
+
+def require_logged_coverage(time, stop, step, label, log, *, event=None):
+    """Qualify the requested horizon or a named native termination."""
+    terminations = re.findall(r"Simulation call terminate\(\) at time ([-+0-9.eE]+)", log)
+    if event is None:
+        assert not terminations, f"{label}: unexpected termination"
+        require_coverage(time, stop, step, label)
+        return
+    assert len(terminations) == 1 and event in log, f"{label}: expected termination {event!r}"
+    end = float(terminations[0])
+    assert 0 < end <= stop, f"{label}: termination outside the requested interval"
+    # OMC normally prints six fractional digits in its termination diagnostic.
+    require_coverage(time, end, step, label, end_tol=5.1e-7)

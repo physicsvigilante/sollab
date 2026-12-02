@@ -9,6 +9,8 @@ from scipy.optimize import brentq
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "tools"))
+sys.path.insert(0, str(REPO / "experiments/m3-native-analysis"))
+from trajectory_checks import require_coverage
 from sollab_analysis import (
     open_model,
     operating_point,
@@ -98,6 +100,7 @@ def test_survey1(out_dir):
         model.setSimulationOptions(stopTime=1.2, stepSize=0.001, tolerance=1e-10)
         model.simulate(resultfile=mat)
         t, get, _ = read_mat(mat)
+        require_coverage(t, 1.2, 0.001, "VerticalHoopReaction")
         m = float(get("m"))
         R = float(get("R"))
         g = float(get("g"))
@@ -188,6 +191,7 @@ def test_survey3(out_dir):
             model.setSimulationOptions(stopTime=2.0, stepSize=0.001, tolerance=1e-10)
             model.simulate(resultfile=mat)
             t, get, _ = read_mat(mat)
+            require_coverage(t, 2.0, 0.001, "SphereRollingInHemisphere")
             m = float(get("m"))
             R = float(get("R_bowl"))
             r = float(get("r_ball"))
@@ -239,6 +243,7 @@ def test_survey4(out_dir):
         model.setSimulationOptions(stopTime=1.2, stepSize=0.0005, tolerance=1e-10)
         model.simulate(resultfile=mat)
         t, get, _ = read_mat(mat)
+        require_coverage(t, 1.2, 0.0005, "HingedFallingRod")
         m = float(get("m"))
         L = float(get("L"))
         g = float(get("g"))
@@ -288,6 +293,7 @@ def test_survey5(out_dir):
         model.setSimulationOptions(stopTime=2.0, stepSize=0.001, tolerance=1e-10)
         model.simulate(resultfile=mat)
         t, get, _ = read_mat(mat)
+        require_coverage(t, 2.0, 0.001, "MassivePulleySpringDrop")
         m = float(get("m_block"))
         M = float(get("M_pulley"))
         k = float(get("k"))
@@ -344,6 +350,7 @@ def test_survey6(out_dir):
         model.setSimulationOptions(stopTime=2.0, stepSize=0.001, tolerance=1e-10)
         model.simulate(resultfile=mat)
         t, get, _ = read_mat(mat)
+        require_coverage(t, 2.0, 0.001, "ObliqueSpringRing (Dynamic + M3 Static/Mode Sweep)")
         m = float(get("m"))
         k = float(get("k"))
         d = float(get("d"))
