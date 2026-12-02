@@ -1,4 +1,4 @@
-"""Operating points on the pinned Windows toolchain (OMPython 4.1, NumPy)."""
+"""Native operating-point and trajectory analysis on the pinned Windows toolchain."""
 import logging
 import os
 import re
@@ -131,3 +131,133 @@ def mode_shape(op, mode, coords, reference):
     if abs(ref) <= 1e-12 * np.max(abs(mode)):
         raise ValueError(f"Unresolved reference component {reference}")
     return np.array([mode[op.states.index(n)] / ref for n in coords])
+
+
+def _assembly_elements(instance):
+    """OMC leaves inherited declarations under extends, with modifiers applied."""
+    for element in instance.get("elements", []):
+        if element["$kind"] == "extends":
+            yield from _assembly_elements(element["baseClass"])
+        elif element["$kind"] == "component" and element.get("condition") is not False:
+            yield element
+
+
+def energy_ledger(result_file, instance_file, *, energy_tol, rope_power_tol):
+    """Mechanical energy [J] on the native event grid. See cookbook section 10.
+
+    Pair an unfiltered OMC MAT with getModelInstance JSON from the same build.
+    Assumes an audited assembly with no custom work, storage or impact laws.
+    Tolerances are absolute, in joules and watts respectively.
+    """
+    import json
+    from scipy.integrate import cumulative_trapezoid
+    from scipy.io import loadmat
+
+    if not all(np.isfinite(x) and x >= 0 for x in (energy_tol, rope_power_tol)):
+        raise ValueError("Expected finite nonnegative energy and rope power tolerances")
+    instance = json.loads(Path(instance_file).read_bytes())
+    if instance.get("restriction") not in {"model", "class", "block"} or "elements" not in instance:
+        raise ValueError("Expected an OMC model instance from the simulation build")
+    mat = loadmat(result_file, chars_as_strings=False)
+    if "".join(mat["Aclass"][-1]).strip() != "binTrans":
+        raise ValueError("Expected OMC binTrans MAT trajectory")
+    names = ["".join(chars).strip() for chars in mat["name"].T]
+    index = dict(zip(names, mat["dataInfo"][:2].T, strict=True))
+    time = mat["data_2"][0].astype(float)
+    if len(time) < 2 or not np.isfinite(time).all() or np.any(np.diff(time) < 0) or time[-1] <= time[0]:
+        raise ValueError("Expected a finite forward trajectory with positive duration")
+
+    def read(path):
+        if path not in index:
+            raise ValueError(f"Missing required result {path}")
+        table, row = index[path]
+        if table not in (1, 2) or row == 0:
+            raise ValueError(f"Invalid MAT result index for {path}")
+        values = mat[f"data_{table}"][abs(row)-1].astype(float) * np.sign(row)
+        if not np.all(np.isfinite(values)):
+            raise ValueError(f"Nonfinite result {path}")
+        return values[0] if table == 1 else values
+
+    def integrate(effort, coordinate):
+        return cumulative_trapezoid(np.broadcast_to(effort, time.shape),
+                                    np.broadcast_to(coordinate, time.shape), initial=0.)
+
+    trans = "Modelica.Mechanics.Translational."
+    rot = "Modelica.Mechanics.Rotational."
+    planar = "PlanarMechanics."
+    world_class = planar + "PlanarWorld"
+    passive = {world_class, planar+"Parts.Fixed", planar+"Parts.FixedTranslation",
+               planar+"Joints.Prismatic", planar+"Joints.Revolute", rot+"Components.IdealGearR2T",
+               trans+"Components.Fixed", rot+"Components.Fixed",
+               "Modelica.Thermal.HeatTransfer.Components.HeatCapacitor"}
+    passive.update("Sollab.Visualizers." + view for view in
+                   ("BoxView", "RodView", "SpringView", "DiskView", "WeightView"))
+    passive.update({trans+"Sensors.PowerSensor", rot+"Sensors.PowerSensor", planar+"Sensors.Power"})
+    components = {}
+    for e in _assembly_elements(instance):
+        typ = e["type"]
+        if isinstance(typ, str):
+            if typ in {"Real", "Boolean", "Integer", "String"}:
+                continue
+            raise ValueError(f"Unresolved component type {typ}")
+        if typ["restriction"] in {"type", "enumeration"}:
+            continue
+        if e.get("dims") or e.get("condition", True) is not True:
+            raise ValueError(f"Unsupported component array or conditional {e['name']}")
+        components[e["name"]] = typ
+    worlds = [n for n, typ in components.items() if typ["name"] == world_class]
+    kinetic, gravity, elastic, heat, work = (np.zeros_like(time) for _ in range(5))
+    ropes = {}
+    for name, typ in components.items():
+        cls = typ["name"]
+
+        def v(field):
+            return read(f"{name}.{field}")
+
+        if cls in passive:
+            continue
+        if cls == planar+"Parts.Body":
+            kinetic += .5*(v("m")*(v("v[1]")**2 + v("v[2]")**2) + v("I")*v("w")**2)
+            switch = next(e for e in typ["elements"] if e.get("name") == "enableGravity")
+            enabled = switch.get("value", {}).get("binding")
+            if not isinstance(enabled, bool) or len(worlds) != 1:
+                raise ValueError(f"Unresolved gravity for {name}")
+            if enabled:
+                for axis in (1, 2):
+                    gravity -= v("m")*read(f"{worlds[0]}.g[{axis}]")*v(f"r[{axis}]")
+        elif cls == trans+"Components.Mass":
+            kinetic += .5*v("m")*v("v")**2
+        elif cls == rot+"Components.Inertia":
+            kinetic += .5*v("J")*v("w")**2
+        elif cls in {trans+"Components.Spring", rot+"Components.Spring"}:
+            q = "s_rel" if cls.startswith(trans) else "phi_rel"
+            elastic += .5*v("c")*(v(q)-v(q+"0"))**2
+        elif cls in {trans+"Components.SupportFriction", rot+"Components.BearingFriction",
+                     trans+"Components.Damper", rot+"Components.Damper"}:
+            heat += integrate(v("lossPower"), time)
+        elif cls in {trans+"Sources.Force", rot+"Sources.Torque"}:
+            if cls.startswith(trans):
+                effort, coord = v("f"), v("s")
+            else:
+                effort, coord = v("tau"), v("flange.phi")
+                support = next(e for e in _assembly_elements(typ) if e["name"] == "useSupport")
+                enabled = support.get("value", {}).get("binding")
+                if not isinstance(enabled, bool):
+                    raise ValueError(f"Unresolved support for {name}")
+                if enabled:
+                    coord = coord - v("support.phi")
+            work += integrate(effort, coord)
+        elif cls == "Sollab.Ropes.PlanarRope":
+            ropes[name] = float(np.max(np.abs(v("totalPower"))))
+            if ropes[name] > rope_power_tol:
+                raise ValueError(f"{name} net power exceeds tolerance: {ropes[name]} W")
+        else:
+            raise ValueError(f"Unsupported component {name} ({cls})")
+    budget = kinetic + gravity + elastic + heat - work
+    residual = budget - budget[0]
+    error = np.max(np.abs(residual))
+    if not np.isfinite(error) or error > energy_tol:
+        raise ValueError(f"Energy closure exceeds tolerance: {error} J")
+    return SimpleNamespace(time=time, kinetic=kinetic, gravity=gravity, elastic=elastic,
+                           heat=heat, work=work, budget=budget, residual=residual,
+                           rope_peak_power=ropes)

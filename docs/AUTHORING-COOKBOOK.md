@@ -183,3 +183,20 @@ Use `instantiateModel` to read flattened component equations and trace connectio
 For a small scalar balance, follow the regular assignments into the native residual, identify physical axes and parameters, then simplify and differentiate in plain SymPy. The [torsional pendulum example](../experiments/m3-native-analysis/symbolic.py) demonstrates this on a single torn block. Coupled blocks can still require hand elimination or an energy derivation.
 
 Use mech_sb independently from the same written physics for supported particles, springs, routed strings, pulleys and nonrotating modal problems. Compare the measured quantities in Recipe A. Sollab has no runtime dependency on mech_sb.
+
+## 10. Energy, power and heat accounting
+
+For a supported assembly, export the instantiated class tree alongside the unfiltered native MAT result. In the same OMC session as the build, run `writeFile("case.instance.json", getModelInstance(MyCase));`. Keep event samples enabled. Then use the analysis environment from section 8.
+
+```python
+from sollab_analysis import energy_ledger
+
+ledger = energy_ledger("MyCase_res.mat", "case.instance.json",
+                       energy_tol=1e-6, rope_power_tol=1e-8)
+```
+
+The returned arrays share `ledger.time`. In joules, `budget = kinetic + gravity + elastic + heat - work` and `residual = budget - budget[0]`. Gravitational energy uses the planar world origin. Heat and supplied work start at zero at the first sample. The tolerances bound peak absolute residual (J) and each ideal rope's native net power (W). Check the simulation log, final time and contact/rope admissibility separately. Refine the output interval until the heat and work lines converge. CS1a needed 0.25 ms to meet its 1 microjoule criterion with trapezoidal heat integration.
+
+This route discovers scalar component instances, including inherited declarations. It covers PlanarMechanics bodies in uniform gravity, MSL translational masses and rotational inertias, linear springs, selected MSL friction/dampers, and ideal PlanarRope. MSL Force and Torque inputs supply work through displacement relative to their support. New assemblies in this family need no energy equations or calorimeter for the ledger. Keep heat ports and thermal components when temperature or downstream heat flow is part of the teaching problem.
+
+Use only for assemblies whose physical equations use the supported components. Review custom equations once for imposed motion, impact resets, extra storage or boundary work. These cases, spatial MultiBody dynamics, arrays of physical components and nested custom subassemblies are outside this recipe. Unknown component classes or missing required result channels raise an error. A small residual alone cannot establish coverage of arbitrary Modelica equations.
