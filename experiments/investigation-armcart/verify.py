@@ -58,8 +58,8 @@ def run(label, mu, force, *, rate=0, refusal=None):
             assert np.all(read("refused")[time < time[-1]-1e-8] == 0)
             assert read("refused")[-1] == 1
     drive = force + rate*time
-    t = -read("tangent.frame_b.fx")
-    n = -read("normal.frame_b.fy")
+    t = -read("pin.frame_a.fx")
+    n = -read("pin.frame_a.fy")
 
     def close(actual, expected):
         assert_allclose(actual, expected, rtol=0, atol=1e-8, err_msg=label)
@@ -68,8 +68,12 @@ def run(label, mu, force, *, rate=0, refusal=None):
     close(n, 10 - .75*drive)
     close(read("T"), t)
     close(read("N"), n)
-    close(read("reciprocal.frame_b.fx"), t)
-    close(read("reciprocal.frame_b.fy"), n)
+    close(read("pin.frame_b.fx"), t)
+    close(read("pin.frame_b.fy"), n)
+    close(read("pin.frame_a.t"), 0)
+    scale = read("planarWorld.defaultN_to_m")
+    close(read("tangentArrow.coordinates[1]")*scale, t)
+    close(read("normalArrow.coordinates[2]")*scale, n)
     close(read("drive.frame_b.fx"), -drive)
     close(read("forwardReserve"), mu*n-t)
     close(read("reverseReserve"), mu*n+t)
@@ -128,7 +132,7 @@ if __name__ == "__main__":
     build()
     scene = ET.parse(OUT / "ArmCart_visual.xml")
     objects = {element.text for element in scene.iter("ident")}
-    for required in ("contact.disc", "deck.boxShape", "tangent.arrowForce",
-                     "normal.arrowForce", "drive.arrowForce"):
+    for required in ("contact.disc", "deck.boxShape", "tangentArrow",
+                     "normalArrow", "drive.arrowForce"):
         assert required in objects, required
     print(f"Passed {sweep()} native runs and visual-object export checks.")

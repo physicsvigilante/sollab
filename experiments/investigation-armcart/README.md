@@ -33,7 +33,9 @@ Load Modelica 4.1.0, the pinned PlanarMechanics library, Sollab and [ArmCart.mo]
 
 ## Read the native evidence
 
-The gold marker follows `tip.frame_b`. Its matching cart point is `surface.frame_b`. Each starts at (0.8, 0) m at rest. The candidate sticking branch enforces zero relative acceleration in both directions. OpenModelica solves the component equations for the two unknown force amplitudes. The independent readbacks are **T = −tangent.frame_b.fx** and **N = −normal.frame_b.fy**. The minus signs convert cut forces into the source to forces delivered to the arm. Both sources are resolved in world coordinates. The load at the cart's surface is reciprocal. The diagram also includes gravity, applied by the native planar world.
+The gold marker follows `tip.frame_b`. A native revolute joint called `pin` holds it at the same position as the cart's material point `surface.frame_b`, while allowing relative rotation and transmitting zero torque. The pivot, guide and pin close a loop with zero degrees of freedom. The hinge angle and guide displacement start guesses select the pictured assembly, with the contact at (0.8, 0) m. The joint reactions tell us which forces this sticking pose requires. The friction and compression tests decide whether the contact can supply them.
+
+Read **T = −pin.frame_a.fx** and **N = −pin.frame_a.fy**. Frame A is connected to the arm. Its cut force acts into the pin, so reversing its sign gives the force on the arm in world coordinates. The cart receives the opposite force. The orange and green arrows display the two measured components at the tip. The blue arrow shows the applied cart drive. The weight shown in the diagram comes from the planar world's gravity.
 
 Plot `T`, `N`, `forwardReserve`, `reverseReserve`, `slip`, `opening` and `refused`. An admissible constant-drive trial covers the full second. A negative margin beyond the absolute numerical allowance of $10^{-9}$ N sets the refusal flag and terminates the trial. The final forces on a refused trial are the loads sticking **would require**. Sliding, separation and subsequent motion need a new contact regime.
 
