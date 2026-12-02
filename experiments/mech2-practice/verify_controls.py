@@ -11,6 +11,8 @@ from scipy.io import loadmat
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "tools"))
+sys.path.insert(0, str(REPO / "experiments/m3-native-analysis"))
+from trajectory_checks import read_trajectory, require_coverage
 from sollab_analysis import (
     open_model,
     operating_point,
@@ -86,6 +88,7 @@ def test_control1(out_dir):
             model.simulate(resultfile=mat_file)
 
             t, get, _ = read_mat(mat_file)
+            require_coverage(t, 0.8, 0.002, "rolling spool sweep")
             M = float(get("M_spool"))
             J = float(get("J_spool"))
             m = float(get("m_load"))
@@ -131,6 +134,7 @@ def test_control1(out_dir):
             inst_na = export_energy_instance(m_na, "SpoolNoAnim", out / "spool_noanim.instance.json")
             m_na.setSimulationOptions(stopTime=0.5, stepSize=0.002, tolerance=1e-10)
             m_na.simulate(resultfile=out / "spool_noanim.mat")
+            require_coverage(read_trajectory(out / "spool_noanim.mat")[0], 0.5, 0.002, "nonanimated spool")
             ledger_na = run_qualified_ledger(
                 out / "spool_noanim.mat", inst_na, "RollingSpoolLowerTangent",
             )
@@ -150,6 +154,7 @@ def test_control1(out_dir):
         t_e, get_e, _ = read_mat(mat_edge)
         assert t_e[-1] < 2.9, f"Expected edge termination before 3.0 s, got {t_e[-1]}"
         assert float(get_e("refusedEdge")[-1]) == 1.0
+        require_coverage(t_e, float(get_e("t_refusal")[-1]), 0.002, "spool edge event")
         print(f"  Runtime edge guard terminated cleanly at t = {t_e[-1]:.4f} s (t_refusal = {float(get_e('t_refusal')[-1]):.4f} s)")
 
 
@@ -202,6 +207,7 @@ def test_control2(out_dir):
             model.simulate(resultfile=mat_file)
 
             t, get, _ = read_mat(mat_file)
+            require_coverage(t, 3.0, 0.001, "redirected spring rope")
             m_A = float(get("m_A"))
             m_B = float(get("m_B"))
             k = float(get("k"))

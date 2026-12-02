@@ -9,6 +9,8 @@ from scipy.io import loadmat
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "tools"))
+sys.path.insert(0, str(REPO / "experiments/m3-native-analysis"))
+from trajectory_checks import read_trajectory, require_coverage
 from sollab_analysis import (
     open_model,
     operating_point,
@@ -103,7 +105,7 @@ def test_p1_block_on_free_wedge(out_dir):
             t_bot_exp = np.sqrt(2.0 * L / a_rel_exp)
 
             assert float(get("reachedBottom")[-1]) == 1.0, "Did not terminate at bottom of wedge"
-            np.testing.assert_allclose(t[-1], t_bot_exp, atol=1e-5)
+            require_coverage(t, t_bot_exp, 0.001, "wedge bottom", end_tol=1e-5)
             np.testing.assert_allclose(get("x_wedge")[-1], dx_W_exp, atol=1e-5)
             np.testing.assert_allclose(get("a_wedge"), a_W_exp, atol=1e-6)
             np.testing.assert_allclose(get("a_rel"), a_rel_exp, atol=1e-6)
@@ -142,6 +144,9 @@ def test_p2_incline_backspin_sphere(out_dir):
             t, get, _ = read_mat(mat)
             m = float(get("m"))
             R = float(get("R"))
+            assert get("refusedEdge")[-1] == 1 and get("refusedNormal")[-1] == 0
+            np.testing.assert_allclose(get("inclineRail.s")[-1], 0, rtol=0, atol=1e-7)
+            require_coverage(t, float(get("t_refusal")[-1]), 0.0005, "sphere incline exit")
             th = float(get("theta"))
             mu = float(get("mu"))
             w0 = float(get("w0"))
@@ -167,12 +172,14 @@ def test_p2_incline_backspin_sphere(out_dir):
                 t_roll_num = float(get("t_roll")[-1])
                 np.testing.assert_allclose(t_roll_num, t_roll_exp, atol=1e-4)
                 post = (t > t_roll_exp + 0.02) & (t < t[-1] - 0.01)
+                assert np.count_nonzero(post) > 1
                 np.testing.assert_allclose(get("v_slip")[post], 0.0, atol=1e-6)
                 np.testing.assert_allclose(get("f_friction")[post], (2.0 / 7.0) * m * g * np.sin(th), atol=1e-4)
                 regime = f"LOCKED pure roll at t={t_roll_num:.5f}s (exp {t_roll_exp:.5f}s), f_s={(2/7)*m*g*np.sin(th):.3f}N"
             else:
                 # Below mu_crit, v_slip crosses 0 and immediately flips to negative (downhill sliding)
                 post = (t > t_roll_exp + 0.02) & (t < t[-1] - 0.01)
+                assert np.count_nonzero(post) > 1
                 assert np.all(get("v_slip")[post] < -1e-3), "Expected sustained downhill slip below mu_crit"
                 np.testing.assert_allclose(get("f_friction")[post], mu * m * g * np.cos(th), atol=1e-4)
                 regime = f"SLIPS downhill past t={t_roll_exp:.5f}s (mu={mu:.2f} < mu_c={mu_crit:.4f}), f_k={mu*m*g*np.cos(th):.3f}N"
@@ -213,6 +220,7 @@ def test_p3_twin_string_cut_rod(out_dir):
             model.setSimulationOptions(stopTime=0.8, stepSize=0.001, tolerance=1e-10)
             model.simulate(resultfile=mat)
             t, get, _ = read_mat(mat)
+            require_coverage(t, 0.8, 0.001, "post-cut reference")
             m = float(get("m"))
             L = float(get("L_rod"))
             l = L / 2.0
@@ -330,6 +338,7 @@ def test_p4_conical_rotating_rod(out_dir):
         model.setSimulationOptions(stopTime=2.5, stepSize=0.002, tolerance=1e-10)
         model.simulate(resultfile=mat)
         t, get, _ = read_mat(mat)
+        require_coverage(t, 2.5, 0.002, mat.stem)
 
         FV_exp = m * g
         FH_exp = 0.5 * m * L * omega ** 2 * np.sin(theta_eq)
@@ -424,6 +433,7 @@ def test_p5_constant_power_friction_drive(out_dir):
             model.setSimulationOptions(stopTime=12.0, stepSize=0.002, tolerance=1e-10)
             model.simulate(resultfile=mat)
             t, get, _ = read_mat(mat)
+            require_coverage(t, 12.0, 0.002, mat.stem)
             m = float(get("m"))
             mu = float(get("mu"))
             P = float(get("P_motor"))
@@ -462,6 +472,7 @@ def test_p5_constant_power_friction_drive(out_dir):
         model.setParameters(P_motor=24.0)
         model.setSimulationOptions(stopTime=8.0, stepSize=0.0005, tolerance=1e-10)
         model.simulate(resultfile=mat_led)
+        require_coverage(read_trajectory(mat_led)[0], 8.0, 0.0005, "power friction ledger")
         led = run_qualified_ledger(mat_led, inst, "ConstantPowerFrictionDrive", energy_tol=5e-5)
         print("  ledger probe (P=24 W, dt=0.5ms):", led)
 
@@ -482,6 +493,7 @@ def test_p6_coaxial_disk_clutch(out_dir):
             model.setSimulationOptions(stopTime=5.5, stepSize=0.001, tolerance=1e-10)
             model.simulate(resultfile=mat)
             t, get, _ = read_mat(mat)
+            require_coverage(t, 5.5, 0.001, mat.stem)
             I1 = float(get("I_1"))
             I2 = float(get("I_2"))
             w1_0 = float(get("w1_0"))
@@ -536,6 +548,7 @@ end CoaxialDiskBearingProbe;
         mat_bf = out / "bf.mat"
         m_bf.setSimulationOptions(stopTime=3.0, stepSize=0.001, tolerance=1e-10)
         m_bf.simulate(resultfile=mat_bf)
+        require_coverage(read_trajectory(mat_bf)[0], 3.0, 0.001, "bearing friction ledger")
         led_bf = run_qualified_ledger(mat_bf, inst_bf, "CoaxialDiskBearingProbe", energy_tol=1e-3)
         print("  BearingFriction(useSupport=true) ledger probe:", led_bf)
 

@@ -12,6 +12,8 @@ from scipy.integrate import solve_ivp
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "tools"))
 from native_toolchain import environment, require_effective_overrides, require_overrides_applied
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "m3-native-analysis"))
+from trajectory_checks import require_logged_coverage
 from sollab_analysis import energy_ledger
 
 root = Path(sys.argv[1]).resolve()
@@ -44,6 +46,11 @@ def run(case, tag, params=None, *, refuse=False, linear=False, step=None):
         table, row = index[name]
         values = data[f"data_{table}"][abs(row)-1].astype(float)*np.sign(row)
         return values if table==2 else np.full(data["data_2"].shape[1],values[0])
+    time = read("time")
+    if linear:  # -l=0 requests a snapshot and exits at initialization.
+        assert time.size and np.all(time == 0), f"{tag}: expected a t=0 linearization"
+    else:
+        require_logged_coverage(time, .2, step if step is not None else .00002, tag, log)
     return read, mat
 
 

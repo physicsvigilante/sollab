@@ -10,6 +10,8 @@ from scipy.optimize import brentq
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "tools"))
 from native_toolchain import OM, environment, load_mat, require_effective_overrides, require_overrides_applied
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "m3-native-analysis"))
+from trajectory_checks import require_logged_coverage
 
 out = Path(sys.argv[1]).resolve()
 out.mkdir(exist_ok=True, parents=True)
@@ -49,6 +51,7 @@ def run(name, tag, params, message):
     require_effective_overrides(file, params)
     rows = load_mat(file)
     data = np.rec.fromrecords([tuple(row.values()) for row in rows], names=list(rows[0]))
+    require_logged_coverage(data["time"], 6, .002, name+tag, log, event=message)
     steps = int(re.search(r"(\d+) steps taken",log).group(1))
     return data, steps
 

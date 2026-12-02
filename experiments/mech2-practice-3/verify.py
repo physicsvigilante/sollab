@@ -17,6 +17,8 @@ sys.path.insert(0, str(REPO / "tools"))
 
 from event_balance import Body, check_event_balance
 from native_toolchain import environment, require_effective_overrides, require_overrides_applied
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "m3-native-analysis"))
+from trajectory_checks import require_logged_coverage
 from sollab_analysis import energy_ledger, export_energy_instance, open_model, phase_transfer
 
 AUDITS = json.loads((HERE / "expected_audits.json").read_text(encoding="utf8"))
@@ -87,8 +89,7 @@ def phase(root, case):
             assert event in log, f"Missing termination {event!r}:\n{log}"
             data = read_columns(path, keys)
             time = data["time"]
-            assert time[0] == 0 and STEP < time[-1] < stop, (case, time[[0, -1]])
-            assert np.all(np.diff(time) >= 0) and np.max(np.diff(time)) <= 1.01*STEP
+            require_logged_coverage(time, stop, STEP, case, log, event=event)
             if ledger:
                 options = dict(energy_tol=2e-5, rope_power_tol=1e-9)
                 items = AUDITS[case]

@@ -2,11 +2,15 @@
 import collections
 import json
 import shutil
+import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import numpy as np
 from scipy.io import loadmat
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "m3-native-analysis"))
+from trajectory_checks import require_coverage
 
 out=Path("results")
 def save(name):
@@ -125,7 +129,8 @@ assert len(empty)==0
 assert set(scene)=={"blockShape","driverShape","springShape","floorShape","pullArrow","frictionArrow"},list(scene)
 assert set(gears)=={"gear"}
 t=b["time"]; tb=a["time"]
-assert abs(t[-1]-19)<1e-9 and abs(t[0])<1e-9
+require_coverage(t, 19, .01, "visible stick-slip")
+require_coverage(tb, 19, .01, "base stick-slip")
 # Compare same ordered samples, retaining both sides of events.
 assert t.shape==tb.shape,(t.shape,tb.shape)
 time_delta=float(np.max(abs(t-tb)))
@@ -181,6 +186,7 @@ for i in np.flatnonzero(t[1:]==t[:-1]):
             friction_before=float(b["frictionForce"][i]),friction_after=float(b["frictionForce"][i+1])))
 # The exported gear pose uses independently checked native shaft motion.
 g=gears["gear"]; tg=c["time"]; q=c["phi"]
+require_coverage(tg, 3, .01, "gear animation")
 assert g["kind"]=="gearwheel"
 gear_checks={"angle_rad":err(q,0.2+2*tg),"angular_speed_rad_s":err(c["omega"],2.),
     "axis":err(g["axes"][:,0,:],np.tile([0,0,1],(len(tg),1))),

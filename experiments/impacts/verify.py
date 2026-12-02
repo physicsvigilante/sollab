@@ -12,11 +12,13 @@ from scipy.optimize import brentq
 
 from native import ENV
 from native_toolchain import load_mat, require_effective_overrides, require_overrides_applied
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "m3-native-analysis"))
+from trajectory_checks import require_logged_coverage
 
 OUT = Path(sys.argv[1]).resolve()
 
 
-def run(case, label, stop, dt, **overrides):
+def run(case, label, stop, dt, *, event=None, **overrides):
     file = OUT / (label + ".mat")
     file.unlink(missing_ok=True)
     command = [OUT / f"ImpactTrials.{case}.exe", f"-stopTime={stop}",
@@ -35,7 +37,9 @@ def run(case, label, stop, dt, **overrides):
     stats = re.findall(r"(\d+)\s+(?:state events|steps taken)", log)
     print(label, "state events/steps", stats)
     require_effective_overrides(file, overrides)
-    return pd.DataFrame(load_mat(file))
+    data = pd.DataFrame(load_mat(file))
+    require_logged_coverage(data.time.to_numpy(), stop, dt, label, log, event=event)
+    return data
 
 
 def close(x, y, tol=2e-6):
@@ -61,7 +65,7 @@ def pair():
     peak = math.sqrt(2*m*u*u/(3*k))
     stop = .1+math.pi/2*math.sqrt(2*m/(3*k))
     a = run("PairEvent","pair-event",stop,.0002)
-    pre = run("PairPhase","pair-before",1,.002).iloc[-1]
+    pre = run("PairPhase","pair-before",1,.002,event="impact boundary").iloc[-1]
     close(pre.time,.1)
     # Equal masses and elastic exchange, continuous configuration.
     c = run("PairPhase","pair-after",stop-pre.time,.0002,approach=False,
@@ -108,7 +112,7 @@ def wheel():
     slip_work=floor_j*(after.slip+d.iloc[-1].slip)/2
     close(energy(d.iloc[-1].vx,d.iloc[-1].w,d.iloc[-1].vp)
           -energy(after.vx,after.w,after.vp),slip_work)
-    before=run("WheelPhase","wheel-before",.1,.001).iloc[-1]
+    before=run("WheelPhase","wheel-before",.1,.001,event="strike boundary").iloc[-1]
     # Impulse from relative restitution, independently of the prescribed exit.
     j=(1+e)*(before.vp+.6*before.vx-R*before.w)/W
     c=run("WheelPhase","wheel-after",.335,.001,approach=False,
@@ -164,7 +168,7 @@ def floor():
         total+=j
         close(j,m*(speed+rebound))
         close(m*(pre.v**2-post.v**2)/2,m*(speed**2-rebound**2)/2)
-        b=run("FloorPhase",f"flight-{n}",1.3,.001,h=h if n==0 else 0,v0=v0)
+        b=run("FloorPhase",f"flight-{n}",1.3,.001,event="impact boundary",h=h if n==0 else 0,v0=v0)
         stop=b.iloc[-1]
         elapsed+=stop.time
         close([elapsed,stop.v,stop.y],[post.time,-speed,0])
@@ -205,7 +209,7 @@ def calibration():
         close(m*(d.va**2+d.vb**2)/2+d.heat+5e4*np.maximum(d.a-d.b,0)**2,m*2.7**2/2)
         print("fixed linear damper: m,z,e",m,z,measured)
     for m,k,speed in [(1.4,4e4,2.3),(5.6,4e4,2.3),(1.4,4e5,2.3),(1.4,4e4,4.6)]:
-        d=run("PowerContact",f"power-{m}-{k}-{speed}",1,.0001,m=m,k=k,speed=speed)
+        d=run("PowerContact",f"power-{m}-{k}-{speed}",1,.0001,event="separated",m=m,k=k,speed=speed)
         e=-d.v.iloc[-1]/speed
         beta=.16*speed
         close(math.log((1+beta)/(1-beta*e)),beta*(1+e))
