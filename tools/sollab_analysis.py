@@ -150,7 +150,14 @@ def operating_point(model, params, observables=(), must_be_zero=(), log_check=Tr
         if min(reserve.values()) <= 0:
             raise ValueError(f"{prefix} outside taut smooth domain: {reserve}")
         margins[prefix[:-1]] = reserve
-    return SimpleNamespace(A=np.asarray(result.A), states=states, x0=x0, row=row, margins=margins, file=mat)
+    inputs, outputs = list(result.inputVars), list(result.outputVars)
+    return SimpleNamespace(
+        A=np.asarray(result.A), states=states, x0=x0, row=row, margins=margins, file=mat,
+        B=np.asarray(result.B).reshape(len(states), len(inputs)),
+        C=np.asarray(result.C).reshape(len(outputs), len(states)),
+        D=np.asarray(result.D).reshape(len(outputs), len(inputs)),
+        inputs=inputs, outputs=outputs,
+    )
 
 
 def spectrum(op, zero_tol=1e-8):
@@ -219,6 +226,7 @@ passive_visualizers = frozenset(_visualizer_inputs)
 passive.update(passive_visualizers)
 passive.update({trans+"Sensors.PowerSensor", rot+"Sensors.PowerSensor", planar+"Sensors.Power"})
 dissipators = {trans+"Components.SupportFriction", rot+"Components.BearingFriction",
+               trans+"Components.ElastoGap",
                *(domain+"Components."+part for domain in (trans, rot) for part in ("Brake", "Damper"))}
 SUPPORTED_ENERGY_CLASSES = tuple(sorted(passive | dissipators | {
     planar+"Parts.Body", trans+"Components.Mass", rot+"Components.Inertia",
@@ -408,6 +416,13 @@ def energy_ledger(result_file, instance_file, *, energy_tol, rope_power_tol, aud
         elif cls in {trans+"Components.Spring", rot+"Components.Spring"}:
             q = "s_rel" if cls.startswith(trans) else "phi_rel"
             elastic += .5*v("c")*(v(q)-v(q+"0"))**2
+        elif cls == trans+"Components.ElastoGap":
+            exponent, length, force = v("n"), v("s_ref"), v("f_ref")
+            if exponent < 1 or length <= 0 or force < 0 or v("d") < 0:
+                raise ValueError(f"Invalid ElastoGap parameters for {name}")
+            compression = np.maximum(v("s_rel0") - v("s_rel"), 0.)
+            elastic += force * compression * (compression / length)**exponent / (exponent + 1)
+            heat += integrate(v("lossPower"), time)
         elif cls in dissipators:
             heat += integrate(v("lossPower"), time)
         elif cls in {trans+"Sources.Force", rot+"Sources.Torque"}:
