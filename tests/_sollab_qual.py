@@ -134,10 +134,11 @@ def check_anim_invariance(
     min_distinct_t: int = 50,
     end_tol: float = 1e-5,
     diff_tol: float = 1e-10,
+    max_dt: float | None = None,
 ) -> tuple[bool, float, str]:
     """Verify animate=false and animate=true match across matched timestamps."""
-    v1, m1 = validate_traj(rows_off, cols, min_distinct_t=min_distinct_t)
-    v2, m2 = validate_traj(rows_on, cols, min_distinct_t=min_distinct_t)
+    v1, m1 = validate_traj(rows_off, cols, min_distinct_t=min_distinct_t, max_dt=max_dt)
+    v2, m2 = validate_traj(rows_on, cols, min_distinct_t=min_distinct_t, max_dt=max_dt)
     if not (v1 and v2):
         return False, math.nan, f"invalid anim pair: off={m1}, on={m2}"
     t_end_off = rows_off[-1]["time"]
@@ -159,6 +160,16 @@ def check_anim_invariance(
     common = sorted(set(bo_l) & set(bn_l))
     if len(common) < min_distinct_t:
         return False, math.nan, f"too few matched timestamps ({len(common)} < {min_distinct_t})"
+    if abs(common[0]) > 1e-6:
+        return False, math.nan, f"matched timestamps do not start at t=0 ({common[0]:.6f})"
+    if abs(common[-1] - t_end_on) > max(end_tol, 1e-6):
+        return False, math.nan, f"matched timestamps end early ({common[-1]:.6f} vs {t_end_on:.6f})"
+    if max_dt is not None:
+        common_gap = max(common[i + 1] - common[i] for i in range(len(common) - 1))
+        if common_gap > max_dt + 1e-9:
+            return False, math.nan, f"matched timestamp interior gap {common_gap:.6f} exceeds max_dt {max_dt:.6f}"
+
+    # Check both post-event (last) and pre-event (first) states at every matched timestamp key
     diff = finite_max(
         finite_max(
             max(abs(bo_l[t][c] - bn_l[t][c]), abs(bo_f[t][c] - bn_f[t][c]))
@@ -168,12 +179,43 @@ def check_anim_invariance(
     )
     if not check_bound(diff, diff_tol):
         return False, diff, f"max animation discrepancy {diff:.3e} > {diff_tol:.3e}"
-    # Spot-check unmatched rows against linear bracket
-    peer_keys = sorted(bn_l)
-    for tk in sorted(set(bo_l) - set(bn_l)):
-        pos = bisect.bisect_left(peer_keys, tk)
-        if pos == 0 or pos >= len(peer_keys):
-            return False, math.nan, f"unmatched timestamp {tk:.6f} outside peer range"
+    # Do not silently ignore unmatched interior samples: check every unmatched row against bracketing samples in the peer
+    def check_unmatched(
+        src_first: dict[float, dict[str, float]],
+        src_last: dict[float, dict[str, float]],
+        peer_first: dict[float, dict[str, float]],
+        peer_last: dict[float, dict[str, float]],
+        label: str,
+    ) -> tuple[bool, str]:
+        peer_keys = sorted(peer_last)
+        unmatched = sorted(set(src_last) - set(peer_last))
+        for tk in unmatched:
+            pos = bisect.bisect_left(peer_keys, tk)
+            if pos == 0 or pos >= len(peer_keys):
+                return False, f"unmatched {label} boundary timestamp {tk:.6f} outside peer range"
+            t_lo = peer_keys[pos - 1]
+            t_hi = peer_keys[pos]
+            span = t_hi - t_lo
+            if span <= 0.0:
+                return False, f"degenerate peer bracket around unmatched {label} timestamp {tk:.6f}"
+            alpha = (tk - t_lo) / span
+            for row in (src_first[tk], src_last[tk]):
+                for c in cols:
+                    v_lo = peer_last[t_lo][c]
+                    v_hi = peer_first[t_hi][c]
+                    v_interp = v_lo + alpha * (v_hi - v_lo)
+                    tol = max(1e-3, 0.5 * abs(v_hi - v_lo))
+                    if not math.isfinite(row[c]) or abs(row[c] - v_interp) > tol:
+                        return False, f"unmatched {label} sample at t={tk:.6f} corrupts '{c}' ({row[c]:.4g} vs bracket {v_interp:.4g})"
+        return True, "ok"
+
+    u1, um1 = check_unmatched(bo_f, bo_l, bn_f, bn_l, "off")
+    if not u1:
+        return False, math.nan, um1
+    u2, um2 = check_unmatched(bn_f, bn_l, bo_f, bo_l, "on")
+    if not u2:
+        return False, math.nan, um2
+
     return True, diff, "ok"
 
 

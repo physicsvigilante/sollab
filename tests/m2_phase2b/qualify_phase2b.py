@@ -551,6 +551,14 @@ def check_heat_monotonic(rows: list[dict[str, float]], col: str = "dissipatedHea
     return ok, min_val, max_drop
 
 
+# Native output spacing is 2 ms for CS1a and 1 ms for CS1b/CS2 (including B2 warm).
+MAX_DT = 0.01
+
+
+def compare_histories(rows, peer, cols, **kwargs):
+    return check_anim_invariance(rows, peer, cols, max_dt=MAX_DT, **kwargs)
+
+
 def check_common_invariants(
     rows: list[dict[str, float]],
     *,
@@ -561,7 +569,7 @@ def check_common_invariants(
     mu_k: float,
     req_cols: list[str],
 ) -> dict[str, Any]:
-    traj_ok, traj_msg = validate_traj(rows, req_cols, min_distinct_t=20, expected_stop=expected_stop)
+    traj_ok, traj_msg = validate_traj(rows, req_cols, min_distinct_t=20, expected_stop=expected_stop, max_dt=MAX_DT)
     eb0 = rows[0]["energyBudget"]
     eb_drift = finite_max(abs(r["energyBudget"] - eb0) for r in rows)
     rope_drift = finite_max(abs(r["L_rope_drift"]) for r in rows)
@@ -957,7 +965,7 @@ def run_suite(
     ]:
         sim_off = runner.simulate(tag.lower(), cls, extra_mod="animate = false", stop_time=stop_t, intervals=n_int, tolerance=tolerance)
         rows_off = load_mat(sim_off["result_file"]) if sim_off["success"] else []
-        ok_a, diff_a, msg_a = check_anim_invariance(rows_off, rows_on, cols, diff_tol=1e-7)
+        ok_a, diff_a, msg_a = compare_histories(rows_off, rows_on, cols, diff_tol=1e-7)
         report["controls"][tag] = {"ok": ok_a, "max_diff": diff_a, "msg": msg_a}
         all_passed = all_passed and ok_a
         print(f"[control]    {tag:10s}: ok={ok_a} max_diff={diff_a:.2e} ({msg_a})")
@@ -968,7 +976,7 @@ def run_suite(
     else:
         ov_b2 = runner.run_override(sim_b1["exe"], "cs1b_b2_warm", "x0=-0.6,v0=-1.5")
         rows_b2_warm = load_mat(ov_b2["result_file"]) if ov_b2["success"] else []
-        ok_w, diff_w, msg_w = check_anim_invariance(rows_b2_warm, rows_b2, ["x", "v_x", "T", "N", "f_friction", "D", "energyBudget"])
+        ok_w, diff_w, msg_w = compare_histories(rows_b2_warm, rows_b2, ["x", "v_x", "T", "N", "f_friction", "D", "energyBudget"])
         report["controls"]["CS1b_B2_warm_override"] = {"ok": ok_w, "max_diff": diff_w, "msg": msg_w}
         all_passed = all_passed and ok_w
         print(f"[control]    CS1b_warm : ok={ok_w} max_diff={diff_w:.2e} ({msg_w})")
@@ -991,6 +999,59 @@ def run_suite(
     return report
 
 
+def run_self_test(workdir: Path) -> int:
+    """Replay Pro's five corruptions plus a single unmatched spike on native MATs."""
+    def history(tag):
+        return load_mat(workdir / f"{tag}_res.mat")
+
+    checks = []
+
+    def rejected(label, valid, msg, reason):
+        passed = not valid and reason in msg
+        checks.append(passed)
+        print(f"[{'PASS' if passed else 'FAIL'}] {label}: {msg}")
+
+    for tag, peer_tag, col, lo, hi, tol in [
+        ("cs1a_anim", "cs1a", "s", 0.35, 0.55, 1e-7),
+        ("cs1b_b2_warm", "cs1b_b2", "v_x", 0.15, 0.30, 1e-10),
+    ]:
+        rows, peer = history(tag), history(peer_tag)
+        baseline, _, msg = compare_histories(rows, peer, [col], diff_tol=tol)
+        if not baseline:
+            print(f"Invalid {tag} baseline: {msg}")
+            return 1
+        removed = [r for r in rows if not lo < r["time"] < hi]
+        shifted = [
+            {**r, "time": r["time"] + 2e-6, col: r[col] + 100} if lo < r["time"] < hi else r
+            for r in rows
+        ]
+        for name, malformed, reason in [
+            ("removed interval", removed, "time-grid gap"),
+            ("shifted corrupt interval", shifted, "matched timestamp interior gap"),
+        ]:
+            valid, _, msg = compare_histories(malformed, peer, [col], diff_tol=tol)
+            rejected(f"{tag} {name}", valid, msg, reason)
+        if tag == "cs1a_anim":
+            # The interval shift trips the matched-grid guard before interpolation.
+            idx = next(i for i, r in enumerate(rows) if r["time"] > lo)
+            spike = rows.copy()
+            spike[idx] = shifted[idx]
+            valid, _, msg = compare_histories(spike, peer, [col], diff_tol=tol)
+            rejected("isolated unmatched spike", valid, msg, "corrupts 's'")
+
+    rows = history("cs2_c2")
+    def c2_invariants(rows):
+        return check_common_invariants(rows, expect_refusal=True, expected_stop=None,
+                                       vel_col="u", mu_s=0.30, mu_k=0.25, req_cols=CS2_COLS)
+    if not c2_invariants(rows)["all_ok"]:
+        print("Invalid cs2_c2 baseline")
+        return 1
+    inv = c2_invariants([r for r in rows if not 0.35 < r["time"] < 0.55])
+    rejected("cs2_c2 removed interval", inv["all_ok"], inv["traj_msg"], "time-grid gap")
+    print(f"Self-tests passed: {sum(checks)}/{len(checks)}")
+    return int(not all(checks))
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Sollab Phase 2B qualification & oracle comparison")
     ap.add_argument("--omc", type=Path, default=DEFAULT_OMC_128)
@@ -1008,7 +1069,18 @@ def main() -> int:
         default=None,
     )
     ap.add_argument("--tolerance", type=float, default=1e-11)
+    ap.add_argument("--self-test", action="store_true", help="Test malformed histories from retained --workdir MATs (no OMC)")
     args = ap.parse_args()
+    if args.self_test:
+        if args.workdir is None:
+            ap.error("--self-test requires --workdir with retained native results")
+        try:
+            return run_self_test(args.workdir)
+        except FileNotFoundError as exc:
+            ap.error(str(exc))
+    args.sollab = args.sollab.resolve()
+    if not args.sollab.is_file():
+        ap.error(f"missing Sollab package file: {args.sollab}")
 
     if args.workdir is None or args.export_dir is None:
         scratch = Path(tempfile.mkdtemp(prefix="sollab-phase2b-"))
