@@ -1,0 +1,42 @@
+{
+  "CoaxialDiskClutch": [
+    "CoaxialDiskClutch Equation: clutch.f_normalized = if time >= t_engage then 1.0 else 0.0;\nwhen clutch.mode == 0 and time >= t_engage then\n  t_lock = if pre(t_lock) < 0.0 then time else pre(t_lock);\nend when;",
+    "CoaxialDiskClutch InitialAlgorithm: assert(I_1 > 0.0 and I_2 > 0.0 and F_clutch > 0.0, \"Inertias and clutch force must be positive\");\nassert(t_engage >= 0.0, \"Engagement time must be non-negative\");",
+    "CoaxialDiskClutch binding: w1 = disk1.w",
+    "CoaxialDiskClutch binding: w2 = disk2.w",
+    "CoaxialDiskClutch binding: w_rel = clutch.w_rel",
+    "CoaxialDiskClutch binding: L_total = I_1*disk1.w + I_2*disk2.w",
+    "CoaxialDiskClutch binding: K_total = 0.5*I_1*disk1.w*disk1.w + 0.5*I_2*disk2.w*disk2.w",
+    "CoaxialDiskClutch binding: Q_heat = C_th*(calorimeter.T - T0)",
+    "CoaxialDiskClutch binding: P_loss = clutch.lossPower",
+    "CoaxialDiskClutch binding: clutchMode = clutch.mode"
+  ],
+  "BlockOnFreeWedge": [
+    "BlockOnFreeWedge Equation: when slopeRail.s >= L_travel then\n  reachedBottom = true;\n  if stopOnRefusal then\n    terminate(\"Block reached bottom of wedge slope\");\n  end if;\nend when;\nwhen {N_slope <= 0.0, N_floor <= 0.0} then\n  refusedNormal = true;\n  if stopOnRefusal then\n    terminate(\"Unilateral normal reaction vanished\");\n  end if;\nend when;\nwhen {slopeRail.s >= L_travel, N_slope <= 0.0, N_floor <= 0.0} then\n  t_refusal = if pre(t_refusal) < 0.0 then time else pre(t_refusal);\nend when;\nassert(stopOnRefusal or not reachedBottom, \"Block exited finite wedge slope\");\nassert(stopOnRefusal or not refusedNormal, \"Unilateral contact reaction became non-positive\");",
+    "BlockOnFreeWedge InitialAlgorithm: assert(M_wedge > 0.0 and m_block > 0.0, \"Masses must be positive\");\nassert(theta > 0.05 and theta < 1.50, \"Wedge angle must be strictly between 0 and pi/2\");\nassert(h_travel > 0.0, \"Travel height must be positive\");",
+    "BlockOnFreeWedge binding: x_wedge = wedgeRail.s",
+    "BlockOnFreeWedge binding: v_wedge = wedgeRail.v",
+    "BlockOnFreeWedge binding: a_wedge = wedgeRail.a",
+    "BlockOnFreeWedge binding: s_rel = slopeRail.s",
+    "BlockOnFreeWedge binding: v_rel = slopeRail.v",
+    "BlockOnFreeWedge binding: a_rel = slopeRail.a",
+    "BlockOnFreeWedge binding: x_cm = (M_wedge*wedgeBody.frame_a.x + m_block*blockBody.frame_a.x)/(M_wedge + m_block)",
+    "BlockOnFreeWedge binding: P_x = M_wedge*der(wedgeBody.frame_a.x) + m_block*der(blockBody.frame_a.x)",
+    "BlockOnFreeWedge binding: N_slope = (-slopeRail.frame_b.fx)*Math.sin(theta) + (-slopeRail.frame_b.fy)*Math.cos(theta)",
+    "BlockOnFreeWedge binding: N_floor = -wedgeRail.frame_b.fy"
+  ],
+  "AccretingCartSpringDamper1D": [
+    "Sollab.Examples.AccretingCartSpringDamper1D Equation: connect(wall.flange, spring.flange_a);\nconnect(spring.flange_b, collector.flange_a);\nconnect(wall.flange, damper.flange_a);\nconnect(damper.flange_b, collector.flange_b);\nv_rel_sweep = collector.v - v_medium;\ncollector.q = rho*A*max(v_rel_sweep, 0.0);\ncollector.v_stream = v_medium;\nQ_mixing = -collector.E_int;\nwhen v_rel_sweep < -1e-9 and not pre(reversed) then\n  reversed = true;\n  t_refusal = time;\n  if stopOnReverse then\n    terminate(\"AccretingCartSpringDamper1D: collector reversed relative to ambient medium.\");\n  end if;\nend when;\nassert(stopOnReverse or not reversed, \"AccretingCartSpringDamper1D: collector reversed relative to ambient medium.\");",
+    "Sollab.Examples.AccretingCartSpringDamper1D InitialAlgorithm: assert(v0 >= v_medium, \"AccretingCartSpringDamper1D: initial velocity v0 must be at least v_medium.\");"
+  ],
+  "RocketLedger": [
+    "Sollab.Examples.VerticalRocketBurn1D Equation: when vehicle.m <= m_dry and not pre(burnedOut) then\n  burnedOut = true;\n  t_burnout = time;\n  v_burnout = vehicle.v;\n  y_burnout = vehicle.s;\n  m_burnout = vehicle.m;\nend when;\nwhen pre(burnedOut) and vehicle.v <= 0.0 and not pre(apogeeReached) then\n  apogeeReached = true;\n  t_apogee = time;\n  y_apogee = vehicle.s;\nend when;\nvehicle.q = if burnedOut then 0.0 else -m_dot_burn;\nvehicle.v_stream = vehicle.v - v_rel;",
+    "Sollab.Examples.VerticalRocketBurn1D InitialAlgorithm: assert(m0 > m_dry, \"VerticalRocketBurn1D: initial mass m0 must strictly exceed m_dry.\");\nif requireLiftoff then\n  assert(T_nom >= m0*g, \"VerticalRocketBurn1D: thrust T_nom is below initial weight m0*g (no free liftoff).\");\nend if;"
+  ],
+  "OpenMassAllFlanges_eject": [
+    "OpenMassAllFlanges_eject Equation: connect(wall.flange, spring.flange_a);\nconnect(spring.flange_b, body.flange_a);\nconnect(wall.flange, damper.flange_a);\nconnect(damper.flange_b, body.flange_a);\nconnect(push.flange, body.flange_b);\npush.f = 5.0 + 3.0*sin(2.0*time);\nbody.q = -0.5;\nbody.v_stream = body.v - 10.0;"
+  ],
+  "OpenMassAllFlanges_accrete": [
+    "OpenMassAllFlanges_accrete Equation: connect(wall.flange, spring.flange_a);\nconnect(spring.flange_b, body.flange_a);\nconnect(wall.flange, damper.flange_a);\nconnect(damper.flange_b, body.flange_a);\nconnect(push.flange, body.flange_b);\npush.f = 5.0 + 3.0*sin(2.0*time);\nbody.q = 0.5;\nbody.v_stream = 0.0;"
+  ]
+}
