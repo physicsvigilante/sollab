@@ -115,14 +115,14 @@ Proven pure-component composition patterns (zero hand-written equations of motio
 ### 7.1 Reusable Composition Recipes
 
 1. **Load-dependent Coulomb friction (`Prismatic` normal reaction → MSL `Brake`):**
-   - Connect `Prismatic(useFlange = true)` (`flange_a`, `support`) to `Translational.Components.Brake(useSupport = true, useHeatPort = true)` with `cgeo = 1.0`, `mu_pos = [0, mu_k; 1, mu_k]`, `peak = mu_s / mu_k`, and a positive reference scale `fn_max` (e.g., `m * g`).
+   - Connect `Prismatic(useFlange = true)` (`flange_a`, `support`) to `Translational.Components.Brake(useSupport = true)` with `cgeo = 1.0`, `mu_pos = [0, mu_k; 1, mu_k]`, `peak = mu_s / mu_k`, and a positive reference scale `fn_max` (e.g., `m * g`).
    - PlanarMechanics cut forces are world-resolved. For a rail with fixed world orientation and world unit direction `e0`, the normal `(-e0[2], e0[1])` points left of the rail direction. Rotate a local rail direction into the world frame first, and flip the normal if the supported side is on the right. For left-side support, the guide reaction on the body is `N = (-frame_b.fx)*(-e0[2]) + (-frame_b.fy)*e0[1]` (on a horizontal `+x` rail, simply `N = -frame_b.fy`), and wire `brake.f_normalized = N / fn_max`. `Brake` computes `fn = fn_max * f_normalized` without clamping `f_normalized` to `[0, 1]`; the signed friction force acting *on* the sliding body along `+e0` is `-brake.f`.
    - **`fn <= 0` "free" pitfall:** When `N <= 0`, `Brake` enters `mode == Free` (`f = 0`) while the bilateral `Prismatic` still holds the body on the surface with a tensile reaction `N < 0`. Always pair `Brake` with explicit unilateral normal-force refusals (`N > 0` at initialization and `when N <= 0` at runtime).
 2. **Nested `Prismatic` for relative motion on a moving body:**
    - Mount a child `Prismatic(useFlange = true)` directly on a moving parent `Prismatic.frame_b` (optionally through a geometric offset `FixedTranslation(animate = false)`).
    - `childRail.s` is then natively the relative coordinate (`x_child - x_parent`), and the prismatic cut-force balance (`frame_a.f + frame_b.f = 0`) automatically delivers equal-and-opposite tangential forces (`+f` on the child, `-f` on the moving parent) without writing reaction equations.
 3. **Carrying the 1-D rolling/slip chain into a `PlanarMechanics` frame tree:**
-   - Chain `parentRail -> [FixedTranslation] -> childRail(useFlange = true) -> childSpin(useFlange = true) -> childBody`, then bridge the two flanges with `Rotational.Components.IdealGearR2T(ratio = +1/R, useSupportT = true)` (`childSpin.flange_a -> flangeR`, `childRail.flange_a -> supportT`) driving `Translational.Components.SupportFriction(useSupport = false, useHeatPort = true)` (`flangeT -> flange_a`).
+   - Chain `parentRail -> [FixedTranslation] -> childRail(useFlange = true) -> childSpin(useFlange = true) -> childBody`, then bridge the two flanges with `Rotational.Components.IdealGearR2T(ratio = +1/R, useSupportT = true)` (`childSpin.flange_a -> flangeR`, `childRail.flange_a -> supportT`) driving `Translational.Components.SupportFriction(useSupport = false)` (`flangeT -> flange_a`).
    - Because `childRail.s` is already relative to the carrier, `contact.v` equals the exact material contact-point slip velocity `u = v_child + R*omega - v_parent`, `SupportFriction` locks natively into pure rolling (`mode == 0`) with zero manual mode equations, and a `PlanarRope` can connect directly to the axle frame (`childRail.frame_b`).
 4. **Refusal-guard pattern (initialization + runtime, `stopOnRefusal` switchable):**
    - Put initialization guards in a single **`initial algorithm`** block so assertions execute in guaranteed sequential order (e.g., geometric and well-posedness checks before `assert(N > 0)`), and avoid `==` on `Real` in non-function contexts (write `not (v0 > 0.0 or v0 < 0.0)` instead of `v0 == 0.0`).
@@ -136,5 +136,111 @@ Proven pure-component composition patterns (zero hand-written equations of motio
 | Pitfall | Mechanism & Mitigation |
 |---|---|
 | **`PlanarRope.animateKinematicSpin = true` perturbs step control** | Enabling kinematic sheave spin adds continuous ODE states `der(phi_vis[k])` only when `animate = true`, altering the solver's error-norm scaling and breaking exact `animate = false` invariance (up to `~3e-6 N` drift across stick-slip reversals). Keep `animateKinematicSpin = false` by default. |
-| **`SpringView` missing `noEvent`** | `Sollab.Visualizers.SpringView` uses `max(rawL, 1e-6)` and `if rawL > 1e-6` without `noEvent(...)`, registering extra zero-crossing slots when `animate = true` that can slightly shift event timestamps (`~1e-11 s`). Wrap purely visual clamps/branches in `noEvent(...)` in custom visualizers. |
+| **Visual spring clamps and solver tolerance** | Wrap the coil-length clamp and fallback-axis comparison in `noEvent`, as in `SpringView`. On 1.28-dev the CS1a on/off maximum across the six compared channels remained 1.30e-8 at solver tolerance 1e-10 and 1.71e-12 at 1e-11. Keep a matched-grid invariance check across friction reversals. |
 | **`HeatCapacitor.T` `nominal = 300 K` scaling** | `SI.Temperature` has default `nominal = 300 K`, so the integrator scales friction-calorimeter integration error by `300 * Tolerance` (`~1.5e-6 J` drift at `Tolerance = 1e-9`). Overriding `T(nominal = 1.0)` alone triggers an OMC alias-nominal conflict warning against `port.T`; instead keep default `nominal` and use `Tolerance = 1e-10`–`1e-11` for zero warnings and verify energy-budget drift against the scenario tolerance. |
+
+
+## 8. Equilibrium, normal modes, stability and parameter dependence
+
+### Recipe A — Equilibrium → modes → stability
+
+1. Count independent mechanical motions after applying the joint and rope constraints. In a static variant, release the corresponding position fixes, give consistent pose guesses (including aliases selected by initialization), fix the independent velocities to zero and add one initial equation `der(v)=0` per independent motion. For a known rope use `useInitialLength=false` and specify `L_fixed`. To infer material length from a known pose, use `useInitialLength=true` and supply the missing position datum. A change of inferred length changes the apparatus.
+2. Use the [analysis helper](../tools/sollab_analysis.py) with the pinned OMPython 4.1 environment. Put the repository's `tools` directory on the Python import path. List the model file last. Each point retains its native result and runtime log. Supply all varying overrides at every point because OMPython retains previous values.
+
+   ```python
+   from sollab_analysis import open_model, operating_point, spectrum, mode_shape
+
+   with open_model(model_name, model_files, scratch) as model:
+       op = operating_point(model, overrides, observables, must_be_zero)
+       modes = spectrum(op)
+   ```
+
+3. Check time zero, the intended branch, every joint velocity and acceleration (including dependent ones), material length, tension and support reactions. Record distances to applicable slack, short-span, wrap, clearance and contact/slip thresholds. Inspect the runtime log for successful initialization and assertions, termination or ignored overrides. If perturbations can change the active contact or friction mode or reach a guard, use nonlinear simulations on either side and record mode histories.
+   For an independent derivation by hand or with mech_sb, compare static pose, absolute rope length, tensions and reactions as well as frequencies. In the independent pulley study the frequency agreed even with an incorrect wrap declaration. The absolute length exposed it.
+4. Keep the complete A, `x0` and ordered `stateVars`. Match exported labels to measured variables explicitly and verify `x0`. Check `A @ shapes ≈ shapes * values`. For each oscillatory pair report ω = |Im λ| in rad/s and the real part as its growth/decay rate. Project the full right eigenvector onto named joint displacements, divide by a stated nonzero reference component and give relative phase or sign. Recover dependent displacements from the local constraint or a measured output Jacobian.
+5. A positive real part implies local instability on the admissible smooth mechanical branch. For zeros, inspect the eigenvectors and constraints. A lifted wrap can store a redundant state, a free coordinate can describe a physical neutral motion, and locked friction can hold a mass stationary. Check drift and the active mode before calling a zero neutral. Purely imaginary modes give linear oscillation frequencies. At a critical point use higher-order force or potential-energy terms for a stability verdict.
+
+Worked examples include the [two-mode lift](../experiments/m3-native-analysis/BistableRopeAbsorber.mo), [operating-point and mode checks](../experiments/m3-native-analysis/bistable_sweep.py) and the [multi-joint wedge analysis](../experiments/m3-native-analysis/wedge_modes.py).
+
+### Recipe B — Parameter and branch sweeps
+
+Compile once. For each table row call `operating_point(model, overrides, observables, must_be_zero)`. Use runtime-changeable parameters for loads and seed modifiers. Rebuild for structural changes. Give each point its own result file. An example table for a model with a signed displacement q is below.
+
+| Intended branch | Pose guess | Acceptance test on the solved pose |
+|---|---|---|
+| Center | Symmetric pose | Absolute q within the center tolerance |
+| Negative | Negative-side pose | q below the negative threshold and continuous with the previous negative root |
+| Positive | Positive-side pose | q above the positive threshold and continuous with the previous positive root |
+
+Choose thresholds and residual tolerances for the physical units. Check the balance residual, expected parameter change, branch identifier and Recipe A's invariants at every point. Compare distinct roots, flag duplicates or missing branches, and reduce the step or reseed on unexpected jumps. Near a merger, mark branch identity unresolved when the roots fall within tolerance.
+
+For a branch observable Q at p, independently reinitialize at p+h and p−h on the same identified branch and compute (Q₊−Q₋)/(2h). Repeat at h/2 and compare against the required precision. A failed branch check invalidates the difference. IDA forward sensitivity differentiates a time trajectory with its initialization assumptions. For equilibrium-branch derivatives, re-solve the equilibrium at each perturbation. See the [two-step check](../experiments/m3-native-analysis/bistable_sweep.py) and [IDA trajectory example](../experiments/m3-native-analysis/sensitivity.py).
+
+## 9. Inspecting governing equations natively
+
+Use `instantiateModel` to read flattened component equations and trace connections. Use `dumpXMLDAE` to inspect the DAE at a chosen compiler stage, with MathML when expression structure matters. Inspect compiler diagnostics alongside the export. Build with `-d=infoXmlOperations` and inspect `*_info.json` to identify selected variables, assignments and torn residuals. OMEdit's transformations browser presents those equations with their source and transformation history.
+
+For a small scalar balance, follow the regular assignments into the native residual, identify physical axes and parameters, then simplify and differentiate in plain SymPy. The [torsional pendulum example](../experiments/m3-native-analysis/symbolic.py) demonstrates this on a single torn block. Coupled blocks can still require hand elimination or an energy derivation.
+
+Use mech_sb independently from the same written physics for supported particles, springs, routed strings, pulleys and nonrotating modal problems. Compare the measured quantities in Recipe A. Sollab has no runtime dependency on mech_sb.
+
+## 10. Energy, power and heat accounting
+
+Use the mechanical ledger for new supported assemblies. It reads a full native MAT trajectory with event samples enabled. In the **same build session**, export the class tree and the native assembly equation inventory.
+
+```python
+from sollab_analysis import export_energy_instance, energy_ledger
+
+instance = export_energy_instance(model, "MyCase", "case.instance.json")
+ledger = energy_ledger("MyCase_res.mat", instance, energy_tol=1e-6, rope_power_tol=1e-8)
+```
+
+| Supported domain | Contribution |
+|---|---|
+| PlanarMechanics Body in constant world gravity, translational Mass, rotational Inertia | Kinetic energy and planar gravitational potential |
+| Translational and rotational Spring | Linear elastic potential relative to rest displacement |
+| Translational SupportFriction, rotational BearingFriction, translational and rotational Brake and Damper | Cumulative heat from native `lossPower` |
+| Translational Force and rotational Torque | Supplied work relative to the support |
+| PlanarRope | Net power must be within tolerance |
+| PlanarWorld, planar Fixed, FixedTranslation, Prismatic, Revolute, 1-D Fixed, IdealGearR2T, Power/PowerSensor, Sollab Box/Rod/Spring/Disk/Weight views | Ideal constraints, environment, sensors and displays |
+| HeatCapacitor directly receiving heat from supported dissipators | Calorimeter only. Its heat is already counted at the dissipator. Enable heat ports when temperature or heat transfer is a teaching observable. |
+
+The exact class names are in `SUPPORTED_ENERGY_CLASSES` and every result's `supported_classes`. The ledger refuses unlisted physical classes, nested custom assemblies, physical component arrays and unresolved component conditions, unavailable gravity or result channels, and excess rope power or energy residual. Inactive components contribute nothing. The budget covers the pinned library implementations and scalar assemblies within this table.
+
+OMC 1.28-dev omits equation sections from plain `getModelInstance` JSON. The exporter walks each assembly and its bases and collects whole native equation and algorithm sections, including initial sections. Simple connection-only sections need no audit. Other sections, nonparameter declaration bindings and working-variable modifiers require an explicit review. The default refuses them and lists the required items. Supply the **reviewed exact strings** as `audited_equations=[...]`; the result echoes them as `ledger.audited_equations`. Review again after an equation changes. A bare class tree, a missing item or a stale audit is refused. Approval means every listed equation is an initial condition, diagnostic, guard or signal to a counted component. A model that adds work, storage, prescribed motion or impact outside the table requires its own analysis.
+
+All arrays share `ledger.time`. In joules, `budget = kinetic + gravity + elastic + heat - work` and `residual = budget - budget[0]`. Heat and supplied work start at zero. Inspect the simulation log, final time and contact boundaries. At a terminating refusal the last native sample ends the budget; the ledger rejects a history extending beyond a latched `t_refusal`. Choose `energy_tol` consistent with the solver tolerance as well as the output grid. At OMC's default tolerance (1e-6), a plain 1 kg spring–mass already drifts by about 1.2 µJ. Tighten the simulation tolerance, or justify a larger `energy_tol`, rather than treating that drift as a missing energy term. Refine the output interval until heat and work converge. CS1a met its 1 µJ target at 0.25 ms, and CS1b B1/B2 at 0.125 ms.
+
+## 11. Inertial sheaves, winding drums and rolling spools
+
+Choose the simplest native constraint that tracks the material travel at the rim. Model names below refer to the [worked examples in Cases.mo](../experiments/m4-inertial-rope/Cases.mo).
+
+| Configuration | Native pattern | Example |
+|---|---|---|
+| Fixed massive sheave, constant tangents | Connect both load coordinates through signed `IdealGearR2T` gears to one `Inertia`. With both slides positive downward, the ratios are opposite. | Atwood |
+| Bearing drag | Attach a `Damper` between shaft and housing for viscous drag, or use `BearingFriction` for dry friction with breakaway. | Bearing, DryBearing, HeldBearing |
+| Migrating contact on a through sheave | Split the route at the wheel and gear one virtual tail per side to the common shaft. A load slide on a fixed tangent can serve directly as a rack. | SplitSheave, Oblique |
+| Falling yo-yo | Carry the guide and virtual rack on the falling carriage. Couple payout at the winding radius to the rotor. | Yoyo |
+| Fixed drum hoist, straight lift | Gear the load slide directly to the driven drum inertia at the winding radius. | Hoist |
+| Rolling spool with a routed line | Couple floor rolling at the outer radius and winding at the inner radius to one shaft. Carry the winding rack with the centre, including when the guide is elevated. | Spool, ElevatedSpool |
+| Top-pulled rolling cylinder, horizontal string | Use a ground-referenced rolling gear and a payout gear with `useSupportT=true`. Connect its translational support to the moving centre. The top string travels twice as far as the centre. | PullCylinder |
+
+### Build a virtual tail for a migrating tangent
+
+Continue the physical span around a circular `PlanarRope` guide onto a straight virtual tangent. Mount the guide centre and the offset `Prismatic(useFlange=true)` rack rail on the same translating carrier. For an incoming span, let D be the route length up to the contact, β its continuous incoming tangent angle, t the straight tail length, and s = +1 for counterclockwise traversal or −1 for clockwise. H sums the downstream projections of end-minus-start centre velocities over the preceding spans, including the incoming span.
+
+1. The native rope fixes D + R·wrap + t = L. Its fixed-direction exit gives d(wrap)/dt = −sβ̇.
+2. The migrating contact gives dD/dt = H + sRβ̇, so the two migration terms cancel and ṫ = −H.
+3. Gear the rack for ṫ = sRω, where ω is absolute wheel spin. This enforces the rim condition H + sRω = 0 even as β varies.
+
+Use ratio magnitude 1/R in rad/m. For the sign, turn the shaft a small positive angle and trace the rim motion along each tangent. Choose the ratio positive if the rack coordinate increases and negative if it decreases. Account for the declared rack axis and which end of the rope is virtual. In `SplitSheave` both slides point down, but one tail takes up while the other pays out. For physical bearing reactions, connect each gear's rotational flange to the shaft flange of the physical wheel's `Revolute`, with the carrier on `frame_a` and wheel body on `frame_b`. This returns the torque through the bearing assembly.
+
+Read each exterior span's own rope tension in the split construction. On a **shared load rack**, include the gear flow projected onto the load axis. In `Oblique` the downward coordinate gives `Tleft = rope.T` and `Tright = rope.T + gear.flangeT.f`. Reading `rope.T` on both sides misses the torque-producing tension jump.
+
+### Required checks over the run
+
+- **Rope power.** Sum the physical rope forces dotted with endpoint and wheel-centre velocities, plus each wheel's rope torque times its absolute spin. The total must vanish. With downstream tangents, the through-wheel torque is sR(T_out − T_in) and a terminal winding drum contributes −sRT_in. Export a `ropePower` channel and check its peak absolute value in watts across all samples.
+- **Contact admissibility.** Require T > 0 on every physical span. Where sheave traction matters, check |ln(T_out/T_in)| ≤ μθ using the actual contact angle in radians. For the branch in `SplitSheave`, θ is the sum of the two native wraps minus π. For rolling, check N ≥ 0 and |F_ground| ≤ μ_floor N, including the rope's vertical force in N.
+- **Assembly energy.** Run §10's `energy_ledger` on supported classes using the native MAT and the instance captured by `export_energy_instance` in the same build session. Pass the exact reviewed assembly items as `audited_equations`, including the diagnostic bindings, contact guards and inputs to counted sources in these examples. It checks assembly closure and each native rope's power. Check the assembled physical rope power separately to catch errors in gear signs or reconstructed tensions. The [M4 verifier](../experiments/m4-inertial-rope/verify.py) shows the peak checks and executable slip and slack refusals.
+
+**Limits.** Use a constant winding radius on a taut, no-slip branch. Initialize the wound inventory from the physical drum and track its change as Δt + R·Δwrap. Stop at inventory exhaustion, capacity, or a virtual-tail travel or geometry guard. Layering requires a changing-radius law. Slip and slack require a subsequent motion model. Friction-only holding on a drum requires the tail or anchor load and usable wrap in addition to the exterior tension.

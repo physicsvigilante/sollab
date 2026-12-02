@@ -1,0 +1,83 @@
+﻿# M4 investigation · Inertial pulleys and winding drums
+
+**All seven requested configurations have native realizations on a fixed, taut contact branch.** This includes a translating and rolling winding drum with changing takeoff angle, and a separate massive sheave with two migrating contacts. Retain the existing library. A cookbook example for an auxiliary tangent rack would remove the largest authoring obstacle. A dedicated sibling could later simplify route authoring, diagnostics and physical rendering. The experiment provides no evidence that adding a new physical law to Sollab is necessary for these seven families.
+
+## Native coverage and evidence
+
+Twelve assemblies in Cases.mo ran with OMC 1.28.0-dev-2213, MSL 4.1.0, PlanarMechanics 8cfd919 and Sollab ce07684. Each ran from rest for 0.3 s with 300 output intervals and tolerance 1e-9. Accelerations are in m/s², tensions in N. Values below refer to the indicated axis or mass. Checks use every returned sample, including the initial state. Fixtures cover the configurations described here on their stated branches.
+
+| Configuration and model | Native construction | Result |
+|---|---|---|
+| Massive Atwood · Atwood, Reference | Oppositely signed IdealGearR2T on one Inertia, two PM body/slide joints | 4 kg side descends at 2.4525, tensions 29.43 and 24.525. Independent mech_sb fixture reproduces 10/7 acceleration magnitude and tensions 160/7 and 180/7. |
+| Bearing friction · Bearing, DryBearing, HeldBearing | Same shaft with MSL Damper or BearingFriction | Viscous case decays from 2.4525 to 2.36223. Dry torque 1 N m gives 1.9525. With 2.4 kg against 2 kg, applied torque 0.981 N m lies below 1.2 N m breakaway and both masses stay at rest. |
+| Two fixed pulleys, one massive · Oblique | One two-guide PlanarRope, rack on vertical outgoing tangent at massive wheel, gear to Revolute and physical wheel | Horizontal slider acceleration 2.22969 initially, hanging load 1.43110 down. Left and right tensions 13.8956 and 16.7578. Moving slider changes incidence at the idler. Both accelerations change. |
+| Two migrating contacts on massive wheel · SplitSheave | Two one-guide ropes on the same physical centre, two opposed tangent racks/gears, common Revolute, wheel Body | Physical wrap moves from 1.74780 to 1.80262 rad. Tensions start at 16.4404 and 19.8268. The independently recovered bearing force includes both tensions and wheel weight. Bearing couple is zero. |
+| Yo-yo from fixed string · Yoyo | Point anchor, falling carriage, one-guide PlanarRope, massless virtual tail on that carriage, R2T and physical rotor on Revolute | Centre falls at 6.54, T = 6.54, signed spin rate equals minus descent speed divided by hub radius. Reserve length decreases and guide couple is zero. |
+| Rolling spool, fixed guide, hanging load · Spool, ElevatedSpool | Inner radius 0.25 m, rolling radius 0.5 m, fixed redirect and co-translating virtual rack. Separate gears couple rolling and payout to the same shaft | Level guide gives 2.80286 right, 4.20429 down and T = 5.60571. Raising guide 2 m gives 2.76662 right, 3.85784 down, T = 5.95216 at release. Wrap changes from 1.10715 to 1.09438 rad and stored length from 2.27679 to 2.21132 m. Ground reaction and static friction were checked throughout. |
+| Driven drum hoist · Hoist | Constant 8 N m torque, shaft inertia, R2T, guided 2 kg load | Upward acceleration 3.095 and T = 25.81. Source work closes the energy ledger. |
+| Force pulling a string wound on a rolling cylinder · PullCylinder | Two gears on the same shaft. Connect payout gear's translational support to moving centre. Floor rolling gear uses world support | 4 N horizontal top-tangent pull gives centre acceleration 8/3, string travel twice centre travel and static friction 4/3 N right. |
+
+**Construction.** For a constant tangent, choose signed gear ratio ±1/R in rad/m. A moving centre requires a relative travel coordinate. For changing takeoff, continue the real free span around a native circular guide to a fictitious, straight, guided endpoint tangent to the disk. Mount the guide and rack rail on the same carrier. Varying straight tail length plus its native arc represents remaining wound length, up to a constant. Connect the rack joint flange through the gear to the shaft. The fictitious outgoing tension cancels from the translational resultant on the carrier. The eccentric guide rail transfers a couple. Returning the gear reaction through a physical wheel's Revolute gives the correct ideal bearing couple. Merely sampling PlanarRope.w_vis would provide the required speed but no torque feedback.
+
+For a through sheave with two moving contact angles, split the route into two native ropes at that sheave. Each has its own tension, virtual tangent and rack. Gear signs make one pay out as the other takes up. The physical wrap in SplitSheave is the sum of its two lifted arcs minus π on its chosen branch. The physically meaningful forces are the two exterior tensions. For Oblique the outgoing vertical span can share the hanging joint as a rack. Its physical tension is rope.T plus the gear's translational flow in the chosen downward coordinate. Reading rope.T on both sides would give a wrong bearing and load balance.
+
+The single PlanarRope contract by itself cannot express a tension jump or change its conserved material length. A gear of fixed ratio coupled directly to a load coordinate also fails if that coordinate's projection onto the rope varies. The measured SplitSheave and ElevatedSpool runs establish that neither restriction applies to the whole native component set.
+
+## Independent material-coordinate derivation
+
+Take world +z out of the plane, angles positive counterclockwise. Number nodes from the point start A through sheaves 1…n to the terminal B. Unit tangent u_i points downstream along straight span i, radius R is positive, s=+1 for counterclockwise traversal and −1 for clockwise. At either rim contact the outward radial arm is r=sR(u_y,−u_x), so r×u=sR. All angular velocities below are absolute. V denotes node-centre velocity and a point terminal has radius zero. T_i is the positive tension on span i. An ideal frictionless idler enforces T_in=T_out. A massive no-slip sheave permits a jump determined by shaft dynamics.
+
+Let D_k be geometric length along the route from the fixed material start mark (which may move in space) to the incoming tangent point of wheel k. It includes earlier arcs. Let β_k be the continuously lifted world angle of its incoming unit tangent. Differentiating a straight span gives u·(v_contact,end−v_contact,start). The tangent point's migration relative to its centre contributes sR βdot along u. On an intervening circular arc, R times the wrap derivative cancels the two adjacent geometric migration terms. Only the last incoming migration survives, giving
+
+    dD_k/dt = H_k + s_k R_k dβ_k/dt
+    H_k = Σ_{i≤k} u_i · (V_i,end − V_i,start).
+
+At a no-slip rim the material velocity projected along the tangent is V_k·u + sRω. The moving geometric contact instead advances along the tangent at V_k·u + sR βdot. Their difference is the rate of increase of prefix material length D_k. Equating the rates gives
+
+    H_k + s_k R_k ω_k = 0
+    D_k + s_k R_k (φ_k − β_k) = constant.
+
+Thus there is a position-level constraint on a continuous branch, with the constant set from the initial material registration. Using D_k+sRφ alone omits contact migration. A wrapped principal atan2 causes spurious 2π jumps. Lift β by initializing with atan2 and integrating u_x du_y/dt − u_y du_x/dt. Use the existing signed-radius kernel, continuous wrap and branch guards. Absolute spin equals carrier spin plus joint-relative spin for a rotating carrier.
+
+For a second point terminal, the last condition is fixed total geometric length, L_free=L_material. For a drum terminal take D up to the incoming contact, W the wound inventory and φ the drum's absolute material rotation. Then
+
+    D + W = L_material
+    W = W_initial + sR [(φ−φ_initial) − (β−β_initial)].
+
+The terminal has one exterior tension. One scalar constraint suffices after eliminating W. Do not also hold D fixed. Check finite available inventory and capacity against the actual drum. Multiple turns add a constant to W on a constant-radius layer. A torque-driven drum can take positive drive work while shortening the free span. Translation enters H even when the drum rolls.
+
+The rope exerts +T_1 u_1 on A and −T_last u_last on a point B. At a through sheave the centre force is −T_in u_in+T_out u_out, and the torque about its centre is sR(T_out−T_in). At a terminal drum they are −T_in u_in and −sRT_in. These are loads on the bodies. Frame and shaft flow variables on the rope side carry the opposite signs. Wheel inertia, bearing drag and drive torque belong in connected components. A centre frame plus a shaft flange requires an explicit absolute/relative angle convention and reciprocal carrier torque if a relative shaft coordinate is used.
+
+The sum of centre-force powers from all spans is −Σ_i T_i h_i, where h_i=u_i·(V_end−V_start). With two point ends H_last=0. Summing by parts gives Σ_k(T_out−T_in)H_k. Adding the wheel torque powers gives Σ_k(T_out−T_in)(H_k+sRω_k)=0. For a terminal drum retain the endpoint term −T_last(H_last+sRω_d)=0. This cancellation includes moving centres. An assembly check also includes translational and rotational kinetic energy, gravity, work of external drives and dissipated bearing heat.
+
+Positive T_i is required on every physical span. For a taut massless string on a circular sheave with Coulomb coefficient μ_s and actual contact angle θ>0, differential force balance gives |dT|≤μ_s T dθ. Integrating yields |ln(T_out/T_in)|≤μ_s θ. Equality is impending slip. It certifies existence of a static traction distribution under the ideal assumptions. On a winding drum a single exterior tension cannot certify friction-only holding without tail/anchor load and usable turns. The anchored winding law is an explicit assumption. A rolling wheel additionally needs N≥0 and |F_ground|≤μ_floor N.
+
+## Independent numerical checks
+
+verify.py reads the native MAT and instance JSON, uses analytic oracles and calls the unmodified tools/sollab_analysis.py energy_ledger. For Atwood, a=(mA−mB)g/(mA+mB+J/R²). Viscous drag adds an exponential decay in a with time constant (mA+mB+J/R²)R²/d. The dry sliding solution subtracts τ_c/R from the driving force. The yo-yo gives a=g/(1+J/(mR²)), and the hoist gives a=(τ/R−mg)/(m+J/R²).
+
+For SplitSheave let c_A=u_in·e_A and c_B=u_out·e_B for rightward A and downward B. The common feed speed is c_A v_A=c_B v_B=−Rω. With b_i=(dc_i/dq_i)v_i² the feed acceleration f satisfies
+
+    f (J/R²+m_A/c_A²+m_B/c_B²) = m_B g/c_B + m_A b_A/c_A² + m_B b_B/c_B².
+
+The oracle computes incidence angles from centre distances and asin(R/d); acceleration of either mass is (f−b_i)/c_i. It checks both separate tensions, actual wrap, ideal hub couple and hub force. For the rolling spool let x increase toward the guide, y increase down at the load, D=4−x, c=D/sqrt(D²+H²), h=c+r/R_roll. Then ydot=h xdot, b=h' xdot² and xddot=m_load h(g−b)/(m_spool+J/R_roll²+m_load h²). Independently differentiating the takeoff angle checks the full stored-length change. This distinguishes an absolute-angle winding law from the correct relative-contact law.
+
+Absolute oracle tolerance was 1e-5 in each observable's SI units. Peak energy ledger errors were 2.28e-12 J for Atwood, 1.56e-12 for Reference, 2.87e-7 for Bearing, 2.43e-12 for DryBearing, zero for HeldBearing, 5.83e-9 for PullCylinder, 4.87e-8 for SplitSheave, 4.01e-8 for Oblique, 1.75e-8 for Yoyo, 9.13e-9 for Hoist, 1.01e-8 for Spool and 5.37e-8 for ElevatedSpool. Limit 2e-5 J. For the six assemblies with explicit physical rope power, peak absolute power was ≤4.67e-15 W. The ledger independently checked every native rope instance against 1e-7 W. Separate executable runs refused Atwood μ=0.01 for sheave slip and hoist τ=−8 N m for slack. Termination messages and nonzero exit codes were both checked.
+
+An early split-rack fixture using world-referenced MSL inertia produced a spurious −0.846595 N m fixed-hub couple at release despite closing energy. The revised fixture returns reaction through the PlanarMechanics revolute and verifies zero couple over the run. Ideal 1-D reductions remain appropriate for accelerations, shaft dynamics and tensions. Use explicit bearings when structural reactions matter.
+
+## mech_sb transfer
+
+Reference clone 8ba3886a3d61bdbc871a3c0f47d12f93dcf325ac, inspected read-only. In src/physics_sandbox/pulley_coupling.py, _admit restricts the vertical family to two particles, one centred fixed-pivot wheel, one string and one no-slip coupling. _compile_pulley_coupling builds distinct segment tension symbols, pivot reactions, a signed moment-arm torque balance and the differentiated length and no-slip rows. pulley_coupling_geometry.py::compile_geometry distinguishes material velocity from geometric contact motion. pulley_incline_coupling.py::compile_incline and pulley_incline_geometry.py::compile_geometry cover a separate fixed-axis incline family. tests/test_pulley_incline_native.py::test_source_records_power_and_energy checks work and source records.
+
+The exact fixture in tests/test_pulley_coupling.py::test_independent_exact_newton_euler_reference_and_domain supplies 2 and 3 kg, g=10, I=1/2, R=1/2. We transferred its two acceleration and two tension predictions into Reference. The source also checks pivot reaction 620/7 N with wheel mass 4 kg; the reduced Reference uses a scalar shaft and does not claim that observable. Instead SplitSheave tests both bearing-force components independently. Other transferable regression ideas from the same file include route reversal, varying mass separately from inertia, equal masses and reversing the mass imbalance. No supported winding drum, moving massive sheave, per-contact capstan transition or general yo-yo solver was found in the inspected coupling paths. This is a source inventory, not a proof of absence throughout the repository. No mech_sb implementation code was transferred.
+
+## Recommendation and limits
+
+Publish a reviewed cookbook pattern first. For fixed directions, the incremental coupling is usually one gear per kinematic relation and a shaft connection. For a variable tangent drum, budget one offset mount, one driven prismatic rack, one gear, several connections and an inventory check in addition to the existing rope and body. A through sheave with two migrating contacts uses two such rack chains, two native routes, the physical wrap reconstruction and its own capstan check. These are structural counts and authoring estimates, not measured minutes. An optional packaged interface would reduce this recurring work to one centre frame and shaft per wheel, endpoints, radii, wrap senses, initial winding inventory and contact coefficients. Expose per-span tension, physical wrap and net power. Keep mass, drives and bearing laws external. There is no promotion proposal in this experiment.
+
+A virtual tail has finite travel, needs positive tangent length and sufficient geometric wrap, and can trigger an artificial native clearance guard. Declare a valid interval or reorient the virtual tangent and initialize a fresh chart. Separate native ropes do not check cross-rope collisions or reconstruct physical wrap automatically. Their visualizations would show fictitious spans. The fixed-branch experiments leave changing topology, actual slip/slack evolution, winding layers of varying radius, moving guides with arbitrary carrier rotation, inventory exhaustion/re-engagement and a physical rendered rope outside the verified domain. A rolling constraint models an imposed no-slip regime and the checked contact loads establish its admissibility on this interval. The spool fixtures do not validate arbitrary support wrench outputs. Passive rope objects alone still cannot create the shaft coupling. No claim of impossibility for arbitrary assemblies follows from these bounded trials.
+
+## Reproduction
+
+From experiments/m4-inertial-rope, run python run.py followed by python verify.py in a Python environment with NumPy, SciPy and OMPython 4.1.0. The driver uses the repository toolchain paths and redirects compiler temporary files to assessments/m4-2026-12-02/<model>. Each directory contains the compiler log, model instance JSON, executable and native result. Refusal runs write separate MAT files. The assessment directory also contains verification.txt and the isolated Python environment used here. No library edits or remote publication.

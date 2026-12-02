@@ -41,8 +41,8 @@ public
 equation
   d = B - A;
   rawL = sqrt(d[1] * d[1] + d[2] * d[2] + d[3] * d[3]);
-  L = max(rawL, 1e-6);
-  u = if rawL > 1e-6 then d / rawL else fallbackDir;
+  L = noEvent(max(rawL, 1e-6));
+  u = if noEvent(rawL > 1e-6) then d / rawL else fallbackDir;
 
   annotation(
     Documentation(info = "<html>
