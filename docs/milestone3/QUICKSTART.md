@@ -15,3 +15,32 @@ Start in the worktree root. The tested Windows environment uses OpenModelica 1.2
 5. Check the solution independently. Static force balance gives tension `m_B g` and height `1 + (m_B − 2)g/16`. The rope fixes the sum of heights at 2 m and the length at `4 + π/4` m. The common speed gives effective mass `2 + m_B`, hence `ω² = 16/(2 + m_B)`. The script tests all five quantities.
 
 [Cookbook §§7–10](../AUTHORING-COOKBOOK.md) cover contact and animation controls, branch and mode analysis, native equation inspection, and the mechanical ledger’s supported domain.
+
+
+## Run the maintained native qualification suites
+
+The native analysis scripts also accept `SOLLAB_OMHOME` (OpenModelica installation
+root), `SOLLAB_OMC_APPDATA` (isolated profile's `AppData/Roaming`, with MSL 4.1.0
+in `.openmodelica/libraries`) and `SOLLAB_PLANARMECHANICS` (the pinned
+`PlanarMechanics/package.mo`). Unset variables use the workstation paths in
+`tools/native_toolchain.py`.
+
+In PowerShell at the worktree root, set those three variables to your installation
+paths. Run the following command block with Python 3.10 and NumPy/SciPy available
+on `PATH`. The qualification harnesses receive the paths explicitly.
+
+```powershell
+& {
+    $core = @('--omc', (Resolve-Path -LiteralPath (Join-Path $env:SOLLAB_OMHOME 'bin/omc.exe')).Path,
+              '--appdata', (Resolve-Path -LiteralPath $env:SOLLAB_OMC_APPDATA).Path,
+              '--planar', (Resolve-Path -LiteralPath $env:SOLLAB_PLANARMECHANICS).Path,
+              '--sollab', (Resolve-Path -LiteralPath 'Sollab/package.mo').Path)
+    $results = Join-Path $env:TEMP ('sollab-core-' + [guid]::NewGuid().ToString('N'))
+    python tests/m1_planar_rope/qualify_m1.py @core --out "$results/m1"
+    if ($LASTEXITCODE -ne 0) { throw 'M1 qualification failed' }
+    python tests/m2_jee_mechanics/qualify_m2.py @core --out "$results/phase2a"
+    if ($LASTEXITCODE -ne 0) { throw 'Phase 2A qualification failed' }
+    python tests/m2_phase2b/qualify_phase2b.py @core --workdir "$results/phase2b" --export-dir "$results/exports"
+    if ($LASTEXITCODE -ne 0) { throw 'Phase 2B qualification failed' }
+}
+```

@@ -12,7 +12,7 @@ from uuid import uuid4
 
 import numpy as np
 from OMPython import ModelicaSystemOMC, OMCSessionLocal
-from native_toolchain import OM, PM, PROFILE, REPO, environment
+from native_toolchain import OM, PM, REPO, environment
 
 
 def _parse_omc_string(raw):
@@ -49,7 +49,6 @@ def open_model(model_name, files, workdir):
     prior = {k: os.environ.get(k) for k in ("APPDATA", "PATH", "OPENMODELICALIBRARY")}
     env = environment()
     os.environ.update({k: env[k] for k in prior})
-    os.environ["OPENMODELICALIBRARY"] = str(PROFILE / ".openmodelica/libraries")
     try:
         session = OMCSessionLocal(omhome=str(OM))
         try:
