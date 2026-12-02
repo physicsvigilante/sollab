@@ -138,3 +138,37 @@ Proven pure-component composition patterns (zero hand-written equations of motio
 | **`PlanarRope.animateKinematicSpin = true` perturbs step control** | Enabling kinematic sheave spin adds continuous ODE states `der(phi_vis[k])` only when `animate = true`, altering the solver's error-norm scaling and breaking exact `animate = false` invariance (up to `~3e-6 N` drift across stick-slip reversals). Keep `animateKinematicSpin = false` by default. |
 | **`SpringView` missing `noEvent`** | `Sollab.Visualizers.SpringView` uses `max(rawL, 1e-6)` and `if rawL > 1e-6` without `noEvent(...)`, registering extra zero-crossing slots when `animate = true` that can slightly shift event timestamps (`~1e-11 s`). Wrap purely visual clamps/branches in `noEvent(...)` in custom visualizers. |
 | **`HeatCapacitor.T` `nominal = 300 K` scaling** | `SI.Temperature` has default `nominal = 300 K`, so the integrator scales friction-calorimeter integration error by `300 * Tolerance` (`~1.5e-6 J` drift at `Tolerance = 1e-9`). Overriding `T(nominal = 1.0)` alone triggers an OMC alias-nominal conflict warning against `port.T`; instead keep default `nominal` and use `Tolerance = 1e-10`–`1e-11` for zero warnings and verify energy-budget drift against the scenario tolerance. |
+
+
+## 8. Equilibrium, normal modes, stability and parameter dependence
+
+### Recipe A — Equilibrium → modes → stability
+
+1. Count independent mechanical motions after applying the joint and rope constraints. In a static variant, release the corresponding position fixes, give consistent pose guesses (including aliases selected by initialization), fix the independent velocities to zero and add one initial equation `der(v)=0` per independent motion. For a known rope use `useInitialLength=false` and specify `L_fixed`. To infer material length from a known pose, use `useInitialLength=true` and supply the missing position datum. A change of inferred length changes the apparatus.
+2. Load the pinned libraries and build once in a fresh directory. OMPython 4.1.0's `ModelicaSystemOMC` defaults to symbolic linearization and Python-format export. Request the matrix and the operating-point observables from the same execution. Supply a fresh absolute result path and a list of Modelica result names.
+
+   ```python
+   lin = model.linearize(lintime=0, simargs={"r": point_file.as_posix()})
+   point = model.getSolutions(observables, resultfile=point_file)[:, 0]
+   values, shapes = np.linalg.eig(lin.A)
+   ```
+
+3. Check time zero, the intended branch, every joint velocity and acceleration (including dependent ones), material length, tension and support reactions. Record distances to applicable slack, short-span, wrap, clearance and contact/slip thresholds. Inspect the runtime log for successful initialization and assertions, termination or ignored overrides. If perturbations can change the active contact or friction mode or reach a guard, use nonlinear simulations on either side and record mode histories.
+4. Keep the complete A, `x0` and ordered `stateVars`. Match exported labels to measured variables explicitly and verify `x0`. Check `A @ shapes ≈ shapes * values`. For each oscillatory pair report ω = |Im λ| in rad/s and the real part as its growth/decay rate. Project the full right eigenvector onto named joint displacements, divide by a stated nonzero reference component and give relative phase or sign. Recover dependent displacements from the local constraint or a measured output Jacobian.
+5. A positive real part implies local instability on the admissible smooth mechanical branch. For zeros, inspect the eigenvectors and constraints. A lifted wrap can store a redundant state, a free coordinate can describe a physical neutral motion, and locked friction can hold a mass stationary. Check drift and the active mode before calling a zero neutral. Purely imaginary modes give linear oscillation frequencies. At a critical point use higher-order force or potential-energy terms for a stability verdict.
+
+Worked examples include the [two-mode lift](../experiments/m3-native-analysis/BistableRopeAbsorber.mo), [operating-point and mode checks](../experiments/m3-native-analysis/bistable_sweep.py) and [multi-joint wedge](../experiments/m3-native-analysis/WedgeRest.mo).
+
+### Recipe B — Parameter and branch sweeps
+
+Compile once. For each table row call `model.setParameters(**overrides)` followed by Recipe A's `linearize(lintime=0)`. Use runtime-changeable parameters for loads and seed modifiers. Rebuild for structural changes. Give each point its own result file. An example table for a model with a signed displacement q is below.
+
+| Intended branch | Pose guess | Acceptance test on the solved pose |
+|---|---|---|
+| Center | Symmetric pose | Absolute q within the center tolerance |
+| Negative | Negative-side pose | q below the negative threshold and continuous with the previous negative root |
+| Positive | Positive-side pose | q above the positive threshold and continuous with the previous positive root |
+
+Choose thresholds and residual tolerances for the physical units. Check the balance residual, expected parameter change, branch identifier and Recipe A's invariants at every point. Compare distinct roots, flag duplicates or missing branches, and reduce the step or reseed on unexpected jumps. Near a merger, mark branch identity unresolved when the roots fall within tolerance.
+
+For a branch observable Q at p, independently reinitialize at p+h and p−h on the same identified branch and compute (Q₊−Q₋)/(2h). Repeat at h/2 and compare against the required precision. A failed branch check invalidates the difference. IDA forward sensitivity differentiates a time trajectory with its initialization assumptions. For equilibrium-branch derivatives, re-solve the equilibrium at each perturbation. See the [two-step check](../experiments/m3-native-analysis/bistable_sweep.py) and [IDA trajectory example](../experiments/m3-native-analysis/sensitivity.py).
