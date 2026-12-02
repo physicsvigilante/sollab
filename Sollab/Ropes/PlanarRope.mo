@@ -25,6 +25,12 @@ model PlanarRope
   parameter Boolean animate = true
     "Enable native 3D visualization of rope spans, wrap arcs, and sheaves"
     annotation(Evaluate = true);
+  parameter Boolean animateSpan[nPulleys + 1] = fill(true, nPulleys + 1)
+    "Per-span 3D visibility switch (set false to hide virtual tails in split-sheave or winding-drum constructions)"
+    annotation(Evaluate = true);
+  parameter Boolean animateSheave[nPulleys] = fill(true, nPulleys)
+    "Per-pulley sheave disc visibility switch (set false when an external inertial DiskView overlays pulley k)"
+    annotation(Evaluate = true);
   parameter Boolean animateKinematicSpin = false
     "Opt-in visual-only kinematic pulley marker rotation (zero physical inertia)"
     annotation(Evaluate = true);
@@ -122,7 +128,8 @@ protected
 
   Sollab.Visualizers.RodView segVis[nPulleys + 1](
     each radius = ropeRadius,
-    each color = ropeColor) if animate;
+    each color = ropeColor,
+    visible = animateSpan) if animate;
   Sollab.Visualizers.SheaveView sheaveVis[nPulleys](
     R = R,
     each ropeRadius = ropeRadius,
@@ -130,7 +137,8 @@ protected
     each thickness = sheaveThickness,
     each color = sheaveColor,
     each showSpoke = animateKinematicSpin,
-    each zOffset = zOffset) if animate;
+    each zOffset = zOffset,
+    visible = animateSheave) if animate;
   Sollab.Visualizers.ArcWrapView arcVis[nPulleys](
     R = R,
     s = s,

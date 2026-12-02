@@ -10,6 +10,7 @@ model DiskView
   parameter Real color[3] = {196, 102, 58} "Disk body RGB color in [0, 255]";
   parameter Real hubColor[3] = {62, 74, 90} "Center axle marker RGB color in [0, 255]";
   parameter Real spokeColor[3] = {244, 246, 250} "Radial spin marker RGB color in [0, 255]";
+  parameter Boolean showSpoke = true "Show radial spin spoke marker at angle phi" annotation(Evaluate = true);
   parameter Real specularCoefficient = 0.4 "Surface specular reflection coefficient";
 
   SI.Position x "World x coordinate of disk center";
@@ -55,12 +56,13 @@ public
     width = min(max(0.09 * radius, 0.012), 0.50 * radius),
     height = 1.08 * thickness,
     color = spokeColor,
-    specularCoefficient = 0.5);
+    specularCoefficient = 0.5) if showSpoke;
 
   annotation(
     Documentation(info = "<html>
 <p>Zero-load planar cylinder/disk visualizer rendered at its exact physical outer
-<code>radius</code> with an explicit contrasting radial spoke driven by solved
+<code>radius</code> with an optional contrasting radial spoke (<code>showSpoke = true</code>
+by default; set <code>showSpoke = false</code> for point beads/particles) driven by solved
 counter-clockwise angle <code>phi</code>.</p>
 <p>Intended for rolling, slipping, and rotating bodies where contact seating
 (<code>y_center = y_surface + radius</code>) and spin visibility matter (Qt Quick 3D

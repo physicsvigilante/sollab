@@ -7,6 +7,7 @@ model RodView
   parameter SI.Radius radius(min = 1e-4) = 0.015 "Cylinder radius";
   parameter Real color[3] = {42, 52, 66} "RGB color in [0, 255]";
   parameter Real specularCoefficient = 0.5 "Surface specular reflection coefficient";
+  parameter Boolean visible = true "Render this cylinder segment" annotation(Evaluate = true);
 
   SI.Position A[3] "Start point in world frame";
   SI.Position B[3] "End point in world frame";
@@ -23,7 +24,7 @@ protected
     width = 2 * radius,
     height = 2 * radius,
     color = color,
-    specularCoefficient = specularCoefficient);
+    specularCoefficient = specularCoefficient) if visible;
 
 equation
   d = B - A;
