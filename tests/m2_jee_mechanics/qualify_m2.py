@@ -28,6 +28,9 @@ from typing import Any
 
 import scipy.io
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+from native_toolchain import require_overrides_applied
+
 
 def finite_max(vals) -> float:
     out = -math.inf
@@ -439,6 +442,7 @@ class OMCRunner:
         if stop_time is not None:
             cmd.append(f"-stopTime={stop_time}")
         proc = subprocess.run(cmd, cwd=str(self.workdir), capture_output=True, text=True, env=self.env, timeout=60)
+        require_overrides_applied(proc.stdout + proc.stderr)
         return {
             "success": proc.returncode == 0 and mat_out.exists(),
             "returncode": proc.returncode,

@@ -13,6 +13,7 @@ import math
 import os
 import re
 import subprocess
+import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
@@ -20,6 +21,9 @@ from typing import Any
 import scipy.io
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+
+sys.path.insert(0, str(REPO_ROOT / "tools"))
+from native_toolchain import require_overrides_applied
 
 DEFAULT_OMC_128 = Path(r"C:\Users\samee\Documents\sollab-tools\openmodelica-1.28.0-dev-2213\bin\omc.exe")
 DEFAULT_APPDATA_128 = Path(r"C:\Users\samee\Documents\sollab-tools\profiles\om-1.28-dev\AppData\Roaming")
@@ -401,6 +405,7 @@ class OMCRunner:
         if step_size is not None:
             cmd.append(f"-stepSize={step_size:.15g}")
         proc = subprocess.run(cmd, cwd=str(self.workdir), capture_output=True, text=True, env=self.env, timeout=60)
+        require_overrides_applied(proc.stdout + proc.stderr)
         return {
             "success": proc.returncode == 0 and mat_out.exists(),
             "returncode": proc.returncode,

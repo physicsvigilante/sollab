@@ -3,6 +3,7 @@ from contextlib import ExitStack
 from pathlib import Path
 import subprocess
 from build import OUT, HERE, REPO, OM, PROFILE, PM, environment
+from native_toolchain import require_overrides_applied
 
 
 def mos(directory, statements):
@@ -10,8 +11,10 @@ def mos(directory, statements):
     (directory / "trial.mos").write_text("\ngetErrorString();\n".join(statements)+"\ngetErrorString();\n")
     env=environment()
     env.update(TEMP=str(directory), TMP=str(directory))
-    with (directory/"trial.log").open("w") as log:
+    log_path = directory / "trial.log"
+    with log_path.open("w") as log:
         subprocess.run([OM/"bin/omc.exe","trial.mos"],cwd=directory,env=env,stdout=log,stderr=subprocess.STDOUT,timeout=180,check=True)
+    require_overrides_applied(log_path.read_text())
 
 
 def inventory():
@@ -67,6 +70,7 @@ def inventory():
         with (root/"runtime.log").open("w") as log:
             proc=subprocess.run(args,cwd=root,env=environment(),stdout=log,stderr=subprocess.STDOUT)
         (root/"exit.txt").write_text(str(proc.returncode))
+        require_overrides_applied((root / "runtime.log").read_text())
 
 
 if __name__=="__main__":

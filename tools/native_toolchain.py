@@ -1,5 +1,6 @@
 """Shared locations for the pinned Windows analysis environment."""
 import os
+import re
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -26,3 +27,17 @@ def environment():
     bins = ("bin", "lib/omc", "tools/msys/ucrt64/bin", "tools/msys/mingw64/bin")
     env["PATH"] = os.pathsep.join([*(str(OM / p) for p in bins), env.get("PATH", "")])
     return env
+
+
+def require_overrides_applied(log_text: str) -> None:
+    """Reject native results when OpenModelica skipped an override."""
+    rejection = re.compile(
+        r"(?:not possible to override|cannot override)"
+        r"(?:\s+(?:the following quantity|parameter|variable))?"
+        r"|override variable name not found in model",
+        re.IGNORECASE,
+    )
+    rejected = [line[match.end():].lstrip(" :\t") or line.strip()
+                for line in log_text.splitlines() if (match := rejection.search(line))]
+    if rejected:
+        raise RuntimeError("OpenModelica rejected override(s): " + "; ".join(dict.fromkeys(rejected)))

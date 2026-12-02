@@ -26,6 +26,9 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+from native_toolchain import require_overrides_applied
+
 
 # ---------------------------------------------------------------------------
 # Independent polar-circle Newton-Euler RK4 oracle (pure Python, zero Modelica)
@@ -1334,6 +1337,7 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
             [str(exe_path), "-override=m1=2.0,R1=0.40", "-stopTime=1.0", f"-r={ovr_csv}"],
             cwd=str(runner.workdir), capture_output=True, text=True, env=runner.env, timeout=60,
         )
+        require_overrides_applied(proc.stdout + proc.stderr)
         if proc.returncode == 0 and ovr_csv.exists():
             rows_ovr = load_csv(str(ovr_csv))
             v_ok, v_msg = validate_trajectory(rows_ovr, ["totalEnergy", "y1", "y2"], expected_stop=1.0, expected_dt=0.01, min_samples=101)
@@ -1574,6 +1578,7 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
                     [str(exe_28), f"-override={ovr}", "-stopTime=1.0", f"-r={csv_t}"],
                     cwd=str(runner.workdir), capture_output=True, text=True, env=runner.env, timeout=60,
                 )
+                require_overrides_applied(proc.stdout + proc.stderr)
                 if proc.returncode != 0 or not csv_t.exists():
                     trial_ok = False
                     trial_msgs.append(f"{tname}:rc={proc.returncode}")
@@ -1661,6 +1666,7 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
             [str(exe_28), "-override=eyeFrontOffset=1.70", "-stopTime=0.1", f"-r={g1_csv}"],
             cwd=str(runner.workdir), capture_output=True, text=True, env=runner.env, timeout=60,
         )
+        require_overrides_applied(proc_g1.stdout + proc_g1.stderr)
         g1_rec = {
             "success": proc_g1.returncode == 0,
             "build_failed": False,
@@ -1682,6 +1688,7 @@ def run_all_checks(runner: OmcRunner, repo_root: Path) -> list[dict[str, Any]]:
             [str(exe_28), "-override=pulley1Clearance=1.40", "-stopTime=0.1", f"-r={fp_csv}"],
             cwd=str(runner.workdir), capture_output=True, text=True, env=runner.env, timeout=60,
         )
+        require_overrides_applied(proc_fp.stdout + proc_fp.stderr)
         fp_rec = {
             "success": proc_fp.returncode == 0,
             "build_failed": False,

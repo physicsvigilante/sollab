@@ -10,7 +10,7 @@ REPO = HERE.parents[1]
 VIEWER = REPO.parent
 OUT = VIEWER / "assessments/m3-2026-12-02"
 sys.path.insert(0, str(REPO / "tools"))
-from native_toolchain import OM, PM, PROFILE, TOOLS, environment
+from native_toolchain import OM, PM, PROFILE, TOOLS, environment, require_overrides_applied
 
 
 def build(case):
@@ -43,6 +43,7 @@ def build(case):
         subprocess.run([OM / "bin/omc.exe", "run.mos"], cwd=dest, env=env,
                        stdout=log, stderr=subprocess.STDOUT, check=True)
     if case == "PendulumRest":
+        require_overrides_applied((dest / "compiler.log").read_text())
         for k in (7, 14):
             if not (dest / f"script_k{k}/linearized_model.mo").is_file():
                 raise RuntimeError(f"Missing fresh scripted linearization for k={k}")

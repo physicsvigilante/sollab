@@ -11,7 +11,7 @@ from scipy.integrate import solve_ivp
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "tools"))
-from native_toolchain import environment
+from native_toolchain import environment, require_overrides_applied
 from sollab_analysis import energy_ledger
 
 root = Path(sys.argv[1]).resolve()
@@ -29,6 +29,7 @@ def run(case, tag, params=None, *, refuse=False, linear=False, step=None):
         args.append("-l=0")
     result = subprocess.run(args, cwd=dest, env=environment(), capture_output=True, text=True, timeout=60)
     log = result.stdout+result.stderr
+    require_overrides_applied(log)
     if refuse:
         assert result.returncode and "PointLinePort starts behind line" in log, log
         return
