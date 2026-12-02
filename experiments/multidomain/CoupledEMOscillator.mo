@@ -3,6 +3,7 @@ model CoupledEMOscillator "Mass-spring conducting rod coupled via TranslationalE
 
   parameter SI.Mass m = 1.0 "Rod mass";
   parameter SI.TranslationalSpringConstant k_s = 16.0 "Wall spring stiffness";
+  parameter SI.TranslationalDampingConstant c_m = 0.0 "Mechanical viscous damping";
   parameter SI.MagneticFluxDensity B = 0.5 "Uniform magnetic field";
   parameter SI.Length ell = 1.0 "Active rod length";
   parameter SI.Inductance L_c = 0.25 "Circuit inductance";
@@ -17,6 +18,7 @@ model CoupledEMOscillator "Mass-spring conducting rod coupled via TranslationalE
 
   Modelica.Mechanics.Translational.Components.Fixed wall(s0 = 0.0);
   Modelica.Mechanics.Translational.Components.Spring spring(c = k_s, s_rel0 = 0.0);
+  Modelica.Mechanics.Translational.Components.Damper damper(d = c_m, useHeatPort = true);
   Modelica.Mechanics.Translational.Components.Mass rod(
     m = m,
     s(start = x0, fixed = true),
@@ -33,6 +35,8 @@ model CoupledEMOscillator "Mass-spring conducting rod coupled via TranslationalE
 equation
   connect(wall.flange, spring.flange_a);
   connect(spring.flange_b, rod.flange_a);
+  connect(wall.flange, damper.flange_a);
+  connect(damper.flange_b, rod.flange_a);
   connect(rod.flange_b, emf.flange);
   connect(emf.p, res.p);
   connect(res.n, ind.p);
@@ -40,4 +44,5 @@ equation
   connect(cap.n, emf.n);
   connect(emf.n, gnd.p);
   connect(res.heatPort, cal.port);
+  connect(damper.heatPort, cal.port);
 end CoupledEMOscillator;

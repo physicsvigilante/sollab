@@ -235,6 +235,10 @@ Choose thresholds and residual tolerances for the physical units. Check the bala
 
 For a branch observable Q at p, independently reinitialize at p+h and p−h on the same identified branch and compute (Q₊−Q₋)/(2h). Repeat at h/2 and compare against the required precision. A failed branch check invalidates the difference. IDA forward sensitivity differentiates a time trajectory with its initialization assumptions. For equilibrium-branch derivatives, re-solve the equilibrium at each perturbation. See the [two-step check](../experiments/m3-native-analysis/bistable_sweep.py) and [IDA trajectory example](../experiments/m3-native-analysis/sensitivity.py).
 
+### Recipe C — Boundary location and formula conformance
+
+Use `native_run.locate(run_point, low, high, expect_low=..., expect_high=..., tol=...)` to bisect any scalar regime boundary until `width <= tol`, reusing `bracket`'s named-outcome predicates and reporting the final bracket and run count. For stability onsets with no time simulation, pass `native_run.spectral_point(model, params)` with `is_stable()` / `is_unstable()` (filtering neutral zero modes via `spectrum(..., zero_tol=...)`). To verify a closed-form boundary formula $p^*(q)$ without a framework wrapper, run `locate` across 4–5 values of $q$ and assert `loc.low <= expected(q) <= loc.high` and `loc.width <= tol` at every point. See the [three-domain boundary-location suite](../experiments/boundary-locate/verify.py).
+
 ## 9. Inspecting governing equations natively
 
 Use `instantiateModel` to read flattened component equations and trace connections. Use `dumpXMLDAE` to inspect the DAE at a chosen compiler stage, with MathML when expression structure matters. Inspect compiler diagnostics alongside the export. Build with `-d=infoXmlOperations` and inspect `*_info.json` to identify selected variables, assignments and torn residuals. OMEdit's transformations browser presents those equations with their source and transformation history.

@@ -1,6 +1,7 @@
 """Thin native build, run, stop-reason and regime-bracketing helpers (no physics)."""
 from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
 import re, subprocess, tempfile, xml.etree.ElementTree as ET
 
 import numpy as np
@@ -110,3 +111,50 @@ def bracket(run_flank, low, high, *, expect_low, expect_high):
     if not expect_high(hi):
         raise AssertionError(f"Upper flank {high} failed expected regime (stop_reason={getattr(hi, 'stop_reason', None)!r})")
     return lo, hi, float(high - low)
+
+
+@dataclass(frozen=True)
+class LocateResult:
+    low: float; high: float; width: float; runs: int; low_result: object; high_result: object
+    @property
+    def midpoint(self): return 0.5 * (self.low + self.high)
+
+
+def locate(run_point, low, high, *, expect_low, expect_high, tol, max_iter=64):
+    """Bisect a scalar boundary until width <= tol, reusing bracket's regime predicates."""
+    if not (np.isfinite(tol) and tol > 0) or max_iter < 0:
+        raise ValueError(f"Expected finite tol > 0 and max_iter >= 0, got tol={tol}, max_iter={max_iter}")
+    lo_val, hi_val = float(low), float(high)
+    lo, hi, width = bracket(run_point, lo_val, hi_val, expect_low=expect_low, expect_high=expect_high)
+    runs = 2
+    while width > tol:
+        if runs - 2 >= max_iter:
+            raise RuntimeError(f"Exceeded max_iter={max_iter} with width={width} > tol={tol}")
+        mid = 0.5 * (lo_val + hi_val)
+        if mid == lo_val or mid == hi_val:
+            raise RuntimeError(f"Floating-point precision limit at [{lo_val}, {hi_val}] > tol={tol}")
+        res = run_point(mid); runs += 1
+        in_lo, in_hi = bool(expect_low(res)), bool(expect_high(res))
+        if in_lo == in_hi:
+            raise AssertionError(f"Midpoint {mid} unclassified/ambiguous: expect_low={in_lo}, expect_high={in_hi}")
+        if in_lo:
+            lo_val, lo = mid, res
+        else:
+            hi_val, hi = mid, res
+        width = float(hi_val - lo_val)
+    return LocateResult(lo_val, hi_val, width, runs, lo, hi)
+
+
+def spectral_point(model, params, *, zero_tol=1e-8, **op_kwargs):
+    """Linearize via operating_point/spectrum and report max Re(lambda) on non-zero modes."""
+    from sollab_analysis import operating_point, spectrum
+    op = operating_point(model, params, **op_kwargs)
+    spec = spectrum(op, zero_tol=zero_tol)
+    active = [row["growth"] for row in spec.table if not row["zero"]]
+    if not active:
+        raise ValueError("No non-zero eigenvalues available to classify stability")
+    return SimpleNamespace(op=op, spectrum=spec, max_real=float(max(active)))
+
+
+def is_stable(margin=0.0): return lambda pt: pt.max_real < -margin
+def is_unstable(margin=0.0): return lambda pt: pt.max_real > margin
