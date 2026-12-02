@@ -72,19 +72,32 @@ with open_model("CoaxialDiskClutch", [clutch_mo], out / "builds") as m:
     max_lock_p = float(np.max(np.abs(p_loss[lock_mask])))
     min_slip_p = float(np.min(p_loss[slip_mask]))
     q_exact = 0.5 * (3.5 * 1.5 / (3.5 + 1.5)) * (8.0 - 0.0) ** 2  # 33.6 J
-    q_err = abs(float(led_c.heat[-1]) - q_exact)
+    q_err = abs(float(led_c.thermal[-1]) - q_exact)
     cal_err = abs(float(q_cal[-1]) - q_exact)
-    assert max_free_p <= 1e-12 and max_lock_p <= 1e-12 and min_slip_p >= -1e-11 and q_err < 1e-4 and cal_err < 1e-4
-    print(f"  [PASS] CoaxialDiskClutch: max|res|={np.max(np.abs(led_c.residual)):.3e} J, Q_ledger={led_c.heat[-1]:.6f} J (exact {q_exact:.1f} J, err {q_err:.2e}), Q_cal_err={cal_err:.2e}")
+    assert max_free_p <= 1e-12 and max_lock_p <= 1e-12 and min_slip_p >= -1e-11
+    assert q_err < 1e-4 and cal_err < 1e-4 and float(np.max(np.abs(led_c.heat))) == 0.0
+    print(f"  [PASS] CoaxialDiskClutch: max|res|={np.max(np.abs(led_c.residual)):.3e} J, Q_thermal={led_c.thermal[-1]:.6f} J (exact {q_exact:.1f} J, err {q_err:.2e}), Q_ambient={led_c.heat[-1]:.1e}, Q_cal_err={cal_err:.2e}")
     print(f"         modes={sorted(set(mode.tolist()))}: free max|P|={max_free_p:.2e}, slip min P={min_slip_p:.2e}, locked max|P|={max_lock_p:.2e}")
 
-    # Negative control: suppress clutch heat (lossPower -> 0) => energy closure MUST fail (~33.6 J)!
+    # Negative controls:
+    # (a) suppress calorimeter thermal store (calorimeter.T -> 0) => energy closure MUST fail (~33.6 J)!
+    mat_notherm = out / "CoaxialDiskClutch_notherm.mat"
+    zero_channel(mat_c, mat_notherm, "calorimeter.T")
+    try:
+        energy_ledger(mat_notherm, inst_c, energy_tol=1e-4, rope_power_tol=1e-8, audited_equations=req_c)
+    except ValueError as err:
+        assert "Energy closure exceeds tolerance" in str(err), str(err)
+        print(f"  [PASS] neg_calorimeter_suppressed: {err}")
+    else:
+        raise AssertionError("Suppressed calorimeter store was accepted!")
+
+    # (b) suppress clutch.lossPower while heatPort.Q_flow remains => heatPort flux check MUST fail!
     mat_suppressed = out / "CoaxialDiskClutch_noheat.mat"
     zero_channel(mat_c, mat_suppressed, "clutch.lossPower")
     try:
         energy_ledger(mat_suppressed, inst_c, energy_tol=1e-4, rope_power_tol=1e-8, audited_equations=req_c)
     except ValueError as err:
-        assert "Energy closure exceeds tolerance" in str(err), str(err)
+        assert "heatPort flux mismatch" in str(err), str(err)
         print(f"  [PASS] neg_clutch_heat_suppressed: {err}")
     else:
         raise AssertionError("Suppressed clutch heat was accepted!")
