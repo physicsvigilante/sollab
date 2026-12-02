@@ -245,3 +245,49 @@ Read each exterior span's own rope tension in the split construction. On a **sha
 - **Assembly energy.** Run §10's `energy_ledger` on supported classes using the native MAT and the instance captured by `export_energy_instance` in the same build session. Pass the exact reviewed assembly items as `audited_equations`, including the diagnostic bindings, contact guards and inputs to counted sources in these examples. It checks assembly closure and each native rope's power. Check the assembled physical rope power separately to catch errors in gear signs or reconstructed tensions. The [M4 verifier](../experiments/m4-inertial-rope/verify.py) shows the peak checks and executable slip and slack refusals.
 
 **Limits.** Use a constant winding radius on a taut, no-slip branch. Initialize the wound inventory from the physical drum and track its change as Δt + R·Δwrap. Stop at inventory exhaustion, capacity, or a virtual-tail travel or geometry guard. Layering requires a changing-radius law. Slip and slack require a subsequent motion model. Friction-only holding on a drum requires the tail or anchor load and usable wrap in addition to the exterior tension.
+
+## 12. Impacts and contact release
+
+**Use the constraints active during the strike to compute the impulse.** An ideal rolling constraint can transmit a ground impulse and couple translation to spin throughout a strike. A finite spring force integrates to zero impulse over an instantaneous reset. Keep its extension continuous and let it accelerate the attached masses during the following motion.
+
+| Situation | Route and author effort | Limits and checks |
+|---|---|---|
+| Free-body strike, with or without spring loads | Detect closure on approach and use `reinit` on the independent component velocities. For two equal masses in an elastic head-on strike, swap their pre-event velocities. | Supply the impact law. Leave positions and velocities of bodies subject only to finite forces continuous. |
+| Strike on a constrained mechanism | Add compliant contact at a mechanical port and resolve its force history, or end the approach phase and restart with an exact constrained velocity jump. | Compliance needs stiffness, damping and time resolution. The exact jump needs the active constraints and their effective inertia. Verify dependent velocities after initialization. |
+| Repeated impacts | For rigid rebounds, rearm on separation and specify a cutoff and a supported rest mode. For finite-duration contact, connect an MSL `ElastoGap` and resolve each contact episode. | Quantify the omitted rigid tail. For vertical flight under constant gravity, if the first suppressed launch speed is u and restitution is constant (0 ≤ e < 1), remaining flight time is 2u/[g(1−e)] and maximum omitted height is u²/(2g). For compliant settling, check the final contact load. |
+| Smooth release from a surface | Terminate at loss of compressive reaction and transfer the lab state to a flight model. For a circular guide, a single radial `Prismatic` and `Brake` can hold the radius, then unlatch once at zero reaction. | The chain needs two solves and an explicit state map. The latch needs sufficient static capacity and a nonsingular radial coordinate. Verify locking before release and clearance afterward. |
+| Rigid re-entry or simultaneous unilateral impacts | Refuse at the boundary or analyse and qualify the specific active set and successor motion. | These cases have no qualified general route. Ordering independent pairwise resets can change the result. |
+
+### Restart at a native event
+
+1. Require the expected termination message (for example, `release boundary` or `strike boundary`) and check the last native row. For release, verify that the compressive reaction approached zero from the supported side. For impact, verify zero gap and a closing pre-impact normal rate.
+2. Record one **(next-phase start parameter, next-phase native observable, value)** triple per independent start. At smooth release the value is the terminal lab-frame state. At a strike copy positions and use the computed post-impact velocities. For example, a free PlanarMechanics body takes `x0,y0` from `bead.r[1:2]`, `vx0,vy0` from `bead.v[1:2]`, and `phi0,w0` from `bead.phi,bead.w`. Carry a moving support's own position and velocity as well.
+3. Map lab data to the receiving component's coordinates. For a `Prismatic`, project the displacement and velocity of frame B relative to frame A onto the joint's world unit axis to obtain `s,v`. For a `Revolute`, subtract frame A's angle and spin from frame B's to obtain `phi,w`, preserving the angle branch. Use the physical joint attachment points. In the geared wheel restart, initialize only wheel and projectile positions and speeds, then check that the gear reconstructs the predicted spin.
+4. Apply fresh overrides and compare **every triple** with the first native row, including pose and velocity in physical units. Check dependent constraints and the departure mode. For a smooth release verify nonpenetration through the flight. With zero-based phase clocks, global time is the accumulated duration of earlier phases plus the current local time. Apply the same offset to any time-dependent driving signal.
+
+### Optional exact jump with mech_sb
+
+When the mass matrix and active velocity rows are known, use mech_sb at commit `8ba3886` in the phase driver. Use Python ≥3.10 and SymPy ≥1.12, with the pinned package installed or its source on `PYTHONPATH`. The author chooses independent restart coordinates, orders the generalized velocities consistently with the mass matrix and rows, and supplies the active set and row signs. The wheel example uses velocities ordered as wheel translation, spin, projectile translation, with the rolling constraint explicit.
+
+```python
+from physics_sandbox import solve_constraint_activation_impulse
+
+rows = [rolling_row, strike_row]
+jump = solve_constraint_activation_impulse(M, rows, v_before, restitution=e)
+v_after = jump.post_velocity
+impulses = jump.multipliers
+```
+
+Use independent rows and orient the strike row H toward increasing gap. At closure require H·v_before < 0. Check a compressive strike multiplier, zero rolling rate on both sides and H·v_after = −e H·v_before. Confirm separation for a rebound or qualify sustained contact for zero outgoing rate. The solver applies one restitution coefficient to the rows. A satisfied bilateral row has zero incoming rate and retains zero outgoing rate.
+
+Verify a runtime jump against an independent balance or a separately derived native reset. Calling the same kernel again supplies no independent oracle. Use a whole mech_sb scene as a driver or reference when its geometry, constraints and contact law already describe the apparatus (for example, `integrate_with_impacts` for a rigid floor). Keep release localization in the native model when the available scene describes a different support.
+
+### Rough impact and sustained friction
+
+For a disk striking a fixed plane, first try the impulse that arrests tangential slip. Accept it if |J_t| ≤ μ_J J_n with compressive J_n. Otherwise use the signed sliding impulse opposing slip. **μ_J** bounds the tangential impulse during impact. At sustained-contact entry, even exact tangential arrest requires a fresh static-reserve check, μ_s N − |T_required| ≥ 0, with an admissible normal load. **μ_s** determines whether sticking can be maintained under the new loads. **μ_k** sets the friction force opposing sustained sliding. See mech_sb's `solve_planar_impact_exact` for the impulse branch and `prepare_planar_impact_contact_dynamics` and `planar_impact_contact_entry._check_entry_residuals` for entry checks.
+
+### Energy and worked examples
+
+For compliant contact, §10's ledger counts stored `ElastoGap` energy as `f_ref*p*(p/s_ref)^n/(n+1)`, with `p = max(s_rel0 - s_rel, 0)`, and integrates native `lossPower` for heat. Refine the output grid until both integrated heat and budget closure meet the chosen tolerance. For a rigid reset the ledger assumes continuous conservation and has no impulsive loss term. Check each jump explicitly with pre/post kinetic energies, continuous potential energy and any prescribed impulsive work. For an isolated passive strike, K_before − K_after is the impact loss. Close the continuous budgets on either side separately.
+
+Copy the [component models](../experiments/hybrid-events/Hybrid.mo) and [native restart and checks](../experiments/hybrid-events/verify.py) for authoring. The earlier [impacts](../experiments/impacts/README.md) and [contact-release](../experiments/contact-release/README.md) studies use hand-written equations as investigation scaffolding. They document the rigid cutoff and alternative release formulations. General compliant contact between planar frames still needs a distance-to-force adapter that transmits the contact forces and moments at the application points. The worked radial and geared ports cover specific geometries.
