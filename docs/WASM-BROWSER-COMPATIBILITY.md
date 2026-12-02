@@ -61,15 +61,21 @@ Verified on built-in `BouncingBall` (`/latest/simulator/index.html`, failed in `
 
 `OpenModelicaCompiler-web-1.28.zip` is an official, static, client-side bundle containing **all** official clients (`OMEdit-qt/`, `omc-terminal/`, `simulator/`, `files/`, `fmi-simulator/`, `OMNotebook-qt/`, `OMShell-qt/`, `OMShell-egui/`, `omc/`, `wasm-blobs/`, `fmu-aot.wasm`), `README.md`, and `coi_server.py`. Automated scan of all 261 entries confirmed **zero** hardcoded references to `playground.openmodelica.org` (only `api.anthropic.com` as the default Anthropic API base URL in `OMEdit-qt/assistant.js`).
 
-### 3.1 Archiving & Verifying the Known-Working Bundle
+### 3.1 Preserved Local Archive Bundle & Verified Checksums
 
-> **Licensing & repository hygiene:** OpenModelica's web bundle is dual-licensed AGPLv3 / OSMC-PL 1.8 (`91.3 MB` zipped, `~290 MB` extracted). **Do not** commit the binary archive into the BSD-3-Clause `Sollab` repository; preserve it in an external artifact store / release mirror and verify its SHA-256:
+> **Licensing & repository hygiene:** OpenModelica's web bundle is dual-licensed AGPLv3 / OSMC-PL 1.8 (`91.3 MB` zipped, `~290 MB` extracted). **Do not** commit third-party binary archives into the BSD-3-Clause `Sollab` git repository; all four artifacts have been physically downloaded, CRC-verified (`zipfile.testzip() == None`), and preserved outside the repo in the local archival bundle `archives/openmodelica-web-1.28-2026-12-01/` alongside `SHA256SUMS.txt` and `MANIFEST.md`:
+
+| Preserved Archive File | Size (Bytes) | Zip Entries | Pinned Upstream Commit / Build | SHA-256 |
+|---|---:|---:|---|---|
+| `OpenModelicaCompiler-web-1.28.zip` | `91,294,093` | `261` | `v1.28.0-dev.2223+g5793e15599.rust` (`2026-12-01 16:34:57 GMT`, `ETag: "571098d-661951b621ff7"`) | `c336db34daec81344f555504f743c2e3877664754c7db40fb1d3f044913e2f31` |
+| `OpenModelica-MSL-4.1.0+maint.om-8df0769a.zip` | `20,362,007` | `5,068` | `OpenModelica-ModelicaStandardLibrary` commit `8df0769a9cee6ad04ddfff95faee64cd70f662ec` (`Modelica`, `Complex`, `ModelicaServices` `4.1.0+maint.om`) | `ba66dd3acc0753caf51d4e0d38be4392080462257e6baebd5139b60668a45d04` |
+| `PlanarMechanics-1.7.0-8cfd9191.zip` | `725,490` | `360` | `dzimmer/PlanarMechanics` commit `8cfd91913caf663ee4b7918790165a266f477f95` (exact desktop & browser registry pin) | `5ce81c6aeb9cf850f800783169f2f78be795eea9996e01d7e7c9311c1d723633` |
+| `Sollab-0.1.0-4506c34.zip` | `46,279` | `32` | Unchanged `Sollab/` at commit `4506c34fb3e5d24fd29df76fb9f6c9db58e909f1` (`lab/m2-jee-mechanics`) | `0fc1b1b753fcec92aa17017ba4685d4d22b00a024f3665e8417e25bc27890eb2` |
+
+To verify any copied archive against these checksums:
 
 ```powershell
-# Download and verify checksum
-curl.exe -LO https://playground.openmodelica.org/OpenModelicaCompiler-web-1.28.zip
-(Get-FileHash .\OpenModelicaCompiler-web-1.28.zip -Algorithm SHA256).Hash
-# Expected: C336DB34DAEC81344F555504F743C2E3877664754C7DB40FB1D3F044913E2F31
+Get-FileHash *.zip -Algorithm SHA256
 ```
 
 ### 3.2 Local Self-Hosting (Zero Custom Infrastructure — Official `coi_server.py`)
@@ -276,4 +282,12 @@ No architectural changes to `Sollab`'s Modelica design are needed. The following
 2. **Keep `Sollab/package.mo` `uses(...)` annotations exact and pinned:** Browser `OMEdit-qt` and `Simulator` rely on `uses(Modelica(version="4.1.0"), PlanarMechanics(version="1.7.0"))` for automatic dependency resolution.
 3. **Preserve clean root-level `Sollab/` ZIP layout:** Keep `Sollab/package.mo` at the top level of `Sollab/` so an unchanged `Sollab.zip` imports directly via `OMEdit-qt` → `File → Open Model/Library File(s)`.
 4. **Keep sweepable scalar parameters free of `Evaluate = true` (and keep `animate` switchable with `Evaluate = true`):** Enables `~240 ms` warm browser `resimulate` + Variables Browser spinboxes, while `animate = false` cuts large multi-assembly compile time by up to `6.7×` and keeps `getSimulationResultVariables` under the Assistant's `60,000`-char cap.
-5. **Keep standard native visualizers (`shapeType = "spring"` in `SpringView`) and target `1.28` `OMEdit-qt`:** Do not degrade `SpringView` for `Simulator`'s simplified Three.js cylinder fallback; pin browser demos/testing to `playground.openmodelica.org/1.28/` (or an archived `OpenModelicaCompiler-web-1.28.zip` self-host) until `/latest/` fixes `rt_host_lin_solve`.
+5. **Keep standard native visualizers (`shapeType = "spring"` in `SpringView`) and target `1.28` `OMEdit-qt`:** Do not degrade `SpringView` to work around `Simulator`'s simplified Three.js cylinder fallback; pin browser demos/testing to `playground.openmodelica.org/1.28/` (or an archived `OpenModelicaCompiler-web-1.28.zip` self-host) until `/latest/` fixes `rt_host_lin_solve`.
+
+---
+
+## 10. Investigation Closure
+
+- **Status:** Accepted and concluded on 2026-12-02 (`research/wasm-browser-compat`).
+- **Carry-forward:** Include these experimental findings and documented limitations (upstream `/latest/` regression, `Simulator` `SpringView` cylinder fallback, tablet/phone ergonomics and WASM memory footprint, `SimCode` visualizer scaling, and Assistant `60 KB` / missing load-save-animation tool gaps) in the forthcoming comprehensive `Sollab` report for the `mech_sb` team.
+- **Next-stage boundary:** Preserve the five browser-portability guidelines in [`docs/AUTHORING-COOKBOOK.md`](AUTHORING-COOKBOOK.md#6-browser-portability-guidelines-openmodelica-wasm) for future milestones; do not initiate frontend development, compiler optimization, or custom browser integration work at this stage.
