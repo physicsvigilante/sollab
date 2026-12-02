@@ -11,3 +11,6 @@ ElasticImpactSlipToRoll
 RopeFrictionInclineOscillator
 ObliqueRopeLoadDependentFriction
 RopePulledCylinderOnPlank
+VerticalRocketBurn1D
+AccretingCartSpringDamper1D
+KeplerianBurnOrbit
