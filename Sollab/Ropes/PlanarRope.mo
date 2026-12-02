@@ -22,6 +22,9 @@ model PlanarRope
   parameter Boolean checkTaut = true
     "Enforce positive rope tension (T > 0)"
     annotation(Evaluate = true);
+  parameter Boolean allowZeroTension = false
+    "With checkTaut, allow a taut solution at zero tension while refusing T < -zeroTensionTol"
+    annotation(Evaluate = true);
   parameter Boolean animate = true
     "Enable native 3D visualization of rope spans, wrap arcs, and sheaves"
     annotation(Evaluate = true);
@@ -58,6 +61,8 @@ model PlanarRope
     "Minimum wrap angle margin from 0 (lift-off) and 2*pi (full wrap)";
   parameter SI.Length clearanceTol(min = 0) = 1e-6
     "Geometric grazing tolerance for same-plane pulley disk separation and nonincident span clearance";
+  parameter SI.Force zeroTensionTol(min = 0, max = 1e-3) = 1e-9
+    "Numerical zero-tension tolerance on T >= -zeroTensionTol when allowZeroTension = true (never permits physical compression)";
   parameter SI.Radius ropeRadius(min = 1e-4) = 0.015
     "Visual rope cylinder radius (visualization only)";
   parameter SI.Length sheaveThickness(min = 1e-4) = 0.06
@@ -124,6 +129,7 @@ protected
   SI.Velocity H_feed[nPulleys];
   Real sinMinWrap;
   discrete Boolean wrapExited[nPulleys](each start = false, each fixed = true);
+  discrete Boolean tensionViolated(start = false, fixed = true) if checkTaut and allowZeroTension;
   SI.Angle thetaIn[nPulleys] if animate;
 
   Sollab.Visualizers.RodView segVis[nPulleys + 1](
@@ -197,7 +203,15 @@ initial equation
     L0 = L_fixed;
   end if;
   if checkTaut then
-    assert(T > 0, "PlanarRope: initial rope tension is non-positive (slack at t=0)");
+    if allowZeroTension then
+      assert(zeroTensionTol >= 0 and zeroTensionTol <= 1e-3,
+        "PlanarRope: zeroTensionTol must lie in [0, 1e-3] N");
+      assert(T >= -zeroTensionTol,
+        "PlanarRope: initial rope tension is compressive (T=" + String(T)
+        + " N < -zeroTensionTol=" + String(-zeroTensionTol) + " N)");
+    else
+      assert(T > 0, "PlanarRope: initial rope tension is non-positive (slack at t=0)");
+    end if;
   end if;
 
 equation
@@ -369,14 +383,33 @@ equation
   L_total = L0;
   L_rate = sum(spanRate);
 
-  // --- Positive tension admissibility ---
+  // The fixed-length constraint enforces a taut path and zero length rate.
+  // For a regular constraint, a negative multiplier means this branch
+  // requires compression and the unconstrained path would shorten.
   if checkTaut then
-    if stopAtDomainBoundary then
-      when T <= 0 then
-        terminate("PlanarRope: rope tension reached zero (slack, T=" + String(T) + " N)");
-      end when;
+    if allowZeroTension then
+      if stopAtDomainBoundary then
+        when T < -zeroTensionTol then
+          tensionViolated = true;
+          terminate("PlanarRope: rope slackened / compressive tension (T=" + String(T)
+            + " N < -zeroTensionTol=" + String(-zeroTensionTol) + " N)");
+        end when;
+      else
+        when T < -zeroTensionTol then
+          tensionViolated = true;
+        end when;
+        assert(not tensionViolated and T >= -zeroTensionTol,
+          "PlanarRope: rope slackened / compressive tension (T=" + String(T)
+          + " N < -zeroTensionTol=" + String(-zeroTensionTol) + " N)");
+      end if;
     else
-      assert(T > 0, "PlanarRope: rope tension became non-positive (slack, T=" + String(T) + " N)");
+      if stopAtDomainBoundary then
+        when T <= 0 then
+          terminate("PlanarRope: rope tension reached zero (slack, T=" + String(T) + " N)");
+        end when;
+      else
+        assert(T > 0, "PlanarRope: rope tension became non-positive (slack, T=" + String(T) + " N)");
+      end if;
     end if;
   end if;
 
@@ -450,7 +483,15 @@ circular guide pulleys (<code>frame_pulley[1:nPulleys]</code>) to <code>frame_en
   <li><b>Fail-closed admissibility &amp; scope boundary:</b> Refuses slackness (<code>T &lt;= 0</code>),
   degenerate tangent geometry, wrap boundary exits, same-plane pulley disk overlap, and same-plane
   nonincident span-to-pulley penetration by default (with optional controlled <code>terminate()</code>
-  via <code>stopAtDomainBoundary = true</code>). Use <code>pulleyPlane</code> to declare intentional
+  via <code>stopAtDomainBoundary = true</code>). Set opt-in <code>allowZeroTension = true</code>
+  (with <code>zeroTensionTol</code> in <code>[0, 1e-3] N</code>, default <code>1e-9 N</code>) for
+  post-capture zero-tension taut states (<code>T = 0</code> with <code>L_total = L0</code> and
+  <code>L_rate = 0</code>) while still refusing compressive forces and genuine slackening
+  (<code>T &lt; -zeroTensionTol</code>). This mode requires <code>checkTaut = true</code>.
+  For a regular fixed-length constraint, the sign of the multiplier distinguishes
+  a force-free taut solution from a branch that would shorten if released.
+  The mode does not activate a slack rope or compute a capture impulse.
+  Use <code>pulleyPlane</code> to declare intentional
   offset-plane / axial-groove projections and <code>startMountPulley</code> / <code>endMountPulley</code>
   to declare a terminal attached directly to a pulley carrier hub. Unlisted solid-body contacts,
   rope-rope collisions, finite rope thickness, slack evolution, and automatic re-routing are outside
