@@ -150,7 +150,14 @@ def operating_point(model, params, observables=(), must_be_zero=(), log_check=Tr
         if min(reserve.values()) <= 0:
             raise ValueError(f"{prefix} outside taut smooth domain: {reserve}")
         margins[prefix[:-1]] = reserve
-    return SimpleNamespace(A=np.asarray(result.A), states=states, x0=x0, row=row, margins=margins, file=mat)
+    inputs, outputs = list(result.inputVars), list(result.outputVars)
+    return SimpleNamespace(
+        A=np.asarray(result.A), states=states, x0=x0, row=row, margins=margins, file=mat,
+        B=np.asarray(result.B).reshape(len(states), len(inputs)),
+        C=np.asarray(result.C).reshape(len(outputs), len(states)),
+        D=np.asarray(result.D).reshape(len(outputs), len(inputs)),
+        inputs=inputs, outputs=outputs,
+    )
 
 
 def spectrum(op, zero_tol=1e-8):
@@ -197,15 +204,18 @@ def _assembly_elements(instance):
 trans = "Modelica.Mechanics.Translational."
 rot = "Modelica.Mechanics.Rotational."
 planar = "PlanarMechanics."
+mb = "Modelica.Mechanics.MultiBody."
 world_class = planar + "PlanarWorld"
-passive = {world_class, planar+"Parts.Fixed", planar+"Parts.FixedTranslation",
-           planar+"Joints.Prismatic", planar+"Joints.Revolute",
+mb_world_class = mb + "World"
+passive = {world_class, mb_world_class, planar+"Parts.Fixed", planar+"Parts.FixedTranslation",
+           planar+"Parts.FixedRotation", planar+"Joints.Prismatic", planar+"Joints.Revolute",
            rot+"Components.IdealGear", rot+"Components.IdealGearR2T",
            trans+"Components.Fixed", rot+"Components.Fixed",
            "Modelica.Thermal.HeatTransfer.Components.HeatCapacitor"}
 _visualizer_inputs = {
     "Sollab.Visualizers.ArcWrapView": frozenset({"center", "thetaIn", "wrap"}),
     "Sollab.Visualizers.BoxView": frozenset({"x", "y", "phi"}),
+    "Sollab.Visualizers.ConicOrbitView": frozenset({"center", "r_xy", "v_xy"}),
     "Sollab.Visualizers.DiskView": frozenset({"x", "y", "phi"}),
     "Sollab.Visualizers.RodView": frozenset({"A", "B"}),
     "Sollab.Visualizers.SheaveView": frozenset({"center", "phi", "wrap"}),
@@ -219,11 +229,13 @@ passive_visualizers = frozenset(_visualizer_inputs)
 passive.update(passive_visualizers)
 passive.update({trans+"Sensors.PowerSensor", rot+"Sensors.PowerSensor", planar+"Sensors.Power"})
 dissipators = {trans+"Components.SupportFriction", rot+"Components.BearingFriction",
+               trans+"Components.ElastoGap",
+               rot+"Components.Clutch",
                *(domain+"Components."+part for domain in (trans, rot) for part in ("Brake", "Damper"))}
 SUPPORTED_ENERGY_CLASSES = tuple(sorted(passive | dissipators | {
-    planar+"Parts.Body", trans+"Components.Mass", rot+"Components.Inertia",
+    planar+"Parts.Body", mb+"Parts.PointMass", trans+"Components.Mass", rot+"Components.Inertia",
     trans+"Components.Spring", rot+"Components.Spring", trans+"Sources.Force",
-    rot+"Sources.Torque", "Sollab.Ropes.PlanarRope"}))
+    rot+"Sources.Torque", "Sollab.Ropes.PlanarRope", "Sollab.Mechanics.OpenMass1D"}))
 
 
 def export_energy_instance(model, class_name, path):
@@ -379,7 +391,22 @@ def energy_ledger(result_file, instance_file, *, energy_tol, rope_power_tol, aud
         components[e["name"]] = typ
     _check_calorimeters(instance, components)
     worlds = [n for n, typ in components.items() if typ["name"] == world_class]
-    kinetic, gravity, elastic, heat, work = (np.zeros_like(time) for _ in range(5))
+    mb_worlds = [n for n, typ in components.items() if typ["name"] == mb_world_class]
+    mb_gravity_modes = {}
+    for wname in mb_worlds:
+        gfield = next((e for e in _assembly_elements(components[wname]) if e.get("name") == "gravityType"), None)
+        binding = gfield.get("value", {}).get("binding") if gfield else None
+        gtype = binding.get("name") if isinstance(binding, dict) else binding
+        if gtype == mb + "Types.GravityTypes.PointGravity":
+            mu_val = read(f"{wname}.mu")
+            if np.ptp(mu_val) != 0 or np.any(mu_val <= 0):
+                raise ValueError(f"Invalid or time-varying point-gravity mu for {wname}")
+            mb_gravity_modes[wname] = ("point", mu_val)
+        elif gtype == mb + "Types.GravityTypes.NoGravity":
+            mb_gravity_modes[wname] = ("none", 0.0)
+        else:
+            raise ValueError(f"Unsupported MultiBody gravityType for {wname}: {gtype!r}")
+    kinetic, gravity, elastic, heat, work, convected, internal_flux = (np.zeros_like(time) for _ in range(7))
     ropes = {}
     for name, typ in components.items():
         cls = typ["name"]
@@ -401,6 +428,42 @@ def energy_ledger(result_file, instance_file, *, energy_tol, rope_power_tol, aud
                     if np.ptp(acceleration) != 0:
                         raise ValueError(f"Time-varying gravity for {name}")
                     gravity -= v("m")*acceleration*v(f"r[{axis}]")
+        elif cls == mb+"Parts.PointMass":
+            if len(mb_worlds) != 1:
+                raise ValueError(f"Unresolved MultiBody world for {name}")
+            m_val = v("m")
+            if np.ptp(m_val) != 0 or np.any(m_val <= 0):
+                raise ValueError(f"Invalid or time-varying mass for {name}")
+            kinetic += .5*m_val*(v("v_0[1]")**2 + v("v_0[2]")**2 + v("v_0[3]")**2)
+            mode, mu_val = mb_gravity_modes[mb_worlds[0]]
+            if mode == "point":
+                r_norm = np.sqrt(v("r_0[1]")**2 + v("r_0[2]")**2 + v("r_0[3]")**2)
+                if np.any(r_norm <= 0):
+                    raise ValueError(f"Non-positive radius for {name}")
+                gravity -= mu_val * m_val / r_norm
+        elif cls == "Sollab.Mechanics.OpenMass1D":
+            m_val = v("m")
+            m_min_val = v("m_min")
+            if np.any(m_min_val <= 0) or np.any(m_val < m_min_val - 1e-12):
+                raise ValueError(f"{name} mass dropped below positive floor m_min")
+            g_axis = v("g_axis")
+            if np.ptp(g_axis) != 0:
+                raise ValueError(f"Time-varying gravity for {name}")
+            s_val, vel_val, q_val, v_stream = v("s"), v("v"), v("q"), v("v_stream")
+            kinetic += .5 * m_val * vel_val**2
+            gravity -= m_val * g_axis * s_val
+            p_conv = q_val * (.5 * v_stream**2 - g_axis * s_val)
+            p_int = -.5 * q_val * (v_stream - vel_val)**2
+            e_conv_calc = integrate(p_conv, time)
+            e_int_calc = integrate(p_int, time)
+            conv_err = float(np.max(np.abs(v("E_conv") - e_conv_calc)))
+            int_err = float(np.max(np.abs(v("E_int") - e_int_calc)))
+            if conv_err > energy_tol:
+                raise ValueError(f"{name} convected energy flux mismatch exceeds tolerance: {conv_err} J")
+            if int_err > energy_tol:
+                raise ValueError(f"{name} internal/mixing energy flux mismatch exceeds tolerance: {int_err} J")
+            convected += e_conv_calc
+            internal_flux += e_int_calc
         elif cls == trans+"Components.Mass":
             kinetic += .5*v("m")*v("v")**2
         elif cls == rot+"Components.Inertia":
@@ -408,6 +471,13 @@ def energy_ledger(result_file, instance_file, *, energy_tol, rope_power_tol, aud
         elif cls in {trans+"Components.Spring", rot+"Components.Spring"}:
             q = "s_rel" if cls.startswith(trans) else "phi_rel"
             elastic += .5*v("c")*(v(q)-v(q+"0"))**2
+        elif cls == trans+"Components.ElastoGap":
+            exponent, length, force = v("n"), v("s_ref"), v("f_ref")
+            if exponent < 1 or length <= 0 or force < 0 or v("d") < 0:
+                raise ValueError(f"Invalid ElastoGap parameters for {name}")
+            compression = np.maximum(v("s_rel0") - v("s_rel"), 0.)
+            elastic += force * compression * (compression / length)**exponent / (exponent + 1)
+            heat += integrate(v("lossPower"), time)
         elif cls in dissipators:
             heat += integrate(v("lossPower"), time)
         elif cls in {trans+"Sources.Force", rot+"Sources.Torque"}:
@@ -428,12 +498,13 @@ def energy_ledger(result_file, instance_file, *, energy_tol, rope_power_tol, aud
                 raise ValueError(f"{name} net power exceeds tolerance: {ropes[name]} W")
         else:
             raise ValueError(f"Unsupported component {name} ({cls})")
-    budget = kinetic + gravity + elastic + heat - work
+    budget = kinetic + gravity + elastic + heat - work - convected - internal_flux
     residual = budget - budget[0]
     error = np.max(np.abs(residual))
     if not np.isfinite(error) or error > energy_tol:
         raise ValueError(f"Energy closure exceeds tolerance: {error} J")
     return SimpleNamespace(time=time, kinetic=kinetic, gravity=gravity, elastic=elastic,
-                           heat=heat, work=work, budget=budget, residual=residual,
+                           heat=heat, work=work, convected=convected, internal_flux=internal_flux,
+                           budget=budget, residual=residual,
                            rope_peak_power=ropes, supported_classes=SUPPORTED_ENERGY_CLASSES,
                            audited_equations=required)

@@ -65,6 +65,28 @@ end VisualizerComputedField;""", "VisualizerComputedField.sv modifier: L =", lam
         el["modifiers"].__setitem__("L", "mass.s")
         for el in data["elements"] if el.get("name") == "sv"
     ]),
+    "ConicOrbitComputedField": ("""model ConicOrbitComputedField
+  import MB = Modelica.Mechanics.MultiBody;
+  inner MB.World world(gravityType=MB.Types.GravityTypes.PointGravity, mu=16.0, enableAnimation=true, animateWorld=false, animateGravity=false);
+  MB.Parts.PointMass sat(m=1.0, animation=false, r_0(start={2.0,0.0,0.0}, each fixed=true), v_0(start={0.0,2.8,0.0}, each fixed=true));
+  Sollab.Visualizers.ConicOrbitView ov(mu=16.0, center={0.0,0.0}, r_xy={sat.r_0[1],sat.r_0[2]}, v_xy={sat.v_0[1],sat.v_0[2]});
+end ConicOrbitComputedField;""", "ConicOrbitComputedField.ov modifier: eccentricity =", lambda data: [
+        el["modifiers"].__setitem__("eccentricity", "0.5")
+        for el in data["elements"] if el.get("name") == "ov"
+    ]),
+    "OpenMassUnaccountedWork": ("""model OpenMassUnaccountedWork
+  Sollab.Mechanics.OpenMass1D body(m0=5.0, m_min=1.0, g_axis=0.0, s0=0.0, v0=2.0);
+  Modelica.Mechanics.Translational.Sources.ConstantForce push(f_constant=4.0);
+equation
+  connect(push.flange, body.flange_a);
+  body.q = -0.2;
+  body.v_stream = body.v - 10.0;
+end OpenMassUnaccountedWork;""", "OpenMassUnaccountedWork Equation", None),
+    "MBUniformGravity": ("""model MBUniformGravity
+  import MB = Modelica.Mechanics.MultiBody;
+  inner MB.World world(gravityType=MB.Types.GravityTypes.UniformGravity, enableAnimation=false, animateWorld=false, animateGravity=false);
+  MB.Parts.PointMass sat(m=1.0, animation=false, r_0(start={0.0,2.0,0.0}, each fixed=true), v_0(start={1.0,0.0,0.0}, each fixed=true));
+end MBUniformGravity;""", "Unsupported MultiBody gravityType", None),
 }
 
 for name, (source, reason, patch) in cases.items():
