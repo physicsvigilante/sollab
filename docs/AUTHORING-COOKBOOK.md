@@ -200,3 +200,37 @@ The returned arrays share `ledger.time`. In joules, `budget = kinetic + gravity 
 This route discovers scalar component instances, including inherited declarations. It covers PlanarMechanics bodies in uniform gravity, MSL translational masses and rotational inertias, linear springs, selected MSL friction/dampers, and ideal PlanarRope. MSL Force and Torque inputs supply work through displacement relative to their support. New assemblies in this family need no energy equations or calorimeter for the ledger. Keep heat ports and thermal components when temperature or downstream heat flow is part of the teaching problem.
 
 Use only for assemblies whose physical equations use the supported components. Review custom equations once for imposed motion, impact resets, extra storage or boundary work. These cases, spatial MultiBody dynamics, arrays of physical components and nested custom subassemblies are outside this recipe. Unknown component classes or missing required result channels raise an error. A small residual alone cannot establish coverage of arbitrary Modelica equations.
+
+## 11. Inertial sheaves, winding drums and rolling spools
+
+Choose the simplest native constraint that tracks the material travel at the rim. Model names below refer to the [worked examples in Cases.mo](../experiments/m4-inertial-rope/Cases.mo).
+
+| Configuration | Native pattern | Example |
+|---|---|---|
+| Fixed massive sheave, constant tangents | Connect both load coordinates through signed `IdealGearR2T` gears to one `Inertia`. With both slides positive downward, the ratios are opposite. | Atwood |
+| Bearing drag | Attach a `Damper` between shaft and housing for viscous drag, or use `BearingFriction` for dry friction with breakaway. | Bearing, DryBearing, HeldBearing |
+| Migrating contact on a through sheave | Split the route at the wheel and gear one virtual tail per side to the common shaft. A load slide on a fixed tangent can serve directly as a rack. | SplitSheave, Oblique |
+| Falling yo-yo | Carry the guide and virtual rack on the falling carriage. Couple payout at the winding radius to the rotor. | Yoyo |
+| Fixed drum hoist, straight lift | Gear the load slide directly to the driven drum inertia at the winding radius. | Hoist |
+| Rolling spool with a routed line | Couple floor rolling at the outer radius and winding at the inner radius to one shaft. Carry the winding rack with the centre, including when the guide is elevated. | Spool, ElevatedSpool |
+| Top-pulled rolling cylinder, horizontal string | Use a ground-referenced rolling gear and a payout gear with `useSupportT=true`. Connect its translational support to the moving centre. The top string travels twice as far as the centre. | PullCylinder |
+
+### Build a virtual tail for a migrating tangent
+
+Continue the physical span around a circular `PlanarRope` guide onto a straight virtual tangent. Mount the guide centre and the offset `Prismatic(useFlange=true)` rack rail on the same translating carrier. For an incoming span, let D be the route length up to the contact, β its continuous incoming tangent angle, t the straight tail length, and s = +1 for counterclockwise traversal or −1 for clockwise. H sums the downstream projections of end-minus-start centre velocities over the preceding spans, including the incoming span.
+
+1. The native rope fixes D + R·wrap + t = L. Its fixed-direction exit gives d(wrap)/dt = −sβ̇.
+2. The migrating contact gives dD/dt = H + sRβ̇, so the two migration terms cancel and ṫ = −H.
+3. Gear the rack for ṫ = sRω, where ω is absolute wheel spin. This enforces the rim condition H + sRω = 0 even as β varies.
+
+Use ratio magnitude 1/R in rad/m. For the sign, turn the shaft a small positive angle and trace the rim motion along each tangent. Choose the ratio positive if the rack coordinate increases and negative if it decreases. Account for the declared rack axis and which end of the rope is virtual. In `SplitSheave` both slides point down, but one tail takes up while the other pays out. For physical bearing reactions, connect each gear's rotational flange to the shaft flange of the physical wheel's `Revolute`, with the carrier on `frame_a` and wheel body on `frame_b`. This returns the torque through the bearing assembly.
+
+Read each exterior span's own rope tension in the split construction. On a **shared load rack**, include the gear flow projected onto the load axis. In `Oblique` the downward coordinate gives `Tleft = rope.T` and `Tright = rope.T + gear.flangeT.f`. Reading `rope.T` on both sides misses the torque-producing tension jump.
+
+### Required checks over the run
+
+- **Rope power.** Sum the physical rope forces dotted with endpoint and wheel-centre velocities, plus each wheel's rope torque times its absolute spin. The total must vanish. With downstream tangents, the through-wheel torque is sR(T_out − T_in) and a terminal winding drum contributes −sRT_in. Export a `ropePower` channel and check its peak absolute value in watts across all samples.
+- **Contact admissibility.** Require T > 0 on every physical span. Where sheave traction matters, check |ln(T_out/T_in)| ≤ μθ using the actual contact angle in radians. For the branch in `SplitSheave`, θ is the sum of the two native wraps minus π. For rolling, check N ≥ 0 and |F_ground| ≤ μ_floor N, including the rope's vertical force in N.
+- **Assembly energy.** Run §10's `energy_ledger` on supported classes using the native MAT and instance JSON. It checks assembly closure and each native rope's power. Check the assembled physical rope power separately to catch errors in gear signs or reconstructed tensions. The [M4 verifier](../experiments/m4-inertial-rope/verify.py) shows the peak checks and executable slip and slack refusals.
+
+**Limits.** Use a constant winding radius on a taut, no-slip branch. Initialize the wound inventory from the physical drum and track its change as Δt + R·Δwrap. Stop at inventory exhaustion, capacity, or a virtual-tail travel or geometry guard. Layering requires a changing-radius law. Slip and slack require a subsequent motion model. Friction-only holding on a drum requires the tail or anchor load and usable wrap in addition to the exterior tension.
