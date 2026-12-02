@@ -87,6 +87,27 @@ def open_model(model_name, files, workdir):
                 os.environ[key] = value
 
 
+def phase_transfer(run, bindings, *, atol):
+    """Apply {start_parameter: (native_column, value)} and verify scalar starts.
+
+    run(**overrides) returns a mapping of observable names to native sample
+    arrays. The caller owns event checks, the state map and physical balances.
+    """
+    if not bindings or not np.isfinite(atol) or atol < 0:
+        raise ValueError("Expected start bindings and a finite nonnegative absolute tolerance")
+    overrides = {key: float(value) for key, (_, value) in bindings.items()}
+    if not np.isfinite(list(overrides.values())).all():
+        raise ValueError("Nonfinite start value")
+    data = run(**overrides)
+    for key, (column, _) in bindings.items():
+        values = np.asarray(data[column], dtype=float)
+        if values.ndim != 1 or not values.size or not np.isfinite(values[0]):
+            raise ValueError(f"Expected a finite first sample for {column}")
+        if abs(values[0] - overrides[key]) > atol:
+            raise ValueError(f"{key} initialized {column} to {values[0]}, expected {overrides[key]}")
+    return data
+
+
 def operating_point(model, params, observables=(), must_be_zero=(), log_check=True):
     """Run serially per model. OMPython retains previous parameter overrides."""
     mat = model.getWorkDirectory() / f"point-{uuid4().hex}.mat"
