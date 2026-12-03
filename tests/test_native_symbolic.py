@@ -7,12 +7,11 @@ import unittest
 import sympy as sp
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from native_symbolic import SymbolicRefusal, extract
+from native_symbolic import SymbolicRefusal, SymbolicSystem, extract
 
 
-def assignment(index, target, rhs, **extra):
-    return dict(eqIndex=index, section="regular", tag="assign", defines=[target],
-                equation=[rhs], **extra)
+def assignment(index, target, rhs, *, section="regular"):
+    return dict(eqIndex=index, section=section, tag="assign", defines=[target], equation=[rhs])
 
 
 class NativeSymbolicTest(unittest.TestCase):
@@ -104,6 +103,105 @@ class NativeSymbolicTest(unittest.TestCase):
         self.metadata = self.metadata.replace('causality="parameter"', 'causality="calculatedParameter"')
         with self.assertRaisesRegex(SymbolicRefusal, "binding"):
             self.extract(symbolic=())
+
+    def test_calculated_vector_requires_matching_binding_and_metadata(self):
+        for i, start in enumerate((3, 4), 1):
+            self.metadata = self.metadata.replace("</ModelVariables>", f"""
+              <ScalarVariable name="direction[{i}]" variability="parameter"
+                causality="calculatedParameter" alias="noAlias"><Real fixed="true" start="0"/></ScalarVariable>
+              <ScalarVariable name="axis[{i}]" variability="parameter"
+                causality="parameter" alias="noAlias"><Real fixed="true" start="{start}"/></ScalarVariable>
+              </ModelVariables>""")
+        vector = dict(eqIndex=2, section="parameter", tag="assign", defines=["direction"],
+                      uses=["axis[1]", "axis[2]"],
+                      equation=["axis / sqrt(axis[1]^2.0 + axis[2]^2.0)"])
+        self.document["equations"] = [assignment(1, "der(q)", "-direction[1]*q"), vector]
+        system = self.extract(symbolic=())
+        self.assertEqual(system.rates, (-sp.Rational(3, 5)*system.states[0],))
+        vector["uses"] = ["axis[1]"]
+        with self.assertRaisesRegex(SymbolicRefusal, "dependencies"):
+            self.extract(symbolic=())
+        vector["uses"] = ["axis[1]", "axis[2]"]
+        original = self.metadata
+        self.metadata = original.replace('name="axis[2]" variability="parameter"',
+                                         'name="axis[2]" variability="continuous"')
+        with self.assertRaisesRegex(SymbolicRefusal, "Non-parameter"):
+            self.extract(symbolic=())
+        self.metadata = original
+        self.document["equations"].append(dict(vector, eqIndex=3, defines=["direction[1]"],
+                                               equation=["1"]))
+        with self.assertRaisesRegex(SymbolicRefusal, "Ambiguous vector"):
+            self.extract(symbolic=())
+
+    def test_calculated_scalar_rejects_initial_or_state_binding(self):
+        self.metadata = self.metadata.replace('causality="parameter"', 'causality="calculatedParameter"')
+        binding = dict(eqIndex=2, section="parameter", tag="assign",
+                       defines=["k"], equation=["sqrt(4)"])
+        self.document["equations"].append(binding)
+        system = self.extract(symbolic=())
+        self.assertEqual(system.rates, (-2*system.states[0],))
+        binding["equation"] = ["q"]
+        with self.assertRaisesRegex(SymbolicRefusal, "Unresolved scalar"):
+            self.extract(symbolic=())
+        binding.update(section="initial", equation=["2"])
+        with self.assertRaisesRegex(SymbolicRefusal, "Unresolved constant binding"):
+            self.extract(symbolic=())
+
+    def test_mechanical_reduction_refuses_invalid_probes_and_rest_point(self):
+        q, v, u = sp.symbols("q v u", real=True)
+        probes = {"u": "drive.flange"}
+        source = {"u": ("drive.flange", q, "m/s")}
+        for acceleration, message in [(u**2-q, "mobility affine"), (q, "Singular"),
+                                      (v*u-q, "mobility affine"), (-u-q, "not positive definite")]:
+            system = SymbolicSystem((q, v), (u,), (v, acceleration), {}, (), source, {v: "m/s"})
+            with self.subTest(acceleration=acceleration), self.assertRaisesRegex(SymbolicRefusal, message):
+                system.mechanical_reduction((q,), (v,), probes)
+        m = sp.Symbol("m", real=True)
+        system = SymbolicSystem((q, v), (u, m), (v, (u-q)/m), {}, (), source, {v: "m/s"})
+        with self.assertRaisesRegex(SymbolicRefusal, "independent effort"):
+            system.mechanical_reduction((q,), (v,), {})
+        mechanics = system.mechanical_reduction((q,), (v,), probes)
+        self.assertEqual(mechanics.positive_definite, (m > 0,))
+        with self.assertRaisesRegex(SymbolicRefusal, "zero equilibrium velocities"):
+            mechanics.stiffness({q: 0, v: 1})
+        with self.assertRaisesRegex(SymbolicRefusal, "does not resolve to an equilibrium"):
+            mechanics.stiffness({q: 1, v: 0})
+
+    def test_export_verifies_probe_binding_and_flange_velocity(self):
+        self.metadata = self.metadata.replace('numberOfContinuousStates="1"', 'numberOfContinuousStates="2"')
+        self.metadata = self.metadata.replace("</ModelVariables>", """
+            <ScalarVariable name="v" classType="rSta"><Real unit="m/s"/></ScalarVariable>
+            <ScalarVariable name="drive.f_constant" alias="noAlias" variability="parameter"
+              causality="calculatedParameter"><Real/></ScalarVariable>
+            <ScalarVariable name="drive.flange.f" alias="negatedAlias"
+              aliasVariable="drive.f_constant"><Real/></ScalarVariable>
+            <ScalarVariable name="drive.flange.s" alias="alias" aliasVariable="port"><Real/></ScalarVariable>
+          </ModelVariables>""")
+        self.document["variables"] = {"drive.f_constant": {"unit": "N", "source": {"typeLst": [
+            "Fixture", "Modelica.Mechanics.Translational.Sources.ConstantForce",
+        ]}}}
+        self.document["equations"] = [
+            assignment(1, "der(q)", "v"),
+            assignment(2, "der(v)", "drive.f_constant - q"),
+            assignment(3, "drive.f_constant", "k", section="parameter"),
+            assignment(4, "drive.useSupport", "false", section="parameter"),
+            assignment(5, "port", "q"),
+        ]
+        efforts = {"k": "drive.flange"}
+        system = self.extract()
+        q, v = system.states
+        self.assertEqual(system.mechanical_reduction((q,), (v,), efforts).mass, sp.eye(1))
+        for position in ("2*q", "-q", "0"):
+            with self.subTest(position=position):
+                self.document["equations"][-1]["equation"] = [position]
+                with self.assertRaisesRegex(SymbolicRefusal, "velocity is not identically"):
+                    self.extract().mechanical_reduction((q,), (v,), efforts)
+        self.document["equations"][-1]["equation"] = ["q"]
+        for binding in ("2*k", "-k"):
+            with self.subTest(binding=binding):
+                self.document["equations"][2]["equation"] = [binding]
+                with self.assertRaisesRegex(SymbolicRefusal, "No verified unit effort source"):
+                    self.extract().mechanical_reduction((q,), (v,), efforts)
 
 
 if __name__ == "__main__":
