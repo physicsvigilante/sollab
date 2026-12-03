@@ -184,7 +184,10 @@ def operating_point(model, params, observables=(), must_be_zero=(), log_check=Tr
 def spectrum(op, zero_tol=1e-8):
     """One row per eigenpair, in NumPy order. Dominance uses raw state units."""
     values, vectors = np.linalg.eig(op.A)
-    np.testing.assert_allclose(op.A @ vectors, vectors * values, atol=1e-8, rtol=1e-7)
+    # Backward-error check scaled by ||A||: float64 eig residuals grow as eps*||A||, which
+    # matters for stiff chains (||A|| ~ 1e8) whose rigid-body mode gets no help from rtol.
+    atol = max(1e-8, 64 * np.finfo(float).eps * np.linalg.norm(op.A))
+    np.testing.assert_allclose(op.A @ vectors, vectors * values, atol=atol, rtol=1e-7)
     table = []
     for value, vector in zip(values, vectors.T):
         zero = abs(value) <= zero_tol
