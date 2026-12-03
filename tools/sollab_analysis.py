@@ -432,13 +432,12 @@ def _connected_ports(instance, components):
 
 
 def energy_ledger(result_file, instance_file, *, energy_tol, rope_power_tol, audited_equations=()):
-    """Role-based multi-domain energy ledger [J] on the native event grid. See cookbook §§10, 16.
+    """Role-based multi-domain energy ledger [J] on the native event grid. See cookbook §§10, 16–17.
 
     Pair an unfiltered OMC MAT with export_energy_instance output from the same build.
     Assumes an audited assembly with no custom work, storage or impact laws.
     Tolerances are absolute, in joules and watts respectively.
     """
-    from scipy.integrate import cumulative_trapezoid
     from scipy.io import loadmat
 
     if not all(np.isfinite(x) and x >= 0 for x in (energy_tol, rope_power_tol)):
@@ -475,9 +474,15 @@ def energy_ledger(result_file, instance_file, *, energy_tol, rope_power_tol, aud
         if latched.size and time[-1] > latched.min():
             raise ValueError("Trajectory extends beyond the recorded refusal")
 
+    # Event-split Stieltjes quadrature adapted from physlab/ledger.py (stieltjes_split, 991c4d0e):
+    # explicitly zeros increments across duplicate-timestamp event rows (dt == 0).
+    event_dt = np.diff(time) == 0.0
+
     def integrate(effort, coordinate):
-        return cumulative_trapezoid(np.broadcast_to(effort, time.shape),
-                                    np.broadcast_to(coordinate, time.shape), initial=0.)
+        e = np.broadcast_to(effort, time.shape)
+        x = np.broadcast_to(coordinate, time.shape)
+        dx = np.where(event_dt, 0.0, np.diff(x))
+        return np.concatenate(([0.0], np.cumsum(0.5 * (e[:-1] + e[1:]) * dx)))
 
     components = {}
     for e in _assembly_elements(instance):

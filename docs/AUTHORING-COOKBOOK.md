@@ -521,4 +521,12 @@ Compose `Modelica.Fluid.Vessels.OpenTank(redeclare package Medium = Modelica.Med
 
 Use `Modelica.Thermal.HeatTransfer.Components.BodyRadiation(Gr = eps_eff * A)` natively between two `HeatPort`s ($\dot{Q} = G_r \sigma (T_a^4 - T_b^4)$). `BodyRadiation` is already whitelisted in `ENERGY_ROLES["passive"]` as a power-conserving conduit (`port_a.Q_flow + port_b.Q_flow = 0`). Couple electrical heating directly by wiring `Resistor(useHeatPort = true)` to a `HeatCapacitor` body and `BodyRadiation` to a `FixedTemperature` ambient sink — `energy_ledger` closes the full electro-thermal-radiative budget with zero extra code.
 
+### Verified MSL 4.1.0 fluid & thermal runtime traps
+
+- **`FluidHeatFlow.Components.Pipe(m = 0, useHeatPort = true)` tearing bug:** Pass **`final tapT = 1.0`** (not non-final `tapT = 1.0`). Without `final`, OMC treats `tapT` as a runtime parameter and divides by `1 - tapT = 0` when tearing the zero-mass algebraic thermal loop; `final tapT = 1.0` folds `T_q = T` structurally.
+- **`FluidHeatFlow` MSL 4.1.0 spellings:** `FluidHeatFlow.Components.OpenTank` names its height parameter **`hTank`** (not `height`), and `FluidHeatFlow.Media.Medium` uses **`lambda`** and **`nu`** (not MSL 3.x `lamda`/`nue`).
+- **`SimpleAir.setState_psX` bug:** In MSL 4.1.0 `Modelica.Media.Air.SimpleAir`, `setState_psX` returns unphysical near-zero temperatures (`~1e-26 K`) whenever $p \neq p_{\text{ref}}$; use `setState_phX`, or use `Sollab.Thermo.IdealGasCylinder` for sealed constant-$\gamma$ gas assemblies.
+- **Constant-parameter folding & `--unitChecking`:** Purely parameter-dependent variables are folded to `calculatedParameter` in `*_init.xml` (and omitted from CSV output, though kept in MAT `data_1`); enable `--unitChecking` to catch cross-domain unit mismatches (e.g. `Pa` vs `K`) during translation.
+
+
 
