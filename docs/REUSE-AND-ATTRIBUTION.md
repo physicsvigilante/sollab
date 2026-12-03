@@ -15,6 +15,18 @@ The owner of both `physicsvigilante/sollab` and `physicsvigilante/mech_sb` appro
 - **Optional direct use (outside the runtime):** an author's phase driver may call the pinned `mech_sb` numeric kernel `physics_sandbox.solve_constraint_activation_impulse` (commit `8ba3886`) to compute an instantaneous constrained velocity jump at a phase boundary, or run a matching `mech_sb` scene as an independent oracle (cookbook §12). This is an optional analysis dependency, not a Modelica library dependency, and the same kernel must not serve as both runtime jump and sole oracle.
 - **Provenance rule:** Express transferred mathematics cleanly in native Modelica and cite the source `mech_sb` module and benchmark specification in comments or test documentation.
 
+## Sibling Projects
+
+None of the five owner sibling repositories (`physicsvigilante/{physlab, sim_fl, sim_heat, new_therm, sim_waves}`) carry a `LICENSE` file. On **2026-12-03**, the repository owner (as sole copyright holder of all five repositories and Sollab) granted explicit permission to reuse code, components, and scientific methods from both public and private sibling repositories in public Sollab under Sollab's **BSD 3-Clause License**, excluding all private textbook content, problem corpora, and sensitive data.
+
+| Item in Sollab | Source Repository | Source Path & Commit | Reuse Form & Notes |
+|---|---|---|---|
+| [`Sollab/Thermo/IdealGasCylinder.mo`](../Sollab/Thermo/IdealGasCylinder.mo) | `physicsvigilante/physlab` (public) | `physlab/pack/PhysLab/Pack/IdealGasCylinder.mo` (`991c4d0eb2d5a28ac0d806ed586ebd84b787c534`) | Copied with attribution; namespace changed to `Sollab.Thermo`. Owner BSD-3 grant (2026-12-03). |
+| [`Sollab/Thermo/PhaseChangeBody.mo`](../Sollab/Thermo/PhaseChangeBody.mo) | `physicsvigilante/physlab` (public) | `physlab/pack/PhysLab/Pack/PhaseChangeBody.mo` (`991c4d0eb2d5a28ac0d806ed586ebd84b787c534`) | Copied with attribution; namespace changed to `Sollab.Thermo` and applied event-free `f_liq` saturation in `[0, 1]` per `physlab` `docs/m_next_3/phase2/zu_proto/PROTO_ZU_REPORT.md`. Owner BSD-3 grant (2026-12-03). |
+| Array expansion & subscripted connection helpers in [`tools/sollab_analysis.py`](../tools/sollab_analysis.py) | `physicsvigilante/physlab` (public) | `physlab/ledger.py` (`_instances`, `_groups`, `991c4d0eb2d5a28ac0d806ed586ebd84b787c534`) | Adapted pattern for OMC `getModelInstance` component arrays and `for`-loop connections. Owner BSD-3 grant (2026-12-03). |
+| Two-bath phase-change wall oracle in [`experiments/waves-thermo/verify.py`](../experiments/waves-thermo/verify.py) | `physicsvigilante/sim_heat` (public) | `docs/JEE_PHASE_WALL.md` (`ac5f643cbda87e53e0e675d2ff7c392b73c62659`) | Independent analytical benchmark specification (nominal & perturbed two-bath depletion). |
+| External continuum wave oracle in [`experiments/waves-thermo/verify.py`](../experiments/waves-thermo/verify.py) | `physicsvigilante/sim_waves` (public) | `engine/simwaves/` (`7244bb6fa984c441d9fbcdcbf2954e99c44b5efb`) | Invoked externally from local clone for two-segment junction-node verification; not vendored in Sollab. |
+
 ## Third-Party Libraries and References
 
 | Project | License | Role in Sollab | Attribution / Pin |

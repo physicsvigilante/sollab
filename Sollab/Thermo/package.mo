@@ -1,0 +1,11 @@
+within Sollab;
+package Thermo
+  "Minimal reusable thermodynamic components on unmodified MSL connectors"
+
+  annotation(
+    Documentation(info = "<html>
+<p>Composable sealed-gas and solid-liquid phase-change components on standard MSL
+<code>Flange_a</code>/<code>Flange_b</code> and <code>HeatPort_a</code> connectors.
+See <code>docs/REUSE-AND-ATTRIBUTION.md</code> for provenance.</p>
+</html>"));
+end Thermo;

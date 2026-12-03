@@ -6,6 +6,7 @@ import re
 import tempfile
 from collections import defaultdict
 from contextlib import closing, contextmanager
+from itertools import product
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
@@ -278,6 +279,7 @@ stores = frozenset({
     trans + "Components.ElastoGap",
     elec + "Basic.Capacitor", elec + "Basic.Inductor",
     therm + "Components.HeatCapacitor",
+    "Sollab.Thermo.IdealGasCylinder", "Sollab.Thermo.PhaseChangeBody",
 })
 sources = {
     trans + "Sources.Force": "translational",
@@ -295,6 +297,21 @@ ENERGY_ROLES = {
     "passive": passive,
 }
 SUPPORTED_ENERGY_CLASSES = tuple(sorted(set().union(*ENERGY_ROLES.values())))
+
+
+def _is_connect_only(lines):
+    """True when an equation section contains only connect(...) statements and for-loops over them."""
+    depth = 0
+    for line in lines:
+        if re.fullmatch(r"for\s+[A-Za-z_]\w*\s+in\s+.+\s+loop", line):
+            depth += 1
+        elif line == "end for;":
+            depth -= 1
+            if depth < 0:
+                return False
+        elif not re.fullmatch(r"connect\([^;]*\);", line):
+            return False
+    return depth == 0
 
 
 def export_energy_instance(model, class_name, path):
@@ -316,7 +333,7 @@ def export_energy_instance(model, class_name, path):
                 if not isinstance(item, str) or not item.strip():
                     raise ValueError(f"Missing {section} item {i} in {name}")
                 lines = [line.strip() for line in item.splitlines() if line.strip() and not line.lstrip().startswith("//")]
-                if section != "Equation" or not all(re.fullmatch(r"connect\([^;]*\);", line) for line in lines):
+                if section != "Equation" or not _is_connect_only(lines):
                     items.append(f"{name} {section}: {item.strip()}")
         node["assemblyStatements"] = items
         for e in node.get("elements", []):
@@ -337,7 +354,7 @@ def _modifier_items(owner, typ, modifiers, *, skip_fields=()):
             continue
         if name in skip_fields:
             continue
-        if isinstance(value, dict) and set(value) <= {"start", "fixed", "nominal", "stateSelect", "min", "max"}:
+        if isinstance(value, dict) and set(value) <= {"start", "fixed", "nominal", "stateSelect", "min", "max", "each"}:
             continue
         yield f"{owner} modifier: {name} = {json.dumps(value, sort_keys=True)}"
 
@@ -378,13 +395,39 @@ def _bool_param(typ, field, owner):
     return val
 
 
-def _connected_ports(instance):
+# Array expansion and subscripted connection matching adapted from physlab/ledger.py
+# (_instances/_groups pattern, commit 991c4d0e; reused with owner permission under BSD-3).
+def _expand_array_names(name, dims):
+    raw = dims.get("typed") if isinstance(dims, dict) else dims
+    if not isinstance(raw, list) or not raw:
+        raise ValueError(f"Unsupported component array or conditional {name}")
+    shape = []
+    for dim in raw:
+        if isinstance(dim, bool) or not str(dim).isdigit() or int(dim) <= 0:
+            raise ValueError(f"Unsupported component array or conditional {name}")
+        shape.append(int(dim))
+    return [f"{name}[{','.join(map(str, idx))}]" for idx in product(*(range(1, d + 1) for d in shape))]
+
+
+def _connected_ports(instance, components):
     ports = set()
+    by_base = defaultdict(list)
+    for cname in components:
+        by_base[cname.split("[", 1)[0]].append(cname)
     for conn in _assembly_connections(instance):
         for side in ("lhs", "rhs"):
-            parts = tuple(part["name"] for part in conn[side]["parts"])
-            if len(parts) == 2:
-                ports.add(parts)
+            parts = conn[side]["parts"]
+            if len(parts) != 2:
+                continue
+            head, port = parts[0], parts[1]["name"]
+            subs = head.get("subscripts")
+            if not subs:
+                ports.add((head["name"], port))
+            elif all(isinstance(s, int) or (isinstance(s, str) and s.isdigit()) for s in subs):
+                ports.add((f"{head['name']}[{','.join(map(str, subs))}]", port))
+            else:
+                for cname in by_base.get(head["name"], ()):
+                    ports.add((cname, port))
     return ports
 
 
@@ -447,10 +490,14 @@ def energy_ledger(result_file, instance_file, *, energy_tol, rope_power_tol, aud
             continue
         cond = _resolve_condition(e)
         conditional_physics = "condition" in e and typ["name"] not in passive_visualizers
-        if e.get("dims") or conditional_physics or cond is not True:
+        if conditional_physics or cond is not True:
             raise ValueError(f"Unsupported component array or conditional {e['name']}")
-        components[e["name"]] = typ
-    connected_ports = _connected_ports(instance)
+        if e.get("dims"):
+            for inst_name in _expand_array_names(e["name"], e["dims"]):
+                components[inst_name] = typ
+        else:
+            components[e["name"]] = typ
+    connected_ports = _connected_ports(instance, components)
     worlds = [n for n, typ in components.items() if typ["name"] == world_class]
     mb_worlds = [n for n, typ in components.items() if typ["name"] == mb_world_class]
     mb_gravity_modes = {}
@@ -556,6 +603,17 @@ def energy_ledger(result_file, instance_file, *, energy_tol, rope_power_tol, aud
                     raise ValueError(f"Invalid or time-varying C for {name}")
                 temp = np.broadcast_to(v("T"), time.shape)
                 thermal += cap * (temp - temp[0])
+            elif cls == "Sollab.Thermo.IdealGasCylinder":
+                n_val, cv_val, p_amb = v("n"), v("C_v"), v("p_amb")
+                if (np.ptp(n_val) != 0 or np.any(n_val <= 0) or np.ptp(cv_val) != 0 or np.any(cv_val <= 0)
+                        or np.ptp(p_amb) != 0 or np.any(p_amb < 0)):
+                    raise ValueError(f"Invalid or time-varying parameters for {name}")
+                temp = np.broadcast_to(v("T"), time.shape)
+                vol = np.broadcast_to(v("V"), time.shape)
+                thermal += n_val * cv_val * (temp - temp[0]) + p_amb * (vol - vol[0])
+            elif cls == "Sollab.Thermo.PhaseChangeBody":
+                enth = np.broadcast_to(v("H"), time.shape)
+                thermal += enth - enth[0]
         if cls in dissipators:
             handled = True
             p_field = dissipators[cls]
