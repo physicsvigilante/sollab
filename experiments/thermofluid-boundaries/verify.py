@@ -12,7 +12,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "tools"))
 from native_run import build_models, read_trajectory
 from native_symbolic import SymbolicRefusal, extract
-from sollab_analysis import energy_ledger, export_energy_instance, open_model
+from sollab_analysis import energy_ledger, export_energy_instance, open_model, operating_point, spectrum
 
 TOL = 2e-6
 
@@ -88,7 +88,27 @@ def check_piston(build, instance):
     # Differentiate p(V) on the same isentrope at p = p_amb.
     gamma = 1 + r / cv
     equilibrium_volume = start_volume * (isentrope(x[0])[1] / ambient)**(1 / gamma)
-    return mass, gamma * ambient * area**2 / equilibrium_volume
+    equilibrium = ((equilibrium_volume - base_volume) / area, isentrope((equilibrium_volume - base_volume) / area)[0])
+    return mass, gamma * ambient * area**2 / equilibrium_volume, equilibrium
+
+
+def check_native_linearization(sources, out, mass, stiffness, equilibrium):
+    """Linearize the native gas piston itself at its pressure-balanced isentropic state."""
+    position, temperature = equilibrium
+    files = [HERE / "AdiabaticPiston.mo", HERE / "PistonEquilibrium.mo"]
+    with open_model("PistonEquilibrium", files, out / "omc-linearize") as model:
+        op = operating_point(model, {"s_start": position, "T_start": temperature},
+                             observables=("gas.p", "gas.p_amb"), must_be_zero=("piston.a",))
+    assert_allclose(op.row["gas.p"], op.row["gas.p_amb"], rtol=1e-9)
+    rows = spectrum(op, zero_tol=1e-6).table
+    oscillatory = [row for row in rows if not row["zero"]]
+    assert len(oscillatory) == 2 and len(rows) - len(oscillatory) == len(op.states) - 2, rows
+    omega = oscillatory[0]["omega"]
+    assert all(abs(row["growth"]) <= 1e-8 * omega for row in oscillatory), rows
+    expected = np.sqrt(stiffness / mass)
+    assert_allclose(omega, expected, rtol=1e-7)
+    print(f"gas native linearization: omega={omega:.6f} rad/s vs isentropic tangent {expected:.6f} "
+          f"(relative {abs(omega/expected - 1):.2e}), states={op.states}")
 
 
 def check_tangent(build, instance, mass, stiffness):
@@ -188,7 +208,8 @@ def main():
         for name in names:
             with open_model(name, sources, out / f"omc-{name}") as model:
                 instances[name] = export_energy_instance(model, name, out / f"{name}.instance.json")
-        mass, stiffness = check_piston(build, instances["AdiabaticPiston"])
+        mass, stiffness, equilibrium = check_piston(build, instances["AdiabaticPiston"])
+        check_native_linearization(sources, out, mass, stiffness, equilibrium)
         check_tangent(build, instances["PistonTangent"], mass, stiffness)
         check_prism(build, instances)
 
