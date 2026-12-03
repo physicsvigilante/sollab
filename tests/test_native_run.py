@@ -421,6 +421,23 @@ class NativeRunTests(unittest.TestCase):
             self.assertAlmostEqual(float(r35.read("rod.frame_b.r_0[2]")[0]), math.cos(theta_35), places=9)
             self.assertAlmostEqual(float(r50.read("rod.frame_b.r_0[2]")[0]), math.cos(theta_50), places=9)
 
+    def test_energy_ledger_transformer_closure_and_indefinite_refusal(self):
+        source = Path(__file__).resolve().parents[1] / "experiments/electrical-regimes/CoupledCoils.mo"
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            build = build_models(("CoupledCoils",), [source], out=tmp, stop=0.1, intervals=1000)
+            with open_model("CoupledCoils", [source], tmp / "omc") as model:
+                instance = export_energy_instance(model, "CoupledCoils", tmp / "coils.instance.json")
+            for coupling in (0.6, -0.6):
+                with self.subTest(coupling=coupling):
+                    run = build.run(f"coupling-{coupling}", params={"k": coupling})
+                    ledger = energy_ledger(run.mat, instance, energy_tol=1e-6)
+                    self.assertGreater(float(np.max(ledger.electrical)), 0.01)
+                    self.assertLessEqual(float(np.max(np.abs(ledger.residual))), 1e-6)
+            run = build.run("indefinite", params={"k": 1.1})
+            with self.assertRaisesRegex(ValueError, "inductance matrix is not positive semidefinite"):
+                energy_ledger(run.mat, instance, energy_tol=1e-6)
+
     def test_energy_ledger_rope_power_tol_optional_without_rope_and_required_with_rope(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp = Path(tmpdir)
