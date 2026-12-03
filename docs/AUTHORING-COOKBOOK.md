@@ -23,6 +23,10 @@ Quick-reference index of recurring authoring pitfalls, the one-line rule, and th
 | Simulator status bar shows requested horizon, not event stop | Always inspect actual `stop_reason`, final `time`, and latched flags (parsed by `extract_stop_reason` / `bracket` in [`native_run.py`](../tools/native_run.py)). | §5 |
 | Electrical loop singular, switch dissipates, or `LossPower` vs `lossPower` double-counted | Ground every isolated circuit with `Analog.Basic.Ground`; set `IdealTwoWaySwitch(Ron=0, Goff=0)` for ideal switching; electrical dissipators expose uppercase `LossPower` and `energy_ledger` counts them only when `useHeatPort=false`. | §10, §16 |
 | Compliant rigid-stop surrogate rebounds, or `R = 0` fails initialization | Keep `k_rigid >> k_other` (e.g. `1000x`) so a compliant stop does not bounce against a stiff interacting element; sweep `R -> 0+` or give consistent initial states after Pantelides index reduction. | §16 |
+| `IdealGasCylinder` energy budget off by `p_amb * dV` | Flanges carry gauge force `A*(p - p_amb)` while internal energy uses `-p*dV`, so include `U + p_amb*V` in the gas store (handled automatically by `energy_ledger`). | §10, §17 |
+| `PhaseChangeBody` underdetermined at plateau or spurious `f_liq` bound log | Initialize `H(start = ..., fixed = true)` explicitly (temperature alone cannot select a plateau fraction); `Sollab.Thermo.PhaseChangeBody` saturates `f_liq` event-free in `[0, 1]`. | §17 |
+| Submerged prism penetrates tank floor, pops out of water, or omits buoyant potential | Use `Sollab.Fluids.SubmergedBody1D` with clamped `draft in [0, h]` and latched `guardFloor`/`guardEmergence` assertions outside `when`; `energy_ledger` counts its $C^1$ buoyant potential $U_b(z)$. | §10, §17 |
+| Component arrays or `for`-loop connects rejected by audit / ledger | Use integer-typed array bounds (`Evaluate = true`), pure `connect(...)` `for`-loops, and `each` start/fixed modifiers; `energy_ledger` expands listed-class arrays while still refusing unlisted array classes. | §10, §17 |
 
 ---
 
@@ -238,6 +242,8 @@ For a branch observable Q at p, independently reinitialize at p+h and p−h on t
 ### Recipe C — Boundary location and formula conformance
 
 Use `native_run.locate(run_point, low, high, expect_low=..., expect_high=..., tol=...)` to bisect any scalar regime boundary until `width <= tol`, reusing `bracket`'s named-outcome predicates and reporting the final bracket and run count. For stability onsets with no time simulation, pass `native_run.spectral_point(model, params)` with `is_stable()` / `is_unstable()` (filtering neutral zero modes via `spectrum(..., zero_tol=...)`). To verify a closed-form boundary formula $p^*(q)$ without a framework wrapper, run `locate` across 4–5 values of $q$ and assert `loc.low <= expected(q) <= loc.high` and `loc.width <= tol` at every point. See the [three-domain boundary-location suite](../experiments/boundary-locate/verify.py).
+
+**Spectral sweep over a non-mechanical parameter.** Compile once with `open_model(...)` and vary any runtime electrical or thermal parameter (e.g. resistance $R$ or thermal conductance $G$) via `spectral_point(model, {param: val, ...})` at the fixed equilibrium (`must_be_zero` on rates/accelerations) — zero time integration needed. To locate an extremum of a modal scalar such as damping ratio $\zeta(G)$ (e.g., the Rüchardt thermal-relaxation peak in [`experiments/gas-spring/verify.py`](../experiments/gas-spring/verify.py)), pass a central finite difference $(\zeta(G+h)-\zeta(G-h))/(2h)$ directly to `native_run.locate` with `expect_low = lambda s: s > 0` and `expect_high = lambda s: s < 0`. (Across Hopf onset in $R$, hoist stall mass in $m_{\text{load}}$, and Rüchardt peak damping in $G$ — 3 uses of sweep + `locate`, 2 spectral — `locate` + `spectral_point` already captures the shared mechanics without another wrapper.)
 
 ## 9. Inspecting governing equations natively
 
