@@ -24,12 +24,11 @@ model SpringRider "A spring cart with a rider on a level, idealized long deck"
   P.Parts.FixedTranslation springMount(r = {-deckLength/2, 0}, animate = false);
   P.Parts.Spring spring(c_x = k, c_y = 0, c_phi = 0, s_relx0 = restLength, animate = false);
   P.Parts.FixedTranslation deck(r = {0, 0.24}, animate = false);
-  P.Joints.Prismatic riderGuide(r = {1, 0}, useFlange = true, animate = false,
+  Sollab.Mechanics.GuideFriction riderGuide(
+    r = {1, 0}, supportSide = 1, mu_s = muStatic, mu_k = muKinetic,
+    fn_ref = riderMass*g, animate = false,
     s(start = 0, fixed = true), v(start = 0, fixed = true));
   P.Parts.Body rider(m = riderMass, I = 0, animate = false);
-  Modelica.Mechanics.Translational.Components.Brake contact(useSupport = true,
-    fn_max = riderMass*g, mu_pos = [0, muKinetic; 1, muKinetic], cgeo = 1,
-    peak = muStatic/muKinetic);
 
   Sollab.Visualizers.BoxView cartView(x = cart.r[1], y = cart.r[2], phi = cart.phi,
     length = deckLength, height = 0.22, color = {46, 106, 156}) if animate;
@@ -46,12 +45,12 @@ model SpringRider "A spring cart with a rider on a level, idealized long deck"
   output SI.Position relativePosition = riderGuide.s "Rider minus cart";
   output SI.Velocity relativeVelocity = riderGuide.v;
   output SI.Force springForce = -spring.frame_b.fx "Spring on cart, right positive";
-  output SI.Force riderFriction = -contact.f "Cart on rider, right positive";
-  output SI.Force riderNormal = -riderGuide.frame_b.fy;
+  output SI.Force riderFriction = riderGuide.f_friction "Cart on rider, right positive";
+  output SI.Force riderNormal = riderGuide.N;
   output SI.Force staticReserve = muStatic*riderNormal -
     abs(riderMass*springForce/(cartMass + riderMass));
-  output Integer frictionMode = contact.mode;
-  output SI.Power frictionLossPower = -riderFriction*relativeVelocity;
+  output Integer frictionMode = riderGuide.mode;
+  output SI.Power frictionLossPower = riderGuide.lossPower;
   output SI.Energy energy = (cartMass*cartVelocity^2 + riderMass*riderVelocity^2 + k*extension^2)/2;
 equation
   connect(ground.frame, cartGuide.frame_a);
@@ -62,10 +61,6 @@ equation
   connect(cartGuide.frame_b, deck.frame_a);
   connect(deck.frame_b, riderGuide.frame_a);
   connect(riderGuide.frame_b, rider.frame_a);
-  connect(riderGuide.flange_a, contact.flange_a);
-  connect(riderGuide.support, contact.support);
-  contact.f_normalized = riderNormal/contact.fn_max;
-  assert(riderNormal > 0, "Rider requires compressive contact.");
 
   annotation(experiment(StopTime = 3.1, Interval = 0.001, Tolerance = 1e-11),
     uses(Modelica(version = "4.1.0"), PlanarMechanics(version = "1.7.0"),

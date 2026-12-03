@@ -27,7 +27,7 @@ Load Modelica 4.1.0, the pinned PlanarMechanics library, Sollab and [SpringRider
 
 ## Read the native evidence
 
-A native planar spring supplies the horizontal drive. Two prismatic joints guide the cart and the rider. The rider's relative slide passes through a translational `Brake`, whose available friction scales with the measured normal force at the rider guide. Read `riderFriction` as the force on the rider, right positive. `staticReserve` is available static friction minus the friction **required if the bodies moved together**.
+A native planar spring supplies the horizontal drive. A prismatic joint guides the cart, and `Sollab.Mechanics.GuideFriction` wraps the rider's relative prismatic joint and translational `Brake` with live normal projection and fail-closed lift-off refusal. Read `riderFriction` as the force on the rider, right positive. `staticReserve` is available static friction minus the friction **required if the bodies moved together**.
 
 A mode flag can still read stuck on the initial event row at zero relative speed. On the slipping run, the recorded friction and accelerations already give the kinetic branch at release, and the first resolved motion has positive relative speed. The model measures loss of grip and sliding on the deck. It does not model a rider falling over an edge.
 
