@@ -83,6 +83,40 @@ def _parse(source, resolve, denominators):
         raise SymbolicRefusal(f"Unsupported scalar expression {source!r}") from exc
 
 
+def _simplify(expression):
+    return sp.trigsimp(sp.cancel(expression))
+
+
+@dataclass(frozen=True)
+class MechanicalReduction:
+    coordinates: tuple
+    velocities: tuple
+    mass: sp.ImmutableMatrix
+    forces: sp.ImmutableMatrix
+    nonzero: tuple
+
+    def stiffness(self, equilibrium):
+        """Return -d(forces)/dq at a verified rest equilibrium."""
+        if set(self.coordinates + self.velocities) - equilibrium.keys():
+            raise SymbolicRefusal("Supply coordinates and velocities at rest equilibrium")
+        if any(_simplify(sp.sympify(equilibrium[v])) != 0 for v in self.velocities):
+            raise SymbolicRefusal("Stiffness requires zero equilibrium velocities")
+        symbols = set(self.coordinates + self.velocities)
+        if any(sp.sympify(equilibrium[s]).free_symbols & symbols for s in symbols):
+            raise SymbolicRefusal("Equilibrium must eliminate state symbols")
+        if any(sp.sympify(value).has(sp.nan, sp.zoo, sp.oo, -sp.oo) for value in equilibrium.values()):
+            raise SymbolicRefusal("Equilibrium has undefined values")
+        for condition in self.nonzero:
+            if condition.subs(equilibrium, simultaneous=True).equals(0) is not False:
+                raise SymbolicRefusal(f"Equilibrium may violate nonzero condition {condition}")
+        if any(_simplify(f.subs(equilibrium, simultaneous=True)) != 0 for f in self.forces):
+            raise SymbolicRefusal("The supplied point does not resolve to an equilibrium")
+        stiffness = -self.forces.jacobian(self.coordinates).subs(equilibrium, simultaneous=True)
+        if stiffness.has(sp.nan, sp.zoo, sp.oo, -sp.oo):
+            raise SymbolicRefusal("Undefined stiffness at equilibrium")
+        return stiffness.applyfunc(_simplify)
+
+
 @dataclass(frozen=True)
 class SymbolicSystem:
     states: tuple
@@ -111,6 +145,37 @@ class SymbolicSystem:
         if jacobian.has(sp.nan, sp.zoo, sp.oo, -sp.oo):
             raise SymbolicRefusal("Undefined Jacobian at equilibrium")
         return jacobian
+
+    def mechanical_reduction(self, coordinates, velocities, efforts):
+        """Recover M and unforced F in M(q) dv/dt = F(q,v) + efforts.
+
+        Supply native state symbols and independent symbolic parameters for
+        calibrated unit generalized forces conjugate to those coordinates.
+        The compiler export cannot verify the physical calibration.
+        """
+        q, v, u = tuple(coordinates), tuple(velocities), tuple(efforts)
+        rates = dict(zip(self.states, self.rates))
+        if (not q or len(q) != len(v) or len(q) != len(u)
+                or len(set(q + v)) != len(q + v) or set(q + v) != rates.keys()
+                or len(set(u)) != len(u) or not set(u) <= set(self.parameters)
+                or any(_simplify(rates[x] - speed) != 0 for x, speed in zip(q, v))):
+            raise SymbolicRefusal("Expected complete position/velocity pairs and independent effort probes")
+        if any(condition.free_symbols & set(u) for condition in self.nonzero):
+            raise SymbolicRefusal("Mechanical domain depends on effort probes")
+        acceleration = sp.Matrix([rates[speed] for speed in v])
+        mobility = acceleration.jacobian(u).applyfunc(_simplify)
+        if (any(value.free_symbols & set(v + u) for value in mobility)
+                or any(_simplify(value) != 0 for value in mobility - mobility.T)):
+            raise SymbolicRefusal("Expected symmetric, position-dependent mobility affine in effort probes")
+        determinant = _simplify(mobility.det())
+        if determinant == 0:
+            raise SymbolicRefusal("Singular mechanical mobility")
+        mass = (mobility.adjugate() / determinant).applyfunc(_simplify)
+        forces = (mass * acceleration.xreplace(dict.fromkeys(u, sp.S.Zero))).applyfunc(_simplify)
+        if mass.has(sp.nan, sp.zoo, sp.oo, -sp.oo) or forces.has(sp.nan, sp.zoo, sp.oo, -sp.oo):
+            raise SymbolicRefusal("Undefined mechanical reduction")
+        conditions = self.nonzero + ((determinant,) if determinant.is_nonzero is not True else ())
+        return MechanicalReduction(q, v, mass.as_immutable(), forces.as_immutable(), conditions)
 
 
 def _rhs(eq):
@@ -178,28 +243,86 @@ def _extract(info, init, symbolic):
 
     defined = {_symbol(name) for eq in regular if eq["tag"] not in ("jacobian", "algorithm")
                for name in eq.get("defines", ())}
-    constants = {p.name: p for p in parameters}
+    selected = {p.name: p for p in parameters}
+    constants = {}
     denominators = set()
     resolving = set()
 
-    def constant(name):
-        if name in constants:
-            return constants[name]
+    def vector_binding(name, equation):
+        match = re.fullmatch(r"(.+)\[([1-9]\d*)\]", name)
+        rhs = _rhs(equation)
+        division = re.fullmatch(r"(" + _NAME.pattern + r")\s*/\s*(sqrt\(.+\))", rhs)
+        if match is None or division is None:
+            raise SymbolicRefusal(f"Unsupported vector parameter binding for {name}")
+        target, index = match.groups()
+        source, divisor = division.groups()
+
+        def components(base):
+            prefix = base + "["
+            return {n[len(prefix):] for n in variables if n.startswith(prefix)}
+
+        shape = components(source)
+        if (source in variables or target in variables or shape != components(target)
+                or shape != {f"{i}]" for i in range(1, len(shape) + 1)}
+                or any(parameter[target + "[" + suffix] or initial[target + "[" + suffix]
+                       for suffix in shape)):
+            raise SymbolicRefusal(f"Ambiguous vector parameter binding for {name}")
+        uses = {source + "[" + suffix for suffix in shape}
+
+        def dependency(dep):
+            uses.add(dep)
+            return constant(dep, parameter_only=True)
+
+        value = _parse(f"{source}[{index}] / {divisor}", dependency, denominators)
+        if uses != set(equation.get("uses", ())):
+            raise SymbolicRefusal(f"Unverified vector parameter dependencies for {name}")
+        # Validate every component's provenance, including components outside the divisor.
+        for suffix in shape:
+            constant(source + "[" + suffix, parameter_only=True)
+            component = variables[target + "[" + suffix]
+            if not calculated(component) or component.get("alias") != "noAlias":
+                raise SymbolicRefusal(f"Unverified vector parameter component for {name}")
+        return value
+
+    def calculated(var):
+        return (var is not None and var.find("Real") is not None
+                and var.get("variability") == "parameter"
+                and var.get("causality") == "calculatedParameter")
+
+    def constant(name, *, parameter_only=False):
+        if name in selected:
+            return selected[name]
+        var = variables.get(name)
+        parameter_only = parameter_only or calculated(var)
+        key = (name, parameter_only)
+        if key in constants:
+            return constants[key]
         if name in resolving:
             raise SymbolicRefusal(f"Cyclic constant binding for {name}")
-        var = variables.get(name)
         if var is None or var.find("Real") is None or _symbol(name) in set(states) | defined:
             raise SymbolicRefusal(f"Unresolved scalar {name}")
+        if parameter_only and var.get("variability") not in ("parameter", "constant"):
+            raise SymbolicRefusal(f"Non-parameter dependency {name}")
         resolving.add(name)
-        bindings = parameter[name] or initial[name]
+        bindings = parameter[name] or ([] if parameter_only else initial[name])
+        scalar = re.fullmatch(r"(.+)\[[1-9]\d*\]", name)
+        vector = parameter[scalar[1]] if calculated(var) and scalar else []
         if var.get("alias") in ("alias", "negatedAlias"):
-            value = constant(var.attrib["aliasVariable"])
+            value = constant(var.attrib["aliasVariable"], parameter_only=parameter_only)
             if var.get("alias") == "negatedAlias":
                 value = -value
+        elif vector:
+            if len(vector) != 1 or vector[0]["tag"] != "assign" or vector[0]["defines"] != [scalar[1]]:
+                raise SymbolicRefusal(f"Unresolved vector parameter binding for {name}")
+            value = vector_binding(name, vector[0])
         elif len(bindings) == 1 and bindings[0]["tag"] == "assign":
+            if bindings[0]["defines"] != [name]:
+                raise SymbolicRefusal(f"Ambiguous scalar binding for {name}")
             rhs = _rhs(bindings[0])
             conditional = re.fullmatch(r"if (" + _NAME.pattern + r") then (.+) else (.+)", rhs)
             if conditional:
+                if parameter_only:
+                    raise SymbolicRefusal(f"Unsupported calculated parameter conditional for {name}")
                 flag, yes, no = conditional.groups()
                 flag_var = variables.get(flag)
                 flag_eqs = parameter[flag]
@@ -216,8 +339,9 @@ def _extract(info, init, symbolic):
                 if setting not in ("true", "false"):
                     raise SymbolicRefusal(f"Unresolved configuration conditional {rhs!r}")
                 rhs = yes if setting == "true" else no
-            value = _parse(rhs, constant, denominators)
-        elif (not bindings and var.get("variability") in ("parameter", "constant")
+            value = _parse(rhs, lambda dep: constant(dep, parameter_only=parameter_only), denominators)
+        elif (not bindings and (not parameter_only or not initial[name])
+              and var.get("variability") in ("parameter", "constant")
               and var.get("causality") != "calculatedParameter"
               and var.find("Real").get("fixed") == "true"):
             start = var.find("Real").get("start")
@@ -227,7 +351,7 @@ def _extract(info, init, symbolic):
         else:
             raise SymbolicRefusal(f"Unresolved constant binding for {name}")
         resolving.remove(name)
-        constants[name] = value
+        constants[key] = value
         return value
 
     bindings = {state: state for state in states}

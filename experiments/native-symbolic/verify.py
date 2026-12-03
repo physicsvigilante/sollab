@@ -1,7 +1,9 @@
 """Reproduce the symbolic ladder against independent mechanics and OMC trajectories."""
+import json
 from pathlib import Path
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 
 import numpy as np
 from scipy.integrate import solve_ivp
@@ -17,12 +19,21 @@ CASES = {
     "SpringMass": (("m", "k", "d"), [(2, 12, .8), (1.4, 18, .3)]),
     "SeriesRLC": (("resistance", "inductance", "capacitance"), [(.6, 2, .2), (1, 1.4, .3)]),
     "Pendulum": (("m", "L", "g"), [(2, .9, 9.81), (3, 1.2, 8)]),
-    "DoublePendulum": (("M", "m", "L", "ell", "g"),
-                       [(3, 2, .9, .7, 9.81), (2, 1.1, 1.2, .8, 8)]),
+    "DoublePendulum": (("M", "m", "L", "ell", "g", "torque1", "torque2"),
+                       [(3, 2, .9, .7, 9.81, .03, -.02), (2, 1.1, 1.2, .8, 8, -.04, .05)]),
+    "CartPendulum": (("M", "m", "L", "g", "torque", "push"),
+                     [(3, 2, .9, 9.81, .03, -.08), (2, 1.1, 1.2, 8, -.02, .06)]),
+    "TwoMassChain": (("m1", "m2", "k1", "k2", "push1", "push2"),
+                     [(2, 3, 12, 18, .1, -.2), (1.5, 2, 14, 9, -.15, .25)]),
+}
+MECHANICAL = {
+    "DoublePendulum": ("first.phi", "first.w", "second.phi", "second.w"),
+    "CartPendulum": ("hinge.phi", "hinge.w", "slide.s", "slide.v"),
+    "TwoMassChain": ("first.s", "first.v", "second.s", "second.v"),
 }
 
 
-def oracle(name, state, params, accelerations=None):
+def oracle(name, state, params):
     q, v = state[:2]
     if name == "SpringMass":
         m, k, d = params
@@ -34,25 +45,39 @@ def oracle(name, state, params, accelerations=None):
         m, ell, g = params
         return sp.Matrix([v, -g*sp.sin(q)/ell])
 
-    # Relative second joint angle. Build the two Euler-Lagrange balances
-    # independently from the two point masses' Cartesian positions.
-    r, w = state[2:]
-    M, m, L, ell, g = params
-    x = sp.Matrix([L*sp.sin(q), L*sp.sin(q) + ell*sp.sin(q+r)])
-    y = sp.Matrix([-L*sp.cos(q), -L*sp.cos(q) - ell*sp.cos(q+r)])
+    raise ValueError(name)
+
+
+def lagrangian(name, state, params):
+    q, v, r, w = state
+    if name == "DoublePendulum":
+        # The second coordinate is a relative joint angle.
+        M, m, L, ell, g = params
+        x = sp.Matrix([L*sp.sin(q), L*sp.sin(q) + ell*sp.sin(q+r)])
+        y = sp.Matrix([-L*sp.cos(q), -L*sp.cos(q) - ell*sp.cos(q+r)])
+        U = g*(M*y[0]+m*y[1])
+    elif name == "CartPendulum":
+        M, m, L, g = params
+        x = sp.Matrix([r, r + L*sp.sin(q)])
+        y = sp.Matrix([0, -L*sp.cos(q)])
+        U = m*g*y[1]
+    else:
+        M, m, k1, k2 = params
+        x, y = sp.Matrix([q, r]), sp.zeros(2, 1)
+        U = (2*k1*q*q + 3*k2*(r-q)**2)/2
     coordinates, speeds = (q, r), sp.Matrix([v, w])
     dx, dy = x.jacobian(coordinates)*speeds, y.jacobian(coordinates)*speeds
     T = sum(mass*(a*a+b*b)/2 for mass, a, b in zip((M, m), dx, dy))
-    U = g*(M*y[0]+m*y[1])
     momentum = sp.Matrix([T.diff(speed) for speed in speeds])
     mass = momentum.jacobian(speeds)
-    force = sp.Matrix([(U-T).diff(a) for a in coordinates]) + momentum.jacobian(coordinates)*speeds
-    mass = mass.applyfunc(sp.trigsimp)
-    force = force.applyfunc(sp.trigsimp)
-    if accelerations is not None:
-        return mass * accelerations + force
-    accel = -mass.inv()*force
-    return sp.Matrix([v, accel[0], w, accel[1]])
+    force = sp.Matrix([(T-U).diff(a) for a in coordinates]) - momentum.jacobian(coordinates)*speeds
+    return mass.applyfunc(sp.trigsimp), force.applyfunc(sp.trigsimp), sp.hessian(U, coordinates)
+
+
+def assert_zero(name, expressions):
+    for diff in expressions:
+        numerator = sp.cancel(diff).as_numer_denom()[0]
+        assert sp.trigsimp(numerator, method="fu") == 0, (name, diff)
 
 
 def frequency(rates, states, point):
@@ -62,16 +87,32 @@ def frequency(rates, states, point):
 
 def validate(native, name, system, names, points):
     states, params = system.states, system.parameters
-    extracted = sp.Matrix([sp.trigsimp(rate) for rate in system.rates])
-    expected = oracle(name, states, params)
-    differences = (oracle(name, states, params, extracted[1::2, 0])
-                   if name == "DoublePendulum" else extracted - expected)
-    for diff in differences:
-        numerator = sp.cancel(diff).as_numer_denom()[0]
-        assert sp.trigsimp(numerator, method="fu") == 0, (name, diff)
+    rates = dict(zip(states, system.rates))
+    if name in MECHANICAL:
+        by_name = {s.name: s for s in states}
+        states = tuple(by_name[key] for key in MECHANICAL[name])
+    extracted = sp.Matrix([sp.trigsimp(rates[s]) for s in states])
+    rest = dict.fromkeys(states, 0)
+    unloaded = {}
+    if name in MECHANICAL:
+        q, v = states[::2], states[1::2]
+        effort = params[-2:]
+        unloaded = dict.fromkeys(effort, 0)
+        mass, force, stiffness = lagrangian(name, states, params[:-2])
+        reduction = system.mechanical_reduction(q, v, effort)
+        assert_zero(name, reduction.mass - mass)
+        assert_zero(name, reduction.forces - force)
+        assert_zero(name, reduction.stiffness(rest) - stiffness.subs(rest))
+        forced = force + sp.Matrix(effort)
+        assert_zero(name, mass * extracted[1::2, 0] - forced)
+        accel = mass.inv() * forced
+        expected = sp.Matrix([v[0], accel[0], v[1], accel[1]])
+    else:
+        expected = oracle(name, states, params)
+        assert_zero(name, extracted - expected)
     if name == "SpringMass":
         assert sp.simplify(system.relation("body.a") - extracted[1]) == 0
-    system.linearization(dict.fromkeys(states, 0))
+    system.linearization(rest | unloaded)
 
     for index, values in enumerate(points, start=1):
         point = dict(zip(params, values, strict=True))
@@ -96,8 +137,9 @@ def validate(native, name, system, names, points):
         rate_error = np.max(np.max(np.abs(predicted-witness), axis=1)
                             / np.max(np.abs(witness), axis=1))
         assert rate_error < 2e-6, (name, rate_error)
-        modes = frequency(extracted, states, point)
-        np.testing.assert_allclose(modes, frequency(expected, states, point), rtol=1e-8, atol=0)
+        mode_point = point | unloaded
+        modes = frequency(extracted, states, mode_point)
+        np.testing.assert_allclose(modes, frequency(expected, states, mode_point), rtol=1e-8, atol=0)
         print(f"{name} {index}: rate {rate_error:.3g}, trajectory {trajectory_error:.3g}, "
               f"omega {modes}", flush=True)
 
@@ -116,15 +158,21 @@ def refuse(out, name, match, params=()):
 def main():
     out = Path(tempfile.mkdtemp(prefix="sym-"))
     print(out, flush=True)
-    names = [*CASES, "CartPendulum", "Folded"]
+    names = [*CASES, "Folded"]
     models = [(f"SymbolicCases.{name}", name) for name in names] + [("RopeRest", "RopeRest")]
     native = build_models(models, [HERE / "SymbolicCases.mo",
                                    REPO / "experiments/m3-native-analysis/RopeRest.mo"],
                           out=out, stop=2, intervals=400, extra_mos=['setCommandLineOptions("-d=infoXmlOperations");'])
     for param in ("selected", "finalMass", "structural"):
         refuse(out, "Folded", f"Requested parameter '{param}' was folded", (param,))
-    refuse(out, "CartPendulum", "Unresolved constant binding for slide.e[1]")
+    refuse(out, "CartPendulum", "not an independent Real parameter", ("slide.e[1]",))
     refuse(out, "RopeRest", "Event indicators")
+    rope_info = json.loads((out / "RopeRest_info.json").read_text(encoding="utf8"))
+    rope_regular = [eq for eq in rope_info["equations"] if eq.get("section") == "regular"]
+    indicators = ET.parse(out / "RopeRest_init.xml").getroot().get("numberOfEventIndicators")
+    switches = [eq["defines"] for eq in rope_regular if eq["tag"] == "when"]
+    blocks = [(eq["display"], sorted(eq["defines"])) for eq in rope_regular if eq["tag"] == "tornsystem"]
+    print(f"RopeRest export: {indicators} event indicators, switches {switches}, blocks {blocks}", flush=True)
     for k in (16, 24):
         rope = native.run(f"rope-{k}", model="RopeRest", params={"spring.c": k},
                           observables=("a.s", "b.s", "rope.T"))
