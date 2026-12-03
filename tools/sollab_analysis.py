@@ -290,6 +290,7 @@ dissipators = {
     **{c: "lossPower" for c in (
         trans + "Components.SupportFriction", rot + "Components.BearingFriction",
         trans + "Components.ElastoGap", rot + "Components.Clutch",
+        "Sollab.Mechanics.GuideFriction",
         *(domain + "Components." + part for domain in (trans, rot) for part in ("Brake", "Damper")),
     )},
     **{c: "LossPower" for c in (
