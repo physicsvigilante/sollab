@@ -14,7 +14,7 @@ from scipy.io import loadmat, savemat
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "tools"))
-from native_run import bracket, build_models
+from native_run import bracket, build_models, is_stable, spectral_point
 from sollab_analysis import energy_ledger, export_energy_instance, open_model, operating_point, spectrum
 
 
@@ -97,14 +97,14 @@ def check_rod_capacitor(out):
     # Literal R=0 warm override fails (division by zero); resistor-free model refuses inconsistent init
     sim0 = build_models("RodCapacitor", [HERE / "RodCapacitor.mo"], out=out / "rod_c_r0", stop=1.0, intervals=100, tol=1e-11)
     fail_r0 = sim0.run("r0", params={"R": 0.0}, allow_fail=True)
-    assert fail_r0.returncode != 0, "Expected warm override R=0 to fail"
+    assert fail_r0.returncode != 0 and "division by zero" in fail_r0.log.lower() and "r_actual" in fail_r0.log.lower(), fail_r0.log
 
     sim_nor = build_models("RodCapacitorNoR", [HERE / "RodCapacitorNoR.mo"], out=out / "rod_nor", stop=1.0, intervals=100, tol=1e-11)
     bad = sim_nor.run("inconsistent", allow_fail=True)
-    assert bad.returncode != 0, "Expected RodCapacitorNoR to refuse inconsistent v0=4, vc0=0"
+    assert bad.returncode != 0 and "inconsistent" in bad.log.lower(), bad.log
     ok = sim_nor.run("consistent", params={"v0": 0.0, "vc0": 0.0})
     assert_allclose(ok.read("rod.v"), 0.0, atol=1e-12)
-    print("  [PASS] R=0 warm override failed; RodCapacitorNoR refused inconsistent init and accepted v0=vc0=0")
+    print("  [PASS] R=0 warm override failed with division-by-zero diagnostic; RodCapacitorNoR refused inconsistent init and accepted v0=vc0=0")
 
 
 def check_switched_rl(out):
@@ -191,6 +191,15 @@ def check_dc_motor_hoist(out):
     eigs_ana = np.sort_complex(np.roots([La * J_eff, Ra * J_eff, ke**2]))
     eigs_num = np.sort_complex([z for z in spec.values if abs(z) > 1e-8])
     assert_allclose(eigs_num, eigs_ana, rtol=0, atol=1e-8)
+
+    # Stability classification at stall requires declaring the cyclic position (rail.s) and warming calorimeter (cal.T)
+    with open_model("DCMotorInclineHoist", [HERE / "DCMotorInclineHoist.mo"], out / "omc_hoist_sp") as hmod:
+        stall_p = {"m_load": m_stall, "v0": 0.0, "i0": i_stall}
+        pt_decl = spectral_point(hmod, stall_p, neutral=("rail.s", "cal.T"), neutral_count=2)
+        assert not pt_decl.indeterminate and is_stable()(pt_decl)
+        pt_undecl = spectral_point(hmod, stall_p)
+        assert pt_undecl.indeterminate
+        _expect_value_error(lambda: is_stable()(pt_undecl), "Indeterminate", "neg_hoist_undeclared_neutral")
 
     sim = build_models("DCMotorInclineHoist", [HERE / "DCMotorInclineHoist.mo"], out=out / "hoist_ss",
                        stop=6.0, intervals=600, tol=1e-11)

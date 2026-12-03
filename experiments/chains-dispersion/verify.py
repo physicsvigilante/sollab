@@ -261,6 +261,12 @@ def main(out: Path) -> None:
 
     sim = build_models("Chains.LCLadderPulse", [chains_mo], out=out / "lcpulse_sim", stop=0.080, intervals=8000, tol=1e-11)
     r = sim.run("matched")
+    # Represented total inductance and capacitance across N_cells=32 full T-sections
+    N_cells = 32
+    L_tot = sum(float(r.read(f"ind[{i}].L")[0]) for i in range(1, N_cells + 2))
+    C_tot = sum(float(r.read(f"cap[{i}].C")[0]) for i in range(1, N_cells + 1))
+    assert_allclose(L_tot, N_cells * 1e-3, rtol=0, atol=1e-15)
+    assert_allclose(C_tot, N_cells * 1e-3, rtol=0, atol=1e-15)
     led = energy_ledger(r.mat, inst, energy_tol=1e-6, rope_power_tol=0, audited_equations=expected_audit)
     max_res = float(np.max(np.abs(led.residual)))
     E_in = float(led.work[-1])

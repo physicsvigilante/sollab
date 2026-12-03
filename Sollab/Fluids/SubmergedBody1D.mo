@@ -5,10 +5,18 @@
 // Source repository has no LICENSE file; contract reused under Sollab's BSD-3-Clause license
 // with the copyright holder's permission (2026-12-03). See docs/REUSE-AND-ATTRIBUTION.md.
 within Sollab.Fluids;
-model SubmergedBody1D "Prismatic body in a hydrostatic fluid with clamped draft, guards, and effective-field support"
+model SubmergedBody1D "1-D hydrostatic prism aligned with effective vertical (clamped draft, refusal latches, no drag/added mass/sloshing/rotation)"
   import SI = Modelica.Units.SI;
 
-  parameter SI.Area A "Body horizontal footprint area";
+  // Scope and omissions:
+  // - Cross-section A is normal to the EFFECTIVE vertical (prism axis aligned with -e_eff).
+  //   A partially immersed upright prism in a horizontally accelerating tank is NOT covered;
+  //   the verified horizontal-acceleration (a_x != 0) benchmark is fully submerged.
+  // - Omitted physics: added mass, free-surface sloshing, viscous/form drag, tank-fluid
+  //   kinetic energy, body rotation/tilting, and wetting/rewetting laws.
+  // - guardFloor and guardEmergence are fail-closed domain refusals, not unilateral contact laws.
+
+  parameter SI.Area A "Prism cross-sectional area normal to the effective vertical";
   parameter SI.Length h "Body height";
   parameter SI.Mass m "Body mass";
   parameter SI.Density rho_f = 1000.0 "Fluid density";

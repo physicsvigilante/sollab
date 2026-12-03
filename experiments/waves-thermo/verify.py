@@ -11,6 +11,7 @@
 Run from the repo root (optional scratch dir argument):
   python experiments/waves-thermo/verify.py [scratch_dir]
 """
+import json
 import os
 import sys
 import tempfile
@@ -250,6 +251,30 @@ end ResArrayPos;
     assert_allclose(led_ra.thermal[-1], 9.0, rtol=0, atol=1e-6)
     print(f"  [PASS] pos_array_dissipator_heatPort: Q_th={led_ra.thermal[-1]:.6f} J (exact 9.0 J), res={np.max(np.abs(led_ra.residual)):.2e} J")
 
+    # Partial-range for-loop negative control (connect only r[1].heatPort, leaving r[2].heatPort unconnected)
+    ra_partial = json.loads(inst_ra.read_bytes())
+    ra_partial["connectEquations"] = [eq.replace("for i in 1:2 loop", "for i in 1:1 loop") for eq in ra_partial["connectEquations"]]
+    inst_ra_partial = out / "ResArrayPartial.instance.json"
+    inst_ra_partial.write_text(json.dumps(ra_partial), encoding="utf8")
+    try:
+        energy_ledger(r_ra.mat, inst_ra_partial, energy_tol=1e-6, rope_power_tol=0)
+        raise AssertionError("Partial-range heatPort loop unexpectedly accepted!")
+    except ValueError as err:
+        assert "Unconnected heatPort on r[2]" in str(err), str(err)
+        print(f"  [PASS] neg_partial_range_loop_connect: {err}")
+
+    # Unresolved loop-bound negative control (must refuse rather than assuming full array)
+    ra_unres = json.loads(inst_ra.read_bytes())
+    ra_unres["connectEquations"] = [eq.replace("for i in 1:2 loop", "for i in 1:unknownBound loop") for eq in ra_unres["connectEquations"]]
+    inst_ra_unres = out / "ResArrayUnresolved.instance.json"
+    inst_ra_unres.write_text(json.dumps(ra_unres), encoding="utf8")
+    try:
+        energy_ledger(r_ra.mat, inst_ra_unres, energy_tol=1e-6, rope_power_tol=0)
+        raise AssertionError("Unresolved loop bound unexpectedly accepted!")
+    except ValueError as err:
+        assert "Unresolved connection loop range" in str(err), str(err)
+        print(f"  [PASS] neg_unresolved_loop_range: {err}")
+
     bad_arr_mo = out / "UnlistedArray.mo"
     bad_arr_mo.write_text("""model UnlistedArray
   Modelica.Electrical.Analog.Sources.ConstantVoltage vs(V=6.0);
@@ -275,13 +300,27 @@ end UnlistedArray;
                           stop=0.025, intervals=2500, tol=1e-11)
     audit_mt = ("LumpedString.MatchedTermination Equation: drive.f = if time < t_pulse then F_amp*sin(Modelica.Constants.pi*time/t_pulse)^2 else 0.0;",)
     r_mt = sim_mt.run("matched", params={"d_end": np.sqrt(T * mu)})
+    # Represented-length, total-mass, static-compliance, and transit-time controls (catches dx=L/N shortening bug)
+    N_mt = 32
+    dx_mt = float(r_mt.read("dx")[0])
+    total_mass = sum(float(r_mt.read(f"masses[{i}].m")[0]) for i in range(1, N_mt + 1))
+    total_compliance = sum(1.0 / float(r_mt.read(f"springs[{i}].c")[0]) for i in range(1, N_mt))
+    assert_allclose((N_mt - 1) * dx_mt, L, rtol=0, atol=1e-12)
+    assert_allclose(total_mass, mu * L, rtol=0, atol=1e-12)
+    assert_allclose(total_compliance, L / T, rtol=0, atol=1e-12)
+    t_in_peak = float(r_mt.time[int(np.argmax(r_mt.read("masses[1].v")))])
+    t_out_peak = float(r_mt.time[int(np.argmax(r_mt.read(f"masses[{N_mt}].v")))])
+    t_transit = t_out_peak - t_in_peak
+    assert 0.995 * (L / c_wave) <= t_transit <= 1.05 * (L / c_wave), f"Unexpected pulse transit {t_transit} s (L/c={L/c_wave} s)"
     led_mt = energy_ledger(r_mt.mat, inst_mt, energy_tol=1e-6, rope_power_tol=0, audited_equations=audit_mt)
     absorbed_frac = float(led_mt.thermal[-1] / led_mt.work[-1])
     assert absorbed_frac > 0.99, f"Expected >99% pulse absorption at matched Z0, got {100*absorbed_frac:.2f}%"
     r_open = sim_mt.run("mismatched_open", params={"d_end": 0.0})
     led_open = energy_ledger(r_open.mat, inst_mt, energy_tol=1e-6, rope_power_tol=0, audited_equations=audit_mt)
     assert float(led_open.thermal[-1]) < 1e-12
-    print(f"  [PASS] MatchedTermination (Z0=1.0): absorbed={100*absorbed_frac:.3f}% of W_in={led_mt.work[-1]:.4e} J, res={np.max(np.abs(led_mt.residual)):.2e} J")
+    print(f"  [PASS] MatchedTermination (Z0=1.0): L_rep={(N_mt-1)*dx_mt:.4f} m, M={total_mass:.4f} kg, "
+          f"C_stat={total_compliance:.4f} m/N, t_transit={t_transit:.5f} s (L/c={L/c_wave:.5f} s), "
+          f"absorbed={100*absorbed_frac:.3f}%, res={np.max(np.abs(led_mt.residual)):.2e} J")
 
     # (e) TwoSegmentString cross-checked against external sim_waves SymPy engine (from clone, not vendored)
     # Junction-node modes: each segment alone is fixed-fixed, f = n*c/(2L) with c = sqrt(T/mu).
@@ -311,7 +350,8 @@ end UnlistedArray;
             f_mode1 = pairs[0][0]
             f_mode_node, vec_node = min(pairs, key=lambda p: abs(p[0] - f_node1_sw))
             j_idx = op.states.index("junction.s")
-            j_rel = abs(vec_node[j_idx]) / float(np.max(np.abs(vec_node)))
+            disp_idx = [i for i, name in enumerate(op.states) if name.endswith(".s")]
+            j_rel = abs(vec_node[j_idx]) / float(np.max(np.abs(vec_node[disp_idx])))
             assert j_rel < 1e-10, f"Expected node at junction for 100 Hz mode, got rel={j_rel}"
             assert abs(f_mode1 - f1_moving_cont) / f1_moving_cont < 2e-3
             errs_node.append(abs(f_mode_node - f_node1_sw) / f_node1_sw)

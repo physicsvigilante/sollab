@@ -51,18 +51,22 @@ class NativeBuild:
     def run(self, label, *, model=None, params=None, observables=(), event=None,
             init_refusal=False, allow_fail=False, timeout=60):
         mat = self.out / f"{label}.mat"
+        log_path = mat.with_suffix(".log")
+        mat.unlink(missing_ok=True)
+        log_path.unlink(missing_ok=True)
         args = [self.out / f"{model or self.prefixes[0]}.exe", f"-r={mat}"]
         if params:
             args.append("-override=" + ",".join(
                 f"{k}={'true' if v is True else 'false' if v is False else f'{v:.17g}'}" for k, v in params.items()))
         proc = subprocess.run(args, cwd=self.out, env=self.env, capture_output=True, text=True, timeout=timeout)
         log = proc.stdout + proc.stderr
-        mat.with_suffix(".log").write_text(log, encoding="utf8")
+        log_path.write_text(log, encoding="utf8")
         require_overrides_applied(log)
         reason, term_time, at_init = extract_stop_reason(log)
-        if allow_fail:
+        if allow_fail and (proc.returncode != 0 or bool(reason)):
             return RunResult(np.empty(0), {}, reason, float("nan"), at_init, log, mat, proc.returncode, None)
         assert proc.returncode == 0 and "simulation finished successfully" in log, log
+        assert mat.is_file(), f"{label}: missing result file {mat}"
         require_effective_overrides(mat, params)
         time, read = read_trajectory(mat)
         if init_refusal:
@@ -85,6 +89,10 @@ def build_models(models, sources, *, out=None, prefix="sollab-", stop=1.0, inter
     out.mkdir(parents=True, exist_ok=True)
     env = environment(); env.update(TMP=str(out), TEMP=str(out))
     specs = [(models, models)] if isinstance(models, str) else [(m, m) if isinstance(m, str) else m for m in models]
+    prefixes = [n for _, n in specs]
+    for p in prefixes:
+        for suffix in (".exe", "_init.xml", "_info.json", "_visual.xml"):
+            (out / f"{p}{suffix}").unlink(missing_ok=True)
     cmds = (['setCommandLineOptions("-d=visxml");'] if visxml or visuals else []) + ['loadModel(Modelica,{"4.1.0"});']
     cmds += [f'loadFile("{Path(s).resolve().as_posix()}");' for s in (PM, REPO / "Sollab/package.mo", *sources)] + list(extra_mos)
     cmds += [f'buildModel({c},stopTime={stop:.17g},numberOfIntervals={intervals},tolerance={tol:.17g},outputFormat="mat"'
@@ -92,8 +100,16 @@ def build_models(models, sources, *, out=None, prefix="sollab-", stop=1.0, inter
     (out / "build.mos").write_text("\ngetErrorString();\n".join(cmds) + "\ngetErrorString();\n", encoding="utf8")
     proc = subprocess.run([OM / "bin/omc.exe", "build.mos"], cwd=out, env=env, capture_output=True, text=True, timeout=timeout)
     log = proc.stdout + proc.stderr; (out / "build.log").write_text(log, encoding="utf8")
-    prefixes = [n for _, n in specs]
-    assert proc.returncode == 0 and all((out / f"{p}.exe").is_file() for p in prefixes), log
+    assert proc.returncode == 0, log
+    build_pairs = re.findall(r'\{\s*"([^"]*)"\s*,\s*"([^"]*)"\s*\}', proc.stdout)
+    assert len(build_pairs) >= len(specs) and all(a and b for a, b in build_pairs[-len(specs):]), (
+        f"buildModel returned empty result(s): {build_pairs[-len(specs):]!r}\n{log}"
+    )
+    for p in prefixes:
+        for suffix in (".exe", "_init.xml", "_info.json"):
+            assert (out / f"{p}{suffix}").is_file(), f"Missing fresh build artifact {p}{suffix}\n{log}"
+        if visxml or visuals:
+            assert (out / f"{p}_visual.xml").is_file(), f"Missing fresh visual artifact {p}_visual.xml\n{log}"
     for p, spec in ({prefixes[0]: visuals} if visuals and not isinstance(visuals, dict) else (visuals or {})).items():
         objs = {n.text for n in ET.parse(out / f"{p}_visual.xml").iter("ident")}
         present, absent = spec if isinstance(spec, tuple) else (spec, ())
@@ -101,15 +117,30 @@ def build_models(models, sources, *, out=None, prefix="sollab-", stop=1.0, inter
     return NativeBuild(out, env, prefixes, stop, stop / intervals)
 
 
+def _check_indeterminate(point, x):
+    if getattr(point, "indeterminate", False):
+        raise ValueError(f"Indeterminate band at {x}: {getattr(point, 'indeterminate_reasons', ())}")
+
+
 def bracket(run_flank, low, high, *, expect_low, expect_high):
-    """Run two flanks low < high, enforce opposite regime predicates, return (lo, hi, width)."""
+    """Run two flanks low < high, enforce exclusive opposite regime predicates, return (lo, hi, width)."""
     if not (np.isfinite(low) and np.isfinite(high) and low < high):
         raise ValueError(f"Expected finite bracket low < high, got [{low}, {high}]")
     lo, hi = run_flank(low), run_flank(high)
-    if not expect_low(lo):
-        raise AssertionError(f"Lower flank {low} failed expected regime (stop_reason={getattr(lo, 'stop_reason', None)!r})")
-    if not expect_high(hi):
-        raise AssertionError(f"Upper flank {high} failed expected regime (stop_reason={getattr(hi, 'stop_reason', None)!r})")
+    _check_indeterminate(lo, low)
+    _check_indeterminate(hi, high)
+    lo_in_lo, lo_in_hi = bool(expect_low(lo)), bool(expect_high(lo))
+    if not lo_in_lo or lo_in_hi:
+        raise AssertionError(
+            f"Lower flank {low} failed exclusive regime check: expect_low={lo_in_lo}, expect_high={lo_in_hi} "
+            f"(stop_reason={getattr(lo, 'stop_reason', None)!r})"
+        )
+    hi_in_lo, hi_in_hi = bool(expect_low(hi)), bool(expect_high(hi))
+    if hi_in_lo or not hi_in_hi:
+        raise AssertionError(
+            f"Upper flank {high} failed exclusive regime check: expect_low={hi_in_lo}, expect_high={hi_in_hi} "
+            f"(stop_reason={getattr(hi, 'stop_reason', None)!r})"
+        )
     return lo, hi, float(high - low)
 
 
@@ -134,6 +165,7 @@ def locate(run_point, low, high, *, expect_low, expect_high, tol, max_iter=64):
         if mid == lo_val or mid == hi_val:
             raise RuntimeError(f"Floating-point precision limit at [{lo_val}, {hi_val}] > tol={tol}")
         res = run_point(mid); runs += 1
+        _check_indeterminate(res, mid)
         in_lo, in_hi = bool(expect_low(res)), bool(expect_high(res))
         if in_lo == in_hi:
             raise AssertionError(f"Midpoint {mid} unclassified/ambiguous: expect_low={in_lo}, expect_high={in_hi}")
@@ -145,16 +177,59 @@ def locate(run_point, low, high, *, expect_low, expect_high, tol, max_iter=64):
     return LocateResult(lo_val, hi_val, width, runs, lo, hi)
 
 
-def spectral_point(model, params, *, zero_tol=1e-8, **op_kwargs):
-    """Linearize via operating_point/spectrum and report max Re(lambda) on non-zero modes."""
+def spectral_point(model, params, *, zero_tol=1e-8, neutral=(), neutral_count=None, **op_kwargs):
+    """Linearize via operating_point/spectrum; require near-zero modes to be declared in neutral."""
     from sollab_analysis import operating_point, spectrum
     op = operating_point(model, params, **op_kwargs)
     spec = spectrum(op, zero_tol=zero_tol)
-    active = [row["growth"] for row in spec.table if not row["zero"]]
+    neutral_set = set(neutral)
+    active, excluded, indeterminate_reasons = [], [], []
+    for val, row in zip(spec.values, spec.table):
+        if row["zero"]:
+            dom = row["dominant"]
+            if dom in neutral_set:
+                excluded.append(dict(
+                    value=val, dominant=dom,
+                    reason=f"declared neutral direction {dom!r} (|lambda|={abs(val):.3e} <= {zero_tol:g})",
+                ))
+            else:
+                indeterminate_reasons.append(
+                    f"undeclared near-zero mode dominant={dom!r} (lambda={val:.3e}, |lambda|={abs(val):.3e} <= {zero_tol:g})"
+                )
+        else:
+            active.append(row["growth"])
+    if neutral_count is not None and len(excluded) != neutral_count:
+        indeterminate_reasons.append(
+            f"expected {neutral_count} declared neutral mode(s) for {sorted(neutral_set)}, found {len(excluded)}"
+        )
     if not active:
         raise ValueError("No non-zero eigenvalues available to classify stability")
-    return SimpleNamespace(op=op, spectrum=spec, max_real=float(max(active)))
+    indeterminate = bool(indeterminate_reasons)
+    max_real = float("nan") if indeterminate else float(max(active))
+    return SimpleNamespace(
+        op=op,
+        spectrum=spec,
+        max_real=max_real,
+        indeterminate=indeterminate,
+        excluded=tuple(excluded),
+        indeterminate_reasons=tuple(indeterminate_reasons),
+    )
 
 
-def is_stable(margin=0.0): return lambda pt: pt.max_real < -margin
-def is_unstable(margin=0.0): return lambda pt: pt.max_real > margin
+def _require_determinate(pt):
+    if getattr(pt, "indeterminate", False):
+        raise ValueError(f"Indeterminate stability point (indeterminate band): {getattr(pt, 'indeterminate_reasons', ())}")
+
+
+def is_stable(margin=0.0):
+    def _check(pt):
+        _require_determinate(pt)
+        return pt.max_real < -margin
+    return _check
+
+
+def is_unstable(margin=0.0):
+    def _check(pt):
+        _require_determinate(pt)
+        return pt.max_real > margin
+    return _check

@@ -141,8 +141,8 @@ package Chains "Cross-domain 1-D discrete chains: mechanical/LC analogues, perio
     connect(springs[2 * N_cell].flange_b, masses[1].flange_a);
   end DiatomicRing;
 
-  model LCLadderPulse "Symmetric T-section LC ladder with matched resistive termination Z0 = sqrt(L/C)"
-    parameter Integer N = 32 annotation(Evaluate = true);
+  model LCLadderPulse "Symmetric T-section LC ladder (N_cells full T-sections) with matched resistive termination Z0 = sqrt(L/C)"
+    parameter Integer N_cells = 32 annotation(Evaluate = true);
     parameter SI.Inductance L_cell = 1e-3;
     parameter SI.Capacitance C_cell = 1e-3;
     parameter SI.Resistance R_term = 1.0 "Matched termination Z0 = sqrt(L_cell/C_cell)";
@@ -151,22 +151,22 @@ package Chains "Cross-domain 1-D discrete chains: mechanical/LC analogues, perio
 
     Modelica.Electrical.Analog.Basic.Ground gnd;
     Modelica.Electrical.Analog.Sources.SignalVoltage src;
-    Modelica.Electrical.Analog.Basic.Inductor ind[N](
-      L = {if i == 1 or i == N then 0.5 * L_cell else L_cell for i in 1:N},
+    Modelica.Electrical.Analog.Basic.Inductor ind[N_cells + 1](
+      L = {if i == 1 or i == N_cells + 1 then 0.5 * L_cell else L_cell for i in 1:N_cells + 1},
       each i(start = 0.0, fixed = true));
-    Modelica.Electrical.Analog.Basic.Capacitor cap[N - 1](
+    Modelica.Electrical.Analog.Basic.Capacitor cap[N_cells](
       each C = C_cell,
       each v(start = 0.0, fixed = true));
     Modelica.Electrical.Analog.Basic.Resistor term(R = R_term, useHeatPort = false);
   equation
     connect(src.n, gnd.p);
     connect(src.p, ind[1].p);
-    for i in 1:N - 1 loop
+    for i in 1:N_cells loop
       connect(ind[i].n, cap[i].p);
       connect(cap[i].p, ind[i + 1].p);
       connect(cap[i].n, gnd.p);
     end for;
-    connect(ind[N].n, term.p);
+    connect(ind[N_cells + 1].n, term.p);
     connect(term.n, gnd.p);
   equation
     src.v = if time < t_pulse then V_amp * sin(Modelica.Constants.pi * time / t_pulse)^2 else 0.0;
