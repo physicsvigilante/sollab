@@ -1,6 +1,6 @@
 # Sollab capability inventory
 
-Scope at `main` `7ca3dc6`: the reviewed baseline `f462df6` plus Themes A–C, the review corrections, the promoted impact and capture fixtures, practice batch 3, fail-closed override checks, declared event-balance checks, the authoring pilots, closure of review finding P1, five complete teaching investigations and browser requalification (see §6–§7 for verification levels). Each row names a worked case and the evidence for its stated regime. **Dual** means native results on OpenModelica 1.27.1 and 1.28-dev. **Dev** means a native investigation on 1.28-dev. **Source** identifies a shipped interface. Browser evidence applies to the specific earlier snapshot in §7.
+Scope at `main` `63d75d0`: the reviewed baseline `f462df6` plus Themes A–C, the review corrections, the promoted impact and capture fixtures, practice batch 3, fail-closed override checks, declared event-balance checks, the authoring pilots, closure of review finding P1, five complete teaching investigations and browser requalification (see §6–§7 for verification levels). Each row names a worked case and the evidence for its stated regime. **Dual** means native results on OpenModelica 1.27.1 and 1.28-dev. **Dev** means a native investigation on 1.28-dev. **Source** identifies a shipped interface. Browser evidence applies to the specific earlier snapshot in §7.
 
 ## 1. Supported physical regimes
 
@@ -93,6 +93,10 @@ These components come from the owner's sibling projects, copied or adapted with 
 - `Sollab.Fluids.SubmergedBody1D` (adapted from sim_fl) is a prismatic floating or submerged body in a wide reservoir or a finite tank. It handles clamped partial immersion and an accelerating container (effective field e = (−a_x, −g − a_z)). Floor contact and full emergence are refused. The ledger includes the buoyant potential, and the sim_fl finite-tank benchmark is matched.
 - The energy ledger now accepts **component arrays** and `for`-loop connections, and still refuses unlisted array classes. A coordinate that jumps at an event is refused.
 - Lumped 1-D waves cover fixed–fixed and fixed–free strings, a matched damper (Z₀ = √(Tμ)), O(1/N²) mode convergence and two-segment junction modes. The two-segment case is cross-checked against sim_waves when a clone is present, and against the closed form otherwise.
+
+- **Investigations that combine these components.** Each was built from existing components only:
+  - [Rüchardt gas spring with a heat leak](../experiments/gas-spring/README.md). The native eigenvalues match the closed-form cubic. The adiabatic and isothermal limits recover γ. The damping peak at G* = nC_v ω_iso γ^{3/4} (ζ_max = (√γ−1)/2) is located independently with `locate`, and an entropy check covers the time-domain release.
+  - [Gas-driven slider-crank heat engine](../experiments/gas-engine/README.md). Shaft, pV and heat work agree per cycle. The efficiency lies below the unregenerated Stirling and Carnot bounds. The mechanical, gas and thermal ledger closes, and the start state (θ₀, ω₀) can be seeded externally.
 
 [Waves and thermodynamics fixtures](../experiments/waves-thermo/README.md), [buoyancy fixtures](../experiments/buoyancy/README.md), [cookbook §17](AUTHORING-COOKBOOK.md). These pass on 1.27.1 and 1.28-dev.
 
