@@ -31,6 +31,11 @@ MECHANICAL = {
     "CartPendulum": ("hinge.phi", "hinge.w", "slide.s", "slide.v"),
     "TwoMassChain": ("first.s", "first.v", "second.s", "second.v"),
 }
+PROBES = {
+    "DoublePendulum": {"torque1": "drive1.flange", "torque2": "drive2.flange"},
+    "CartPendulum": {"torque": "drive.flange", "push": "force.flange"},
+    "TwoMassChain": {"push1": "force1.flange", "push2": "force2.flange"},
+}
 
 
 def oracle(name, state, params):
@@ -99,7 +104,7 @@ def validate(native, name, system, names, points):
         effort = params[-2:]
         unloaded = dict.fromkeys(effort, 0)
         mass, force, stiffness = lagrangian(name, states, params[:-2])
-        reduction = system.mechanical_reduction(q, v, effort)
+        reduction = system.mechanical_reduction(q, v, PROBES[name])
         assert_zero(name, reduction.mass - mass)
         assert_zero(name, reduction.forces - force)
         assert_zero(name, reduction.stiffness(rest) - stiffness.subs(rest))
@@ -116,9 +121,21 @@ def validate(native, name, system, names, points):
 
     for index, values in enumerate(points, start=1):
         point = dict(zip(params, values, strict=True))
+        witnesses = ("drive1.w", "drive2.w") if name == "DoublePendulum" else ()
         run = native.run(f"{name}-{index}", model=name, params=dict(zip(names, values, strict=True)),
-                         observables=tuple(s.name for s in states))
+                         observables=tuple(s.name for s in states) + witnesses)
         observed = np.vstack([run.data[s.name] for s in states])
+        if witnesses:
+            np.testing.assert_allclose(run.data["drive1.w"], observed[1])
+            np.testing.assert_allclose(run.data["drive2.w"], observed[3])
+            assert np.max(np.abs(observed[1] - observed[3])) > 1e-3
+        if name in MECHANICAL:
+            # Check the unforced rest position and every sampled native position.
+            samples = np.column_stack((np.zeros(len(q)), observed[::2]))
+            for condition in reduction.positive_definite:
+                evaluate = sp.lambdify(q, condition.lhs.subs(point), "numpy")
+                values = evaluate(*samples)
+                assert np.all(np.isfinite(values) & (values > 0)), (name, index, condition)
         unique, indices = np.unique(run.time, return_inverse=True)
         # Measured native initial state seeds the independent IVP.
         hand = sp.lambdify(states, expected.subs(point), "numpy")
@@ -155,10 +172,20 @@ def refuse(out, name, match, params=()):
         raise AssertionError(f"{name}: expected refusal")
 
 
+def refuse_probe(system, q, v, efforts, label):
+    try:
+        system.mechanical_reduction(q, v, efforts)
+    except SymbolicRefusal as exc:
+        assert "velocity is not identically" in str(exc), (label, exc)
+        print(f"{label}: {exc}", flush=True)
+    else:
+        raise AssertionError(f"{label}: expected probe refusal")
+
+
 def main():
     out = Path(tempfile.mkdtemp(prefix="sym-"))
     print(out, flush=True)
-    names = [*CASES, "Folded"]
+    names = [*CASES, "Folded", "GearProbe", "ReversedProbe"]
     models = [(f"SymbolicCases.{name}", name) for name in names] + [("RopeRest", "RopeRest")]
     native = build_models(models, [HERE / "SymbolicCases.mo",
                                    REPO / "experiments/m3-native-analysis/RopeRest.mo"],
@@ -185,6 +212,18 @@ def main():
     for name, (params, points) in CASES.items():
         system = extract(out / f"{name}_info.json", out / f"{name}_init.xml", symbolic=params)
         validate(native, name, system, params, points)
+        if name == "DoublePendulum":
+            by_name = {s.name: s for s in system.states}
+            states = tuple(by_name[key] for key in MECHANICAL[name])
+            refuse_probe(system, states[::2], states[1::2],
+                         dict(reversed(tuple(PROBES[name].items()))), "Non-conjugate flange")
+    for name, ratio in (("GearProbe", 2), ("ReversedProbe", -1)):
+        system = extract(out / f"{name}_info.json", out / f"{name}_init.xml", symbolic=("effort",))
+        q, v = system.states
+        refuse_probe(system, (q,), (v,), {"effort": "drive.flange"}, name)
+        run = native.run(name + "-witness", model=name, observables=("drive.w", v.name))
+        assert np.max(np.abs(run.data[v.name])) > .1
+        np.testing.assert_allclose(run.data["drive.w"], ratio * run.data[v.name], rtol=1e-12, atol=1e-12)
 
 
 if __name__ == "__main__":

@@ -281,19 +281,21 @@ acceleration = system.relation("body.a")
 
 Set the rates to zero for static conditions. For small oscillations, use the imaginary parts of eigenvalues of the Jacobian at an admissible equilibrium. Evaluate `system.nonzero` at parameter points and use native initialization and simulation to check the physical branch and parameter validity. A requested parameter must be an independent changeable Real parameter and survive in the regular model equations.
 
-For physical mass and stiffness, build one independent constant effort probe per native coordinate. Connect each probe so its parameter applies a unit generalized effort conjugate to that coordinate, such as a torque at a relative hinge. Keep the probe parameters symbolic. Pass the complete native position and velocity pairs and their effort parameters in matching order.
+For physical mass and stiffness, use one MSL `ConstantForce` or `ConstantTorque` with disabled support per native coordinate. Bind each source directly to a separate independent symbolic parameter. Pass the complete native position and velocity pairs and map the parameter names to their source flanges in matching order.
 
 ```python
 system = extract(Path("CartPendulum_info.json"), Path("CartPendulum_init.xml"),
                  symbolic=("M", "m", "L", "g", "torque", "push"))
 phi, w, s, v = system.states
-mechanics = system.mechanical_reduction((phi, s), (w, v), system.parameters[-2:])
+mechanics = system.mechanical_reduction(
+    (phi, s), (w, v), efforts={"torque": "drive.flange", "push": "force.flange"},
+)
 mass = mechanics.mass
 unforced = mechanics.forces
 stiffness = mechanics.stiffness({phi: 0, w: 0, s: 0, v: 0})
 ```
 
-The reduction checks the kinematics and a symmetric, invertible acceleration response affine in the probes. It uses that response to give physical `M(q)` and the unforced generalized forces. The probe calibration is a declaration by the model author. Evaluate `mechanics.nonzero` over the intended domain and use native initialization for physical admissibility.
+The reducer verifies the source binding and flow sign from the export and requires the resolved source flange velocity to equal the paired state velocity exactly in matching SI units. This establishes unit generalized effort by virtual power. It checks a symmetric, invertible acceleration response affine in the probes and returns physical `M(q)` and the unforced generalized forces. Evaluate `mechanics.nonzero` and any outstanding `mechanics.positive_definite` inequalities over the intended domain. Use native initialization to check physical admissibility.
 
 The experimental extractor supports smooth autonomous scalar-real simulation equations, linear torn blocks with up to two tear variables, and the calculated parameter bindings documented in the validation ladder. It refuses events, active friction mode logic, lookup tables, external calls, unsupported runtime guards, unresolved bindings and folded or unused parameter requests. Validation on 1.28-dev and 1.27.1 includes MSL spring–mass and RLC, PlanarMechanics pendulums, the cart–pendulum and a two-mass spring chain. The guarded rope case remains refused. See the [validation ladder and export comparison](../experiments/native-symbolic/README.md).
 

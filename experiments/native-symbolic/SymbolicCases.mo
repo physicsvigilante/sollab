@@ -131,6 +131,22 @@ package SymbolicCases
     connect(force2.flange, second.flange_a);
   end TwoMassChain;
 
+  model GearProbe
+    parameter Real effort = 1;
+    parameter Real ratio = 2;
+    Modelica.Mechanics.Rotational.Sources.ConstantTorque drive(tau_constant=effort);
+    Modelica.Mechanics.Rotational.Components.IdealGear gear(ratio=ratio);
+    Modelica.Mechanics.Rotational.Components.Inertia rotor(
+      J=1, phi(start=0, fixed=true), w(start=0, fixed=true), stateSelect=StateSelect.always);
+  equation
+    connect(drive.flange, gear.flange_a);
+    connect(gear.flange_b, rotor.flange_a);
+  end GearProbe;
+
+  model ReversedProbe
+    extends GearProbe(final ratio=-1);
+  end ReversedProbe;
+
   model Folded
     import T = Modelica.Mechanics.Translational.Components;
     parameter Real selected = 2 annotation(Evaluate=true);

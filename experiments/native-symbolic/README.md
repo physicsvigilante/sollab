@@ -34,7 +34,19 @@ The cart exercises an array equation for `slide.e`. The chain exercises paramete
 
 ## Mechanical reduction
 
-Pass the complete pairs of position and velocity state symbols and one independent symbolic effort parameter per pair to `system.mechanical_reduction`. Probe parameters must be calibrated generalized forces conjugate to the named coordinates. With that declaration, the acceleration Jacobian with respect to the probes gives inverse mass, and multiplying the unforced acceleration by mass gives the unforced generalized forces. The reduction checks the position rates, affine dependence on efforts, symmetric velocity-independent mobility, and nonsingularity subject to the returned `nonzero` conditions. It requires the caller to establish probe calibration and physical admissibility. The vector field without calibrated probes leaves the physical mass scale underdetermined. The optional `stiffness` method differentiates the unforced forces at a verified rest equilibrium.
+Pass the complete position and velocity state pairs to `system.mechanical_reduction` with an ordered mapping from independent symbolic parameter names to native source flange paths. For example, the two-mass chain uses `efforts={"push1": "force1.flange", "push2": "force2.flange"}`.
+
+The export must identify an MSL 4.1 `ConstantForce` or `ConstantTorque` with disabled support and a direct unit binding from the independent parameter to the source. The MSL equations set the flange flow into the source to minus that parameter. The reducer resolves the flange position through scalar relations and signed aliases and differentiates it along the extracted kinematics. It requires exact agreement with the paired state velocity in the matching SI units, proving the delivered power is `u * v`. Unresolved sources and scaled, reversed or non-conjugate flange motions are refused.
+
+The acceleration Jacobian with respect to the verified probes gives inverse mass. The reducer checks affine effort dependence, symmetric position-dependent mobility and nonsingularity. It refuses a mass that fails Sylvester's criterion and exposes any unresolved leading principal minor inequalities in `positive_definite`. The ladder checks those inequalities at both parameter points, at rest and at every sampled native position. Apply the returned `nonzero` and `positive_definite` conditions over the intended domain. The optional `stiffness` method differentiates the unforced forces at a verified rest equilibrium.
+
+| Probe control | Native witness |
+|---|---|
+| `IdealGear` with ratio 2 | Source speed equals twice rotor speed. |
+| Reversed orientation with ratio -1 | Source and rotor speeds have opposite signs. |
+| Swapped double-pendulum probe pairing | The two sources follow distinct joint speeds. |
+
+The reducer refuses all three on both runtimes. Export fixtures also cover scaled or reversed effort bindings and a negative mass response.
 
 ## Guarded rope
 

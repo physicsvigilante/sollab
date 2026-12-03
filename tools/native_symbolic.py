@@ -6,7 +6,8 @@ initialization. Native initialization and its assertions remain OMC's job.
 """
 import ast
 from collections import defaultdict
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 import json
 import operator
 import re
@@ -25,6 +26,12 @@ _TOKEN = re.compile(r"\d+(?:\.\d*)?(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?|" + 
 _FUNCTIONS = {"sin": sp.sin, "cos": sp.cos, "sqrt": sp.sqrt}
 _OPERATORS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
               ast.Div: operator.truediv, ast.Pow: operator.pow}
+# MSL 4.1 ConstantForce uses flange.f = f = -f_constant.
+# ConstantTorque uses flange.tau = -tau = -tau_constant.
+_SOURCES = (
+    ("Translational.Sources.ConstantForce", "f", "s", "m/s"),
+    ("Rotational.Sources.ConstantTorque", "tau", "phi", "rad/s"),
+)
 
 
 def _symbol(name):
@@ -94,6 +101,7 @@ class MechanicalReduction:
     mass: sp.ImmutableMatrix
     forces: sp.ImmutableMatrix
     nonzero: tuple
+    positive_definite: tuple
 
     def stiffness(self, equilibrium):
         """Return -d(forces)/dq at a verified rest equilibrium."""
@@ -124,6 +132,8 @@ class SymbolicSystem:
     rates: tuple
     relations: dict
     nonzero: tuple
+    effort_sources: dict = field(default_factory=dict)
+    velocity_units: dict = field(default_factory=dict)
 
     def relation(self, name):
         """A scalar assignment or signed native alias in state coordinates."""
@@ -149,17 +159,26 @@ class SymbolicSystem:
     def mechanical_reduction(self, coordinates, velocities, efforts):
         """Recover M and unforced F in M(q) dv/dt = F(q,v) + efforts.
 
-        Supply native state symbols and independent symbolic parameters for
-        calibrated unit generalized forces conjugate to those coordinates.
-        The compiler export cannot verify the physical calibration.
+        Supply native state symbols and a mapping from effort parameter names
+        to MSL source flange paths, in the order of the coordinate pairs.
         """
-        q, v, u = tuple(coordinates), tuple(velocities), tuple(efforts)
+        if not isinstance(efforts, Mapping) or any(not isinstance(key, str) for key in efforts):
+            raise SymbolicRefusal("Expected a mapping from independent effort parameters to source flanges")
+        q, v, u = tuple(coordinates), tuple(velocities), tuple(map(_symbol, efforts))
         rates = dict(zip(self.states, self.rates))
         if (not q or len(q) != len(v) or len(q) != len(u)
                 or len(set(q + v)) != len(q + v) or set(q + v) != rates.keys()
                 or len(set(u)) != len(u) or not set(u) <= set(self.parameters)
                 or any(_simplify(rates[x] - speed) != 0 for x, speed in zip(q, v))):
             raise SymbolicRefusal("Expected complete position/velocity pairs and independent effort probes")
+        for (name, flange), speed in zip(efforts.items(), v):
+            source = self.effort_sources.get(name)
+            if source is None or source[0] != flange:
+                raise SymbolicRefusal(f"No verified unit effort source at {flange!r} for {name}")
+            _, position, unit = source
+            flange_speed = sum(position.diff(state) * rate for state, rate in rates.items())
+            if self.velocity_units.get(speed) != unit or _simplify(flange_speed - speed) != 0:
+                raise SymbolicRefusal(f"Source flange {flange!r} velocity is not identically {speed}")
         if any(condition.free_symbols & set(u) for condition in self.nonzero):
             raise SymbolicRefusal("Mechanical domain depends on effort probes")
         acceleration = sp.Matrix([rates[speed] for speed in v])
@@ -175,7 +194,16 @@ class SymbolicSystem:
         if mass.has(sp.nan, sp.zoo, sp.oo, -sp.oo) or forces.has(sp.nan, sp.zoo, sp.oo, -sp.oo):
             raise SymbolicRefusal("Undefined mechanical reduction")
         conditions = self.nonzero + ((determinant,) if determinant.is_nonzero is not True else ())
-        return MechanicalReduction(q, v, mass.as_immutable(), forces.as_immutable(), conditions)
+        # Sylvester's criterion for the symmetric reduced mass.
+        positive_definite = []
+        for size in range(1, len(q) + 1):
+            minor = _simplify(mass[:size, :size].det())
+            if minor.is_positive is False:
+                raise SymbolicRefusal("Mechanical mass is not positive definite")
+            if minor.is_positive is not True:
+                positive_definite.append(sp.StrictGreaterThan(minor, 0, evaluate=False))
+        return MechanicalReduction(q, v, mass.as_immutable(), forces.as_immutable(),
+                                   conditions, tuple(positive_definite))
 
 
 def _rhs(eq):
@@ -183,6 +211,52 @@ def _rhs(eq):
     if len(values) != 1 or not isinstance(values[0], str):
         raise SymbolicRefusal(f"Expected scalar text in equation {eq['eqIndex']}")
     return values[0]
+
+
+def _effort_sources(info, variables, symbolic, parameter, binding, relation):
+    """Qualify MSL sources from typed bindings and resolved flange variables."""
+    sources = {}
+    for kind, flow, position, speed_unit in _SOURCES:
+        parameter_suffix = "." + flow + "_constant"
+        for key, metadata in info.get("variables", {}).items():
+            types = metadata.get("source", {}).get("typeLst", [])
+            if not (key.endswith(parameter_suffix) and types
+                    and types[-1] == "Modelica.Mechanics." + kind):
+                continue
+            instance = key.removesuffix(parameter_suffix)
+            flange = instance + ".flange"
+            equations = parameter[key]
+            if len(equations) != 1 or equations[0]["tag"] != "assign":
+                continue
+            eq = equations[0]
+            name = _rhs(eq).strip()
+            if name not in symbolic or eq["defines"] != [key]:
+                continue
+            # The independent knob must enter the dynamic model only through
+            # this source binding, including when the compiler preserves aliases.
+            if any(var.get("aliasVariable") == name for var in variables.values()):
+                continue
+            if any(other is not eq and other.get("section") in ("regular", "parameter")
+                   and any(({name, key} if other["section"] == "parameter" else {name})
+                           .intersection(_TOKEN.findall(rhs)) for rhs in other.get("equation", ())
+                           if isinstance(rhs, str))
+                   for other in info["equations"]):
+                continue
+            real = variables[name].find("Real")
+            if real.get("unit") not in (None, "", metadata.get("unit")):
+                continue
+            # The admitted one-port sources have their support disabled.
+            flag = parameter[instance + ".useSupport"]
+            if (len(flag) != 1 or flag[0]["tag"] != "assign" or _rhs(flag[0]) != "false"):
+                continue
+            try:
+                port = relation(flange + "." + position)
+                if binding(flange + "." + flow) != -_symbol(name):
+                    continue
+            except SymbolicRefusal:
+                continue
+            sources[name] = (flange, port, speed_unit)
+    return sources
 
 
 def extract(info_path, init_path, *, symbolic=()):
@@ -420,20 +494,29 @@ def _extract(info, init, symbolic):
         elif tag not in ("torn", "residual", "jacobian"):
             raise SymbolicRefusal(f"Unsupported regular equation tag {tag!r}")
 
-    for name, var in variables.items():
-        if var.find("Real") is None:
-            continue
+    def resolve_alias(name, trail=()):
         key = _symbol(name)
-        target = var.get("aliasVariable")
-        if target and _symbol(target) in bindings:
+        if key in bindings:
+            return bindings[key]
+        var = variables.get(name)
+        if var is None or var.find("Real") is None or name in trail:
+            raise SymbolicRefusal(f"No resolved scalar relation for {name}")
+        if var.get("alias") in ("alias", "negatedAlias") and var.get("aliasVariable"):
             sign = -1 if var.get("alias") == "negatedAlias" else 1
-            bindings.setdefault(key, sign * bindings[_symbol(target)])
+            return sign * resolve_alias(var.attrib["aliasVariable"], (*trail, name))
+        return constant(name)
 
     rates = tuple(bindings[_symbol(f"der({state.name})")] for state in states)
     allowed = set(states + parameters)
     for name, var in variables.items():
+        target = var.get("aliasVariable")
+        if var.find("Real") is not None and target and _symbol(target) in bindings:
+            sign = -1 if var.get("alias") == "negatedAlias" else 1
+            bindings.setdefault(_symbol(name), sign * bindings[_symbol(target)])
+    for name, var in variables.items():
         if var.get("classType") == "rAlg" and _symbol(name) not in bindings:
             bindings[_symbol(name)] = constant(name)
+    effort_sources = _effort_sources(info, variables, symbolic, parameter, constant, resolve_alias)
     expressions = [*bindings.values(), *denominators]
     if any(e.free_symbols - allowed or e.has(sp.nan, sp.zoo, sp.oo, -sp.oo) for e in expressions):
         raise SymbolicRefusal("Unresolved symbols or undefined expressions")
@@ -442,4 +525,5 @@ def _extract(info, init, symbolic):
     conditions = tuple(sorted({d for d in denominators if d.is_nonzero is not True}, key=str))
     if any(d.is_zero is True for d in conditions):
         raise SymbolicRefusal("Zero denominator")
-    return SymbolicSystem(states, parameters, rates, bindings, conditions)
+    units = {state: variables[state.name].find("Real").get("unit") for state in states}
+    return SymbolicSystem(states, parameters, rates, bindings, conditions, effort_sources, units)
