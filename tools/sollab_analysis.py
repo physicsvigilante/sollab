@@ -475,14 +475,19 @@ def energy_ledger(result_file, instance_file, *, energy_tol, rope_power_tol, aud
         if latched.size and time[-1] > latched.min():
             raise ValueError("Trajectory extends beyond the recorded refusal")
 
-    # Event-split Stieltjes quadrature adapted from physlab/ledger.py (stieltjes_split, 991c4d0e):
-    # explicitly zeros increments across duplicate-timestamp event rows (dt == 0).
+    # Event-split Stieltjes quadrature adapted from physlab/ledger.py (stieltjes_split, 991c4d0e).
+    # Across a duplicate-timestamp event row (dt == 0) the work coordinate must be continuous;
+    # a jump there would be impulsive work this ledger cannot attribute, so it refuses.
     event_dt = np.diff(time) == 0.0
 
     def integrate(effort, coordinate):
         e = np.broadcast_to(effort, time.shape)
         x = np.broadcast_to(coordinate, time.shape)
-        dx = np.where(event_dt, 0.0, np.diff(x))
+        dx = np.diff(x)
+        jump = event_dt & (np.abs(dx) > 1e-12 * (1.0 + np.abs(x[1:])))
+        if np.any(jump):
+            raise ValueError(f"Work coordinate jumps at event time {time[1:][jump][0]:g}; impulsive work is unsupported")
+        dx = np.where(event_dt, 0.0, dx)
         return np.concatenate(([0.0], np.cumsum(0.5 * (e[:-1] + e[1:]) * dx)))
 
     components = {}
