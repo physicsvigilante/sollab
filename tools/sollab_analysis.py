@@ -42,8 +42,12 @@ def _omc_error(session, workdir, stmt=None):
 
 
 @contextmanager
-def open_model(model_name, files, workdir):
-    """Build once. files lists dependencies first and the defining .mo last."""
+def open_model(model_name, files, workdir, flags=()):
+    """Build once. files lists dependencies first and the defining .mo last.
+
+    flags are extra OMC command-line options applied before the build, for example
+    "--maxSizeLinearization=2000" for chains with more than 500 states.
+    """
     workdir = Path(workdir).resolve()
     workdir.mkdir(parents=True, exist_ok=True)
     build = tempfile.mkdtemp(prefix=model_name.split(".")[-1] + "-", dir=workdir)
@@ -61,6 +65,8 @@ def open_model(model_name, files, workdir):
                     raise RuntimeError(f"{expr}: {_omc_error(session, build, expr)}")
             model = ModelicaSystemOMC(session=session, work_directory=build)
             model.set_command_line_options(command_line_option="-d=infoXmlOperations")
+            for flag in flags:
+                model.set_command_line_options(command_line_option=flag)
             model_file = Path(files[-1]).resolve()
             try:
                 model.model(model_name=model_name, model_file=model_file)
@@ -121,6 +127,12 @@ def operating_point(model, params, observables=(), must_be_zero=(), log_check=Tr
         logger.setLevel(logging.DEBUG)
         try:
             result = model.linearize(lintime=0, simargs={"r": mat.as_posix()})
+        except Exception as exc:
+            native = log.read_text(encoding="utf8") if log.exists() else ""
+            if "maxSizeLinearization" in native:
+                raise ValueError("System too big to linearize: rebuild with "
+                                 "open_model(..., flags=('--maxSizeLinearization=<n>',))") from exc
+            raise
         finally:
             logger.removeHandler(handler)
             logger.setLevel(level)
