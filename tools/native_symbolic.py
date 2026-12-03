@@ -1,0 +1,321 @@
+"""Experimental extraction of smooth, autonomous OMC simulation equations.
+
+Use matching, fresh *_info.json and *_init.xml from the same successful build.
+Expressions are conditional on the compiled topology and successful native
+initialization. Native initialization and its assertions remain OMC's job.
+"""
+import ast
+from collections import defaultdict
+from dataclasses import dataclass
+import json
+import operator
+import re
+import xml.etree.ElementTree as ET
+
+import sympy as sp
+from sympy.solvers.solveset import NonlinearError
+
+
+class SymbolicRefusal(ValueError):
+    """The export or requested reduction is outside the supported subset."""
+
+
+_NAME = re.compile(r"[A-Za-z_$][\w.$]*(?:\[\d+(?:,\d+)*\][\w.$]*)*")
+_TOKEN = re.compile(r"\d+(?:\.\d*)?(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?|" + _NAME.pattern)
+_FUNCTIONS = {"sin": sp.sin, "cos": sp.cos, "sqrt": sp.sqrt}
+_OPERATORS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
+              ast.Div: operator.truediv, ast.Pow: operator.pow}
+
+
+def _symbol(name):
+    match = re.fullmatch(r"der\((.*)\)", name)
+    if match:
+        return sp.Symbol("$DER." + _symbol(match[1]).name, real=True)
+    if not _NAME.fullmatch(name):
+        raise SymbolicRefusal(f"Unsupported scalar name {name!r}")
+    return sp.Symbol(name, real=True)
+
+
+def _parse(source, resolve, denominators):
+    tokens = {}
+
+    def replace(match):
+        key = f"_omc_{len(tokens)}"
+        tokens[key] = match[0]
+        return key
+
+    def visit(node):
+        if isinstance(node, ast.Name) and node.id in tokens:
+            token = tokens[node.id]
+            if not _NAME.fullmatch(token):
+                return sp.Rational(token)
+            return resolve(token)
+        if isinstance(node, ast.UnaryOp) and type(node.op) in (ast.UAdd, ast.USub):
+            value = visit(node.operand)
+            return -value if isinstance(node.op, ast.USub) else value
+        if isinstance(node, ast.BinOp) and type(node.op) in _OPERATORS:
+            left, right = visit(node.left), visit(node.right)
+            if isinstance(node.op, ast.Div):
+                denominators.add(right)
+            if isinstance(node.op, ast.Pow):
+                if not right.is_Integer:
+                    raise SymbolicRefusal(f"Unsupported exponent in {source!r}")
+                if right < 0:
+                    denominators.add(left)
+            return _OPERATORS[type(node.op)](left, right)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+            name = tokens.get(node.func.id)
+            if name in _FUNCTIONS and len(node.args) == 1 and not node.keywords:
+                arg = visit(node.args[0])
+                if name == "sqrt" and arg.is_nonnegative is not True:
+                    raise SymbolicRefusal(f"Unproven real square root in {source!r}")
+                return _FUNCTIONS[name](arg)
+        raise SymbolicRefusal(f"Unsupported scalar expression {source!r}")
+
+    if not re.fullmatch(r"[+*/^(),\s-]*", _TOKEN.sub("", source)):
+        raise SymbolicRefusal(f"Unsupported scalar expression {source!r}")
+    if "**" in source or "//" in source:
+        raise SymbolicRefusal(f"Unsupported scalar operator in {source!r}")
+    try:
+        tree = ast.parse(_TOKEN.sub(replace, source).replace("^", "**").strip(), mode="eval")
+        return visit(tree.body)
+    except (SyntaxError, TypeError, ZeroDivisionError) as exc:
+        raise SymbolicRefusal(f"Unsupported scalar expression {source!r}") from exc
+
+
+@dataclass(frozen=True)
+class SymbolicSystem:
+    states: tuple
+    parameters: tuple
+    rates: tuple
+    relations: dict
+    nonzero: tuple
+
+    def relation(self, name):
+        """A scalar assignment or signed native alias in state coordinates."""
+        try:
+            return self.relations[_symbol(name)]
+        except KeyError as exc:
+            raise SymbolicRefusal(f"No resolved scalar relation for {name}") from exc
+
+    def linearization(self, equilibrium):
+        """Return the Jacobian at a complete, verified equilibrium substitution."""
+        if set(self.states) - equilibrium.keys():
+            raise SymbolicRefusal("Supply all native states at equilibrium")
+        for expression in self.nonzero:
+            if expression.subs(equilibrium).equals(0) is not False:
+                raise SymbolicRefusal(f"Equilibrium may violate nonzero condition {expression}")
+        if any(sp.trigsimp(rate.subs(equilibrium)) != 0 for rate in self.rates):
+            raise SymbolicRefusal("The supplied point does not resolve to an equilibrium")
+        jacobian = sp.Matrix(self.rates).jacobian(self.states).subs(equilibrium)
+        if jacobian.has(sp.nan, sp.zoo, sp.oo, -sp.oo):
+            raise SymbolicRefusal("Undefined Jacobian at equilibrium")
+        return jacobian
+
+
+def _rhs(eq):
+    values = eq.get("equation", [])
+    if len(values) != 1 or not isinstance(values[0], str):
+        raise SymbolicRefusal(f"Expected scalar text in equation {eq['eqIndex']}")
+    return values[0]
+
+
+def extract(info_path, init_path, *, symbolic=()):
+    """Expand complete supported regular equations in OMC's selected states."""
+    try:
+        info = json.loads(info_path.read_text(encoding="utf8"))
+        init = ET.parse(init_path).getroot()
+        return _extract(info, init, tuple(symbolic))
+    except SymbolicRefusal:
+        raise
+    except (KeyError, TypeError, ValueError, ArithmeticError, ET.ParseError) as exc:
+        raise SymbolicRefusal(f"Unsupported compiler export: {exc}") from exc
+
+
+def _extract(info, init, symbolic):
+    if (info["format"], info["version"], info["info"]["name"]) != (
+        "Transformational debugger info", 1, init.get("modelName")
+    ):
+        raise SymbolicRefusal("Expected matching OMC transformation JSON v1 and init XML")
+    if any(init.get("numberOf" + field) != "0" for field in (
+        "EventIndicators", "TimeEvents", "ExternalObjects", "InputVariables"
+    )):
+        raise SymbolicRefusal("Event indicators, time events, external objects or inputs")
+    # These builds list an inert record constructor for the PlanarWorld.
+    if set(info["functions"]) - {"Modelica.Mechanics.MultiBody.Frames.Orientation"}:
+        raise SymbolicRefusal("Export lists unsupported Modelica functions")
+    entries = list(init.iter("ScalarVariable"))
+    variables = {v.attrib["name"]: v for v in entries}
+    if len(variables) != len(entries) or len(set(symbolic)) != len(symbolic):
+        raise SymbolicRefusal("Duplicate variable or requested parameter")
+    indices = [eq["eqIndex"] for eq in info["equations"]]
+    if len(set(indices)) != len(indices):
+        raise SymbolicRefusal("Duplicate equation index")
+    states = tuple(_symbol(name) for name, var in variables.items() if var.get("classType") == "rSta")
+    if not states or len(states) != int(init.attrib["numberOfContinuousStates"]):
+        raise SymbolicRefusal("Missing or unsupported continuous states")
+    parameters = tuple(_symbol(name) for name in symbolic)
+    for name in symbolic:
+        var = variables.get(name)
+        if (var is None or var.find("Real") is None or var.get("alias") != "noAlias"
+                or var.get("variability") != "parameter" or var.get("isValueChangeable") != "true"
+                or var.get("causality") != "parameter"):
+            raise SymbolicRefusal(f"Requested parameter {name!r} was folded, absent, or is not an independent Real parameter")
+
+    regular, initial, parameter = [], defaultdict(list), defaultdict(list)
+    for eq in info["equations"]:
+        section, tag = eq.get("section"), eq["tag"]
+        if section == "regular":
+            regular.append(eq)
+        elif section in ("initial", "parameter"):
+            target = initial if section == "initial" else parameter
+            for name in eq.get("defines", ()):
+                target[name].append(eq)
+            if tag == "algorithm" and not re.fullmatch(r'assert\((?:[^;"\\]|"(?:[^"\\]|\\.)*")*\);', _rhs(eq)):
+                raise SymbolicRefusal(f"Unsupported {section} algorithm")
+        elif (section, tag) != (None, "dummy") and (section, tag) != ("nominal", "assign"):
+            raise SymbolicRefusal(f"Unsupported equation section {section!r}")
+
+    defined = {_symbol(name) for eq in regular if eq["tag"] not in ("jacobian", "algorithm")
+               for name in eq.get("defines", ())}
+    constants = {p.name: p for p in parameters}
+    denominators = set()
+    resolving = set()
+
+    def constant(name):
+        if name in constants:
+            return constants[name]
+        if name in resolving:
+            raise SymbolicRefusal(f"Cyclic constant binding for {name}")
+        var = variables.get(name)
+        if var is None or var.find("Real") is None or _symbol(name) in set(states) | defined:
+            raise SymbolicRefusal(f"Unresolved scalar {name}")
+        resolving.add(name)
+        bindings = parameter[name] or initial[name]
+        if var.get("alias") in ("alias", "negatedAlias"):
+            value = constant(var.attrib["aliasVariable"])
+            if var.get("alias") == "negatedAlias":
+                value = -value
+        elif len(bindings) == 1 and bindings[0]["tag"] == "assign":
+            rhs = _rhs(bindings[0])
+            conditional = re.fullmatch(r"if (" + _NAME.pattern + r") then (.+) else (.+)", rhs)
+            if conditional:
+                flag, yes, no = conditional.groups()
+                flag_var = variables.get(flag)
+                flag_eqs = parameter[flag]
+                if (flag_var is None or flag_var.find("Boolean") is None
+                        or flag_var.get("variability") not in ("parameter", "constant")
+                        or flag_var.get("alias") != "noAlias"):
+                    raise SymbolicRefusal(f"Unresolved configuration conditional {rhs!r}")
+                if len(flag_eqs) == 1 and flag_eqs[0]["tag"] == "assign":
+                    setting = _rhs(flag_eqs[0])
+                elif not flag_eqs and flag_var.find("Boolean").get("fixed") == "true":
+                    setting = flag_var.find("Boolean").get("start")
+                else:
+                    setting = None
+                if setting not in ("true", "false"):
+                    raise SymbolicRefusal(f"Unresolved configuration conditional {rhs!r}")
+                rhs = yes if setting == "true" else no
+            value = _parse(rhs, constant, denominators)
+        elif (not bindings and var.get("variability") in ("parameter", "constant")
+              and var.get("causality") != "calculatedParameter"
+              and var.find("Real").get("fixed") == "true"):
+            start = var.find("Real").get("start")
+            if start is None:
+                raise SymbolicRefusal(f"No explicit default for {name}")
+            value = sp.Rational(start)
+        else:
+            raise SymbolicRefusal(f"Unresolved constant binding for {name}")
+        resolving.remove(name)
+        constants[name] = value
+        return value
+
+    bindings = {state: state for state in states}
+    blocks = defaultdict(list)
+    for eq in regular:
+        if eq["tag"] in ("torn", "residual", "jacobian"):
+            blocks[eq.get("parent")].append(eq)
+    if set(blocks) - {eq["eqIndex"] for eq in regular if eq["tag"] == "tornsystem"}:
+        raise SymbolicRefusal("Orphaned torn block equation")
+
+    def resolve(name):
+        key = _symbol(name)
+        if key in bindings:
+            return bindings[key]
+        if key in defined:
+            raise SymbolicRefusal(f"Unresolved regular assignment {name}")
+        return constant(name)
+
+    def assign(eq):
+        name, = eq["defines"]
+        key = _symbol(name)
+        if key in bindings:
+            raise SymbolicRefusal(f"Multiple assignments to {name}")
+        bindings[key] = _parse(_rhs(eq), resolve, denominators)
+
+    for eq in regular:
+        tag = eq["tag"]
+        if tag == "assign":
+            assign(eq)
+        elif tag == "tornsystem" and eq.get("display") == "linear":
+            unknowns = tuple(map(_symbol, eq["defines"]))
+            members = blocks[eq["eqIndex"]]
+            torn = [m for m in members if m["tag"] == "torn"]
+            if (not 1 <= len(unknowns) <= 2 or len(set(unknowns)) != len(unknowns)
+                    or set(unknowns) & bindings.keys()
+                    or len(unknowns) + len(torn) != eq["unknowns"]):
+                raise SymbolicRefusal("Unsupported torn block size or unknown list")
+            bindings.update(zip(unknowns, unknowns))
+            for member in torn:
+                assign(member)
+            residuals = [_parse(_rhs(m), resolve, denominators)
+                         for m in members if m["tag"] == "residual"]
+            if len(residuals) != len(unknowns) or any(
+                d.free_symbols & set(unknowns) for d in denominators
+            ):
+                raise SymbolicRefusal("Unsupported torn residual count or denominator")
+            try:
+                matrix, rhs = sp.linear_eq_to_matrix([sp.trigsimp(r) for r in residuals], unknowns)
+                determinant = sp.trigsimp(matrix.det())
+                if determinant == 0:
+                    raise SymbolicRefusal("Singular torn block")
+                values = matrix.adjugate() * rhs / determinant
+            except NonlinearError as exc:
+                raise SymbolicRefusal("Nonlinear torn block") from exc
+            denominators.add(determinant)
+            solved = dict(zip(unknowns, values))
+            bindings = {key: value.xreplace(solved) for key, value in bindings.items()}
+        elif tag == "algorithm":
+            # The MSL resistor retains a runtime assertion on invariant temperature.
+            match = re.fullmatch(r'assert\((.+) >= (.+), "[^"\\]*"\);', _rhs(eq))
+            if match is None:
+                raise SymbolicRefusal("Unsupported regular algorithm or guard")
+            left, right = (_parse(s, resolve, denominators) for s in match.groups())
+            if (left - right).is_nonnegative is not True:
+                raise SymbolicRefusal("Regular guard is not provably true")
+        elif tag not in ("torn", "residual", "jacobian"):
+            raise SymbolicRefusal(f"Unsupported regular equation tag {tag!r}")
+
+    for name, var in variables.items():
+        if var.find("Real") is None:
+            continue
+        key = _symbol(name)
+        target = var.get("aliasVariable")
+        if target and _symbol(target) in bindings:
+            sign = -1 if var.get("alias") == "negatedAlias" else 1
+            bindings.setdefault(key, sign * bindings[_symbol(target)])
+
+    rates = tuple(bindings[_symbol(f"der({state.name})")] for state in states)
+    allowed = set(states + parameters)
+    for name, var in variables.items():
+        if var.get("classType") == "rAlg" and _symbol(name) not in bindings:
+            bindings[_symbol(name)] = constant(name)
+    expressions = [*bindings.values(), *denominators]
+    if any(e.free_symbols - allowed or e.has(sp.nan, sp.zoo, sp.oo, -sp.oo) for e in expressions):
+        raise SymbolicRefusal("Unresolved symbols or undefined expressions")
+    if any(not any(p in e.free_symbols for e in bindings.values()) for p in parameters):
+        raise SymbolicRefusal("Requested parameter absent from regular model equations")
+    conditions = tuple(sorted({d for d in denominators if d.is_nonzero is not True}, key=str))
+    if any(d.is_zero is True for d in conditions):
+        raise SymbolicRefusal("Zero denominator")
+    return SymbolicSystem(states, parameters, rates, bindings, conditions)
