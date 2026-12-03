@@ -145,6 +145,61 @@ Pilot 2 recommended raw, ambiguous statements that leave the choice of idealizat
 - The problems are standard textbook exercises, although they were given in raw form.
 - No API-naming errors occurred, unlike Pilot 1. This is consistent with the effect of the quick-reference index and the inspect-before-connecting rule, but it is not a controlled comparison.
 
+## Pilot 5: unfamiliar mechanics and thermo-mechanics, with effort measured (Sollab `17c55c2`)
+
+An independent review asked for a fresh-session test on rope geometry and constraints, normal-load friction, thermo-mechanical coupling and multi-phase transitions. It also asked for a count of **manual corrections and repeated custom algebra**, not only pass or fail.
+
+**Tasks.** Eight problems were taken unedited from the same private catalogue, with no boundary task. The source texts, figures and keys stay private.
+
+**Protocol.** The same as Pilot 4, with one addition: each subject had to list in `RUN-LOG.md` every quantity it derived by hand and put into the model or analysis. The coordinator audited custom algebra from the source, not from these self-reports.
+
+| Task (generic) | First attempt | Within 3 | Model revisions |
+|---|---|---|---|
+| Hanging block holds a block at rest on a free wedge (string over a table pulley) | ✗ (visualizer binding) | ✓ | 1 |
+| Block projected on a plank, with friction at two interfaces: minimum speed to leave the plank, and the time taken | ✓ | ✓ | 0 |
+| Block held by static friction inside a rotating cone: speed bounds | ✗ (geometry silently not updated by an override) | ✓ | 1 |
+| Spring-coupled blocks against a wall: centre-of-mass acceleration at release | ✗ (default world, so gravity override ignored) | ✓ | 1 |
+| Block striking a spring on a second block: momenta at the key instants | ✓ | ✓ | 0 |
+| Cylinder rolling on a rough section and then a smooth one: energy ratio | ✓ | ✓ | 0 |
+| Heated gas under a piston, with a spring and a lifting block: pressure, small-oscillation frequency, heat to lift-off | ✓ | ✓ | 0 |
+| Ball and rod on a two-pulley rope system: meeting time | ✓ | ✓ | 0 |
+
+- **First attempt:** 5/8. The preregistered threshold was ≥ 6/8, so **it was not met**.
+- **Within three revisions:** 8/8 (threshold ≥ 7/8).
+- **Answers:** every answer matches the key. There were no physics errors and no idealization disagreements.
+- **Native physics:** no model hand-wrote an equation of motion, a balance law, a constraint or a kinematic relation. Rope ratios came from `PlanarRope` networks, rolling came from a gear constraint, and lift-off and separation came from guarded native reactions.
+- **Time:** each task took about 9–13 minutes. The coordinator re-ran two tasks from clean copies and reproduced their results.
+
+**First-attempt failures.** All three were API or toolchain traps, and two of them can produce a silent wrong result.
+1. **`BoxView` binding.** `phi` has a default binding, while `x` and `y` do not. Setting it in an equation over-determines the model. This failed at translation, so it was safe.
+2. **MultiBody `Parts.FixedRotation` folds its rotation at compile time** when the angle depends on a parameter.
+   - A runtime override then changes the parameter but not the geometry, and the simulation exits normally.
+   - An effective-override check that reads back the parameter **passes**. The subject caught the problem only with its own initial-geometry assertion.
+   - PlanarMechanics `Fixed(phi)` and `FixedRotation(alpha)` were checked, and they do update at runtime.
+3. **World name.** Naming the PlanarMechanics world `world` instead of `planarWorld` makes OMC auto-generate a default world, with only a **warning**. Gravity overrides are then ignored, and the build helper did not inspect warnings.
+
+**Custom algebra.**
+- **Recurring pattern.** The repeated hand derivation was concentrated in one pattern: projecting the contact normal from prismatic cut forces (4/8 tasks), and feeding it as a normalized load into an MSL `Brake` (3/8).
+- **Initial poses.** A few initial poses were derived by hand from problem coordinates where native initial equations could have solved them.
+- **Everything else** was legitimate author choice: SI values for symbolic statements, brackets, horizons, and closed-form oracles used only in the analysis.
+
+**Script-level friction (not revisions):**
+- Absolute tolerances tighter than the integration accuracy, in six tasks.
+- `energy_ledger` requires `rope_power_tol` even when the model has no ropes.
+- `build_models(visuals=...)` reads a tuple as present/absent lists.
+
+**Actions:**
+- `build_models` fails closed on an auto-generated inner world.
+- The cookbook gains rules for runtime-swept MultiBody angles and for overrides with a dependent-geometry witness.
+- `BoxView.phi` is documented or made consistent.
+- The small helper defaults are fixed.
+- A guide-normal and load-dependent-friction adapter is under consideration for the recurring pattern.
+
+**Caveats:**
+- n = 8, with one model family, the same family that co-authored the cookbook.
+- The problems are standard textbook exercises.
+- These mechanics tasks touch more API surface than Pilot 4's single-domain tasks, so the two pilots are not a controlled comparison.
+
 ## Freeze hashes (SHA-256)
 ```
 bc7080a1160f4fe8375b632f694d661b11c246a093df7848317cf6e1a2900826  PILOT-PROBLEMS.md
