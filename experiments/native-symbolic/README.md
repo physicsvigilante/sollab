@@ -1,6 +1,6 @@
 ﻿# Native symbolic extraction
 
-OpenModelica 1.28.0-dev.2213 (gc3316fef06), MSL 4.1.0 and PlanarMechanics 1.7.0 on Windows. OpenModelica 1.27.1 was unavailable in this workspace and has no qualification result here.
+OpenModelica 1.28.0-dev.2213 (gc3316fef06), MSL 4.1.0 and PlanarMechanics 1.7.0 on Windows; the table reports this runtime. Coordinator qualification on OpenModelica 1.27.1 (`SOLLAB_OMHOME` pointing at a 1.27.1 install) reproduced every refusal and admitted case: rate errors at most 1.61e-15, trajectory errors at most 2.07e-7 and identical frequencies.
 
 ## Route comparison
 

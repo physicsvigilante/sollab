@@ -281,7 +281,7 @@ acceleration = system.relation("body.a")
 
 Set the rates to zero for static conditions. For small oscillations, use the imaginary parts of eigenvalues of the Jacobian at an admissible equilibrium. Evaluate `system.nonzero` at parameter points and use native initialization and simulation to check the physical branch and parameter validity. A requested parameter must be an independent changeable Real parameter and survive in the regular model equations.
 
-The prototype supports smooth autonomous scalar-real simulation equations, including explicitly solvable linear torn blocks with up to two tear variables. It refuses events, active friction mode logic, lookup tables, external calls, unsupported runtime guards, unresolved bindings and folded or unused parameter requests. The validation covers MSL spring–mass and RLC plus PlanarMechanics single and double pendulums on 1.28-dev. The cart–pendulum's calculated vector binding and the guarded rope case are explicit refusals. See the [validation ladder and export comparison](../experiments/native-symbolic/README.md).
+The prototype supports smooth autonomous scalar-real simulation equations, including explicitly solvable linear torn blocks with up to two tear variables. It refuses events, active friction mode logic, lookup tables, external calls, unsupported runtime guards, unresolved bindings and folded or unused parameter requests. The validation covers MSL spring–mass and RLC plus PlanarMechanics single and double pendulums on 1.28-dev and 1.27.1. The cart–pendulum's calculated vector binding and the guarded rope case are explicit refusals. See the [validation ladder and export comparison](../experiments/native-symbolic/README.md).
 
 ## 10. Energy, power and heat accounting
 
