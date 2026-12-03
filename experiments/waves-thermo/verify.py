@@ -27,7 +27,9 @@ from native_run import build_models
 from sollab_analysis import energy_ledger, export_energy_instance, mode_shape, open_model, operating_point, spectrum
 
 R_GAS = 8.314462618
-SIM_WAVES_DEFAULT = REPO.parents[1] / "sollab-mechsb-collab" / "explore" / "sibling-repos" / "sim_waves" / "engine"
+# Optional external oracle: a local clone of physicsvigilante/sim_waves beside this repository,
+# or SOLLAB_SIM_WAVES_ENGINE pointing at its engine/ folder. Without it, the closed form is used.
+SIM_WAVES_DEFAULT = REPO.parent / "sim_waves" / "engine"
 
 
 def _zero_param_in_mat(src: Path, dst: Path, var_name: str):
@@ -282,8 +284,44 @@ end UnlistedArray;
     print(f"  [PASS] MatchedTermination (Z0=1.0): absorbed={100*absorbed_frac:.3f}% of W_in={led_mt.work[-1]:.4e} J, res={np.max(np.abs(led_mt.residual)):.2e} J")
 
     # (e) TwoSegmentString cross-checked against external sim_waves SymPy engine (from clone, not vendored)
+    # Junction-node modes: each segment alone is fixed-fixed, f = n*c/(2L) with c = sqrt(T/mu).
+    f_node_closed = 1 * np.sqrt(100.0 / 0.01) / (2 * 0.5)  # also 2 * sqrt(100 / 0.04) / (2 * 0.5); 100 Hz
     sim_waves_path = Path(os.environ.get("SOLLAB_SIM_WAVES_ENGINE", str(SIM_WAVES_DEFAULT)))
-    assert sim_waves_path.is_dir(), f"Expected external sim_waves engine at {sim_waves_path}"
+    if not sim_waves_path.is_dir():
+        print(f"  [SKIP] external sim_waves oracle not found at {sim_waves_path}; using closed form "
+              f"{f_node_closed:.1f} Hz (set SOLLAB_SIM_WAVES_ENGINE to enable)")
+        f_node1_sw = f_node_closed
+    else:
+        f_node1_sw = _sim_waves_node_frequency(sim_waves_path)
+        assert f_node1_sw == f_node_closed
+
+    # Exact closed-form lowest moving-junction continuum mode: cot(theta) + 2*cot(2*theta) = 0 => tan(theta) = sqrt(2)
+    f1_moving_cont = (100.0 / np.pi) * np.arctan(np.sqrt(2.0))  # 30.408672 Hz
+    errs_node = []
+    for n_seg in (16, 32):
+        short = f"TwoSeg_N{n_seg}"
+        wrap = out / f"{short}.mo"
+        wrap.write_text(f"model {short}\n  extends LumpedString.TwoSegmentString(N1 = {n_seg}, N2 = {2 * n_seg});\nend {short};\n", encoding="utf8")
+        with open_model(short, [mo, wrap], out / "omc") as m:
+            op = operating_point(m, {})
+            spec = spectrum(op)
+            pairs = sorted([(z.imag / (2 * np.pi), vec) for z, vec in zip(spec.values, spec.vectors.T) if z.imag > 1e-6],
+                           key=lambda x: x[0])
+            # Lowest mode moves the junction (~30.41 Hz); the 100 Hz mode has a node at the junction.
+            f_mode1 = pairs[0][0]
+            f_mode_node, vec_node = min(pairs, key=lambda p: abs(p[0] - f_node1_sw))
+            j_idx = op.states.index("junction.s")
+            j_rel = abs(vec_node[j_idx]) / float(np.max(np.abs(vec_node)))
+            assert j_rel < 1e-10, f"Expected node at junction for 100 Hz mode, got rel={j_rel}"
+            assert abs(f_mode1 - f1_moving_cont) / f1_moving_cont < 2e-3
+            errs_node.append(abs(f_mode_node - f_node1_sw) / f_node1_sw)
+            print(f"  [PASS] TwoSegmentString (N1={n_seg}, N2={2*n_seg}): f1={f_mode1:.4f} Hz (cont {f1_moving_cont:.4f}), "
+                  f"f_node={f_mode_node:.4f} Hz (oracle {f_node1_sw:.1f} Hz, err={100*errs_node[-1]:.4f}%, |u_J|/max={j_rel:.1e})")
+    assert 3.8 < errs_node[0] / errs_node[1] < 4.2, f"Expected 4x O(1/N^2) convergence on junction-node mode"
+
+
+def _sim_waves_node_frequency(sim_waves_path):
+    """Evaluate the junction-node frequencies with the external sim_waves SymPy engine (not vendored)."""
     sys.path.insert(0, str(sim_waves_path))
     from simwaves.run import evaluate as sw_evaluate
     from simwaves.scene import Scene as SwScene
@@ -309,32 +347,7 @@ end UnlistedArray;
     f_node1_sw = float(sw_obs["f_node1_s1"])
     assert f_node1_sw == float(sw_obs["f_node1_s2"]) == 100.0
     assert float(sw_obs["f_node2_s1"]) == float(sw_obs["f_node2_s2"]) == 200.0
-
-    # Exact closed-form lowest moving-junction continuum mode: cot(theta) + 2*cot(2*theta) = 0 => tan(theta) = sqrt(2)
-    f1_moving_cont = (100.0 / np.pi) * np.arctan(np.sqrt(2.0))  # 30.408672 Hz
-    errs_node = []
-    for n_seg in (16, 32):
-        short = f"TwoSeg_N{n_seg}"
-        wrap = out / f"{short}.mo"
-        wrap.write_text(f"model {short}\n  extends LumpedString.TwoSegmentString(N1 = {n_seg}, N2 = {2 * n_seg});\nend {short};\n", encoding="utf8")
-        with open_model(short, [mo, wrap], out / "omc") as m:
-            op = operating_point(m, {})
-            spec = spectrum(op)
-            pairs = sorted([(z.imag / (2 * np.pi), vec) for z, vec in zip(spec.values, spec.vectors.T) if z.imag > 1e-6],
-                           key=lambda x: x[0])
-            # Mode 1: moving junction; Mode 2 (index 1? check!): actually with c1=100, c2=50,
-            # Mode 1 ~ 61.4 Hz (moving junction), Mode 2 = 100 Hz (node at junction!)
-            f_mode1 = pairs[0][0]
-            # Find mode closest to sim_waves 100 Hz junction-node mode
-            f_mode_node, vec_node = min(pairs, key=lambda p: abs(p[0] - f_node1_sw))
-            j_idx = op.states.index("junction.s")
-            j_rel = abs(vec_node[j_idx]) / float(np.max(np.abs(vec_node)))
-            assert j_rel < 1e-10, f"Expected node at junction for 100 Hz mode, got rel={j_rel}"
-            assert abs(f_mode1 - f1_moving_cont) / f1_moving_cont < 2e-3
-            errs_node.append(abs(f_mode_node - f_node1_sw) / f_node1_sw)
-            print(f"  [PASS] TwoSegmentString (N1={n_seg}, N2={2*n_seg} vs sim_waves): f1={f_mode1:.4f} Hz (cont {f1_moving_cont:.4f}), "
-                  f"f_node={f_mode_node:.4f} Hz (sim_waves {f_node1_sw:.1f} Hz, err={100*errs_node[-1]:.4f}%, |u_J|/max={j_rel:.1e})")
-    assert 3.8 < errs_node[0] / errs_node[1] < 4.2, f"Expected 4x O(1/N^2) convergence on junction-node mode"
+    return f_node1_sw
 
 
 if __name__ == "__main__":
@@ -343,4 +356,4 @@ if __name__ == "__main__":
     check_gas_processes(scratch)
     check_phase_change(scratch)
     check_lumped_waves_and_arrays(scratch)
-    print("\nALL WAVES & THERMODYNAMICS FIXTURES, ARRAY CONTROLS, AND SIM_WAVES ORACLE CHECKS PASSED!")
+    print("\nALL WAVES & THERMODYNAMICS FIXTURES, ARRAY CONTROLS AND ORACLE CHECKS PASSED")
