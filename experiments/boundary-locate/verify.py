@@ -3,9 +3,10 @@
 Demonstrates domain-agnostic scalar bisection on:
   (a) Arm-cart friction endpoint (simulation outcome + 5-point formula conformance across mu_s);
   (b) DC-motor incline hoist stall mass (simulation outcome);
-  (c) Coupled EM oscillator Hopf stability onset R*(B) = -(B*ell)^2 / c_m
-      (spectral criterion via operating_point/spectrum, zero time simulation,
-       + 5-point formula conformance across B).
+  (c) Coupled EM oscillator linear oscillatory instability threshold (Hopf-type spectral
+      crossing under idealized active R < 0) R*(B) = -(B*ell)^2 / c_m
+      (spectral criterion via operating_point/spectrum with declared neutral cal.T,
+       zero time simulation, + 5-point formula conformance across B).
 
 Run from the repo root (optional scratch dir argument):
   python experiments/boundary-locate/verify.py [scratch_dir]
@@ -86,7 +87,7 @@ def check_dcmotor_stall(out):
 
 
 def check_spectral_hopf_onset(out):
-    print("\n=== (c) Coupled EM oscillator Hopf onset: spectral criterion (zero time sim) ===")
+    print("\n=== (c) Coupled EM oscillator linear oscillatory instability threshold (Hopf-type spectral crossing) ===")
     # At resonance w_m = w_e = w = 4 rad/s (m=1, k_s=16, L_c=0.25, C=0.25, ell=1),
     # with mechanical damping c_m = 2.0 (gamma_m = 2.0 s^-1) and kappa = (B*ell)^2/(m*L_c) = 4*B^2:
     # For kappa < gamma_m^2 = 4.0 (B < 1.0 T), Routh-Hurwitz gives Hopf onset at
@@ -106,7 +107,8 @@ def check_spectral_hopf_onset(out):
 
             loc = locate(
                 lambda r_val, b=B_val: spectral_point(
-                    model, {"B": b, "c_m": c_m, "R": r_val, "x0": 0.0, "v0": 0.0, "vc0": 0.0, "i0": 0.0}
+                    model, {"B": b, "c_m": c_m, "R": r_val, "x0": 0.0, "v0": 0.0, "vc0": 0.0, "i0": 0.0},
+                    neutral=("cal.T",), neutral_count=1,
                 ),
                 -0.6, 0.2,
                 expect_low=is_unstable(),

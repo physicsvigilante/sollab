@@ -1,4 +1,5 @@
 """Native operating-point and trajectory analysis on the pinned Windows toolchain."""
+import ast
 import json
 import logging
 import os
@@ -42,8 +43,12 @@ def _omc_error(session, workdir, stmt=None):
 
 
 @contextmanager
-def open_model(model_name, files, workdir):
-    """Build once. files lists dependencies first and the defining .mo last."""
+def open_model(model_name, files, workdir, flags=()):
+    """Build once. files lists dependencies first and the defining .mo last.
+
+    flags are extra OMC command-line options applied before the build, for example
+    "--maxSizeLinearization=2000" for chains with more than 500 states.
+    """
     workdir = Path(workdir).resolve()
     workdir.mkdir(parents=True, exist_ok=True)
     build = tempfile.mkdtemp(prefix=model_name.split(".")[-1] + "-", dir=workdir)
@@ -61,6 +66,8 @@ def open_model(model_name, files, workdir):
                     raise RuntimeError(f"{expr}: {_omc_error(session, build, expr)}")
             model = ModelicaSystemOMC(session=session, work_directory=build)
             model.set_command_line_options(command_line_option="-d=infoXmlOperations")
+            for flag in flags:
+                model.set_command_line_options(command_line_option=flag)
             model_file = Path(files[-1]).resolve()
             try:
                 model.model(model_name=model_name, model_file=model_file)
@@ -76,6 +83,7 @@ def open_model(model_name, files, workdir):
                 if err:
                     raise RuntimeError(f"Failed to build {model_name}:\n{err}") from exc
                 raise
+            model._sollab_baseline = dict(model.getParameters())
             yield model
         finally:
             session.sendExpression("quit()")
@@ -109,8 +117,15 @@ def phase_transfer(run, bindings, *, atol):
 
 
 def operating_point(model, params, observables=(), must_be_zero=(), log_check=True):
-    """Run serially per model. OMPython retains previous parameter overrides."""
+    """Run serially per model, resetting overrides to the open_model baseline before applying params."""
     mat = model.getWorkDirectory() / f"point-{uuid4().hex}.mat"
+    baseline = getattr(model, "_sollab_baseline", None)
+    if baseline is not None:
+        if hasattr(model, "_params") and hasattr(model, "_override_variables"):
+            model._params.update(baseline)
+            model._override_variables.clear()
+        else:
+            model.setParameters(**baseline)
     if params:
         model.setParameters(**params)
     logger = logging.getLogger("OMPython.model_execution")
@@ -121,6 +136,12 @@ def operating_point(model, params, observables=(), must_be_zero=(), log_check=Tr
         logger.setLevel(logging.DEBUG)
         try:
             result = model.linearize(lintime=0, simargs={"r": mat.as_posix()})
+        except Exception as exc:
+            native = log.read_text(encoding="utf8") if log.exists() else ""
+            if "maxSizeLinearization" in native:
+                raise ValueError("System too big to linearize: rebuild with "
+                                 "open_model(..., flags=('--maxSizeLinearization=<n>',))") from exc
+            raise
         finally:
             logger.removeHandler(handler)
             logger.setLevel(level)
@@ -184,7 +205,10 @@ def operating_point(model, params, observables=(), must_be_zero=(), log_check=Tr
 def spectrum(op, zero_tol=1e-8):
     """One row per eigenpair, in NumPy order. Dominance uses raw state units."""
     values, vectors = np.linalg.eig(op.A)
-    np.testing.assert_allclose(op.A @ vectors, vectors * values, atol=1e-8, rtol=1e-7)
+    # Backward-error check scaled by ||A||: float64 eig residuals grow as eps*||A||, which
+    # matters for stiff chains (||A|| ~ 1e8) whose rigid-body mode gets no help from rtol.
+    atol = max(1e-8, 64 * np.finfo(float).eps * np.linalg.norm(op.A))
+    np.testing.assert_allclose(op.A @ vectors, vectors * values, atol=atol, rtol=1e-7)
     table = []
     for value, vector in zip(values, vectors.T):
         zero = abs(value) <= zero_tol
@@ -194,11 +218,13 @@ def spectrum(op, zero_tol=1e-8):
 
 
 def mode_shape(op, mode, coords, reference):
-    """Project a full right eigenvector; keep complex relative phases."""
+    """Project a full right eigenvector onto coords; normalize by reference in coords' own units."""
     ref = mode[op.states.index(reference)]
-    if abs(ref) <= 1e-12 * np.max(abs(mode)):
+    selected = np.array([mode[op.states.index(n)] for n in coords])
+    scale = max(abs(ref), float(np.max(np.abs(selected))) if selected.size else 0.0)
+    if scale == 0.0 or abs(ref) <= 1e-12 * scale:
         raise ValueError(f"Unresolved reference component {reference}")
-    return np.array([mode[op.states.index(n)] / ref for n in coords])
+    return selected / ref
 
 
 def _resolve_condition(element):
@@ -324,7 +350,7 @@ def export_energy_instance(model, class_name, path):
 
     def capture(node):
         name = node["name"]
-        items = []
+        items, connect_items = [], []
         for section in ("Equation", "InitialEquation", "Algorithm", "InitialAlgorithm"):
             count = model.sendExpression(f"get{section}Count({name})")
             if type(count) is not int or count < 0:
@@ -334,9 +360,12 @@ def export_energy_instance(model, class_name, path):
                 if not isinstance(item, str) or not item.strip():
                     raise ValueError(f"Missing {section} item {i} in {name}")
                 lines = [line.strip() for line in item.splitlines() if line.strip() and not line.lstrip().startswith("//")]
-                if section != "Equation" or not _is_connect_only(lines):
+                if section == "Equation" and _is_connect_only(lines):
+                    connect_items.append(item.strip())
+                else:
                     items.append(f"{name} {section}: {item.strip()}")
         node["assemblyStatements"] = items
+        node["connectEquations"] = connect_items
         for e in node.get("elements", []):
             if e["$kind"] == "extends":
                 capture(e["baseClass"])
@@ -410,11 +439,110 @@ def _expand_array_names(name, dims):
     return [f"{name}[{','.join(map(str, idx))}]" for idx in product(*(range(1, d + 1) for d in shape))]
 
 
-def _connected_ports(instance, components):
+def _assembly_connect_equations(node):
+    yield from node.get("connectEquations", [])
+    for element in node["elements"]:
+        if element["$kind"] == "extends":
+            yield from _assembly_connect_equations(element["baseClass"])
+
+
+def _eval_int_ast(node, env):
+    if isinstance(node, ast.Constant) and type(node.value) is int:
+        return node.value
+    if isinstance(node, ast.Name) and node.id in env:
+        return env[node.id]
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.UAdd, ast.USub)):
+        v = _eval_int_ast(node.operand, env)
+        return v if isinstance(node.op, ast.UAdd) else -v
+    if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Sub, ast.Mult)):
+        a, b = _eval_int_ast(node.left, env), _eval_int_ast(node.right, env)
+        return a + b if isinstance(node.op, ast.Add) else a - b if isinstance(node.op, ast.Sub) else a * b
+    raise ValueError(f"Unresolved integer expression: {ast.dump(node)}")
+
+
+def _eval_int_str(expr, env):
+    try:
+        tree = ast.parse(expr.strip(), mode="eval")
+    except SyntaxError as exc:
+        raise ValueError(f"Unresolved integer expression {expr!r}") from exc
+    return _eval_int_ast(tree.body, env)
+
+
+def _eval_omc_subscript(sub, env):
+    if type(sub) is int:
+        return sub
+    if isinstance(sub, str) and sub.isdigit():
+        return int(sub)
+    if isinstance(sub, dict):
+        kind = sub.get("$kind")
+        if kind == "cref" and len(sub.get("parts", [])) == 1:
+            name = sub["parts"][0]["name"]
+            if name in env:
+                return env[name]
+            raise ValueError(f"Unresolved subscript symbol {name!r}")
+        if kind == "binary_op" and sub.get("op") in ("+", "-", "*"):
+            a = _eval_omc_subscript(sub["lhs"], env)
+            b = _eval_omc_subscript(sub["rhs"], env)
+            op = sub["op"]
+            return a + b if op == "+" else a - b if op == "-" else a * b
+        if kind == "unary_op" and sub.get("op") in ("+", "-"):
+            v = _eval_omc_subscript(sub["operand"], env)
+            return v if sub["op"] == "+" else -v
+    raise ValueError(f"Unresolved symbolic subscript {sub!r}")
+
+
+def _subscript_symbols(sub):
+    if isinstance(sub, dict):
+        if sub.get("$kind") == "cref" and len(sub.get("parts", [])) == 1:
+            return {sub["parts"][0]["name"]}
+        out = set()
+        for k in ("lhs", "rhs", "operand"):
+            if k in sub:
+                out |= _subscript_symbols(sub[k])
+        return out
+    return set()
+
+
+def _loop_ranges_for_ports(instance, param_env):
+    """Collect resolved for-loop iteration environments per (component_base, port) from connectEquations."""
+    per_port = defaultdict(list)
+    for block in _assembly_connect_equations(instance):
+        stack = []
+        for raw in block.splitlines():
+            line = raw.strip()
+            if not line or line.startswith("//"):
+                continue
+            m_for = re.fullmatch(r"for\s+([A-Za-z_]\w*)\s+in\s+(.+):(.+)\s+loop", line)
+            if m_for:
+                var, lo_s, hi_s = m_for.group(1), m_for.group(2), m_for.group(3)
+                try:
+                    lo, hi = _eval_int_str(lo_s, param_env), _eval_int_str(hi_s, param_env)
+                except ValueError as exc:
+                    raise ValueError(f"Unresolved connection loop range 'for {var} in {lo_s}:{hi_s}'") from exc
+                stack.append((var, range(lo, hi + 1)))
+            elif line == "end for;":
+                if not stack:
+                    raise ValueError("Unbalanced 'end for;' in connectEquations")
+                stack.pop()
+            elif stack and line.startswith("connect("):
+                for base, port in re.findall(r"([A-Za-z_]\w*)\s*\[[^\]]+\]\s*\.\s*([A-Za-z_]\w*)", line):
+                    per_port[(base, port)].append(tuple(stack))
+    return per_port
+
+
+def _connected_ports(instance, components, read_param=None):
+    param_env = {}
+    for e in _assembly_elements(instance):
+        if e.get("prefixes", {}).get("variability") in ("parameter", "constant"):
+            b = e.get("value", {}).get("binding")
+            if type(b) is int:
+                param_env[e["name"]] = b
+            elif read_param is not None:
+                val = read_param(e["name"])
+                if val is not None:
+                    param_env[e["name"]] = val
+    loop_map = _loop_ranges_for_ports(instance, param_env)
     ports = set()
-    by_base = defaultdict(list)
-    for cname in components:
-        by_base[cname.split("[", 1)[0]].append(cname)
     for conn in _assembly_connections(instance):
         for side in ("lhs", "rhs"):
             parts = conn[side]["parts"]
@@ -424,11 +552,27 @@ def _connected_ports(instance, components):
             subs = head.get("subscripts")
             if not subs:
                 ports.add((head["name"], port))
-            elif all(isinstance(s, int) or (isinstance(s, str) and s.isdigit()) for s in subs):
-                ports.add((f"{head['name']}[{','.join(map(str, subs))}]", port))
-            else:
-                for cname in by_base.get(head["name"], ()):
-                    ports.add((cname, port))
+                continue
+            free = set().union(*(_subscript_symbols(s) for s in subs)) - set(param_env)
+            if not free:
+                idxs = [_eval_omc_subscript(s, param_env) for s in subs]
+                ports.add((f"{head['name']}[{','.join(map(str, idxs))}]", port))
+                continue
+            loop_stacks = loop_map.get((head["name"], port))
+            if not loop_stacks:
+                raise ValueError(f"Unresolved symbolic subscript {subs!r} on {head['name']}.{port}")
+            matched_any = False
+            for stack in loop_stacks:
+                vars_in_stack = {v for v, _ in stack}
+                if not (free <= vars_in_stack):
+                    continue
+                matched_any = True
+                for combo in product(*(rng for _, rng in stack)):
+                    env = {**param_env, **{v: val for (v, _), val in zip(stack, combo)}}
+                    idxs = [_eval_omc_subscript(s, env) for s in subs]
+                    ports.add((f"{head['name']}[{','.join(map(str, idxs))}]", port))
+            if not matched_any:
+                raise ValueError(f"Unresolved symbolic subscript {subs!r} on {head['name']}.{port}")
     return ports
 
 
@@ -508,7 +652,16 @@ def energy_ledger(result_file, instance_file, *, energy_tol, rope_power_tol, aud
                 components[inst_name] = typ
         else:
             components[e["name"]] = typ
-    connected_ports = _connected_ports(instance, components)
+    def _read_int_param(pname):
+        if pname not in index:
+            return None
+        table, row = index[pname]
+        if table != 1 or row == 0:
+            return None
+        val = float(mat["data_1"][abs(row) - 1][0] * np.sign(row))
+        return int(round(val)) if np.isfinite(val) and abs(val - round(val)) < 1e-12 else None
+
+    connected_ports = _connected_ports(instance, components, read_param=_read_int_param)
     worlds = [n for n, typ in components.items() if typ["name"] == world_class]
     mb_worlds = [n for n, typ in components.items() if typ["name"] == mb_world_class]
     mb_gravity_modes = {}

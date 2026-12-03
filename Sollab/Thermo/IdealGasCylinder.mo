@@ -2,7 +2,7 @@
 // Commit: 991c4d0eb2d5a28ac0d806ed586ebd84b787c534
 // Source repository has no LICENSE file; reused under Sollab's BSD-3-Clause license
 // with the copyright holder's permission (2026-12-03). See docs/REUSE-AND-ATTRIBUTION.md.
-// Adaptation: package namespace changed to Sollab.Thermo.
+// Adaptation: package namespace changed to Sollab.Thermo; u and V nominals scaled from V_0 and A.
 within Sollab.Thermo;
 model IdealGasCylinder "Sealed ideal gas with two moving translational boundaries"
   Modelica.Mechanics.Translational.Interfaces.Flange_a flange_a;
@@ -22,8 +22,8 @@ model IdealGasCylinder "Sealed ideal gas with two moving translational boundarie
   parameter Modelica.Units.SI.Temperature T_min = 1.0;
   parameter Modelica.Units.SI.Temperature T_max = 1e4;
 
-  Modelica.Units.SI.Position u;
-  Modelica.Units.SI.Volume V;
+  Modelica.Units.SI.Position u(nominal = V_0 / A) "Piston travel; nominal scaled to the cylinder";
+  Modelica.Units.SI.Volume V(nominal = V_0) "Gas volume; nominal scaled to the cylinder";
   Modelica.Units.SI.AbsolutePressure p;
   Modelica.Units.SI.Temperature T;
   Modelica.Units.SI.Force F "Force exerted by the gas on the piston";

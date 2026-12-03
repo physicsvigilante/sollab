@@ -65,7 +65,7 @@ package LumpedString "1-D lumped continuum chains (native Mass/Spring arrays): s
     parameter SI.TranslationalDampingConstant d_end = 1.0 "End damper (matched Z0 = sqrt(T*mu) = 1.0 N*s/m)";
     parameter SI.Force F_amp = 1.0;
     parameter SI.Time t_pulse = 0.004;
-    final parameter SI.Length dx = L / N;
+    final parameter SI.Length dx = L / (N - 1) "N endpoint-inclusive nodes span N-1 segments of total length L";
     final parameter SI.Mass m_cell = mu * dx;
     final parameter SI.TranslationalSpringConstant k_cell = T / dx;
 

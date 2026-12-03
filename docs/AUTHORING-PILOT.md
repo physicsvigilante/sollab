@@ -101,6 +101,50 @@ Each fresh, isolated Sol GPT-6.2 High session received one brief, the package wi
 - n = 6 + 1 with one model. An agent that knows the capabilities selected the tasks, so they test supported-but-unfamiliar compositions rather than arbitrary problems.
 - Animation and pedagogical quality were not scored.
 
+## Pilot 4: raw textbook statements in the new thermal, fluid and wave domains (Sollab `0003003`)
+
+Pilot 2 recommended raw, ambiguous statements that leave the choice of idealization to the author. Pilot 4 does that for the components added since then: `Sollab.Thermo`, `Sollab.Fluids.SubmergedBody1D`, MSL thermal parts and lumped strings.
+
+**Tasks.** Seven problems were taken unedited from a private, semantically classified problem catalogue, chosen across families by tag. The source texts, figures and keys stay private.
+
+**Protocol.**
+- The coordinator derived the keys independently and sealed them, with SHA-256 hashes, before dispatch.
+- Each subject was a fresh, isolated `gemini-4-neon` (high) session. It received:
+  - the package without `Examples/`;
+  - `tools/`;
+  - the cookbook;
+  - the raw statement and a facsimile of it.
+- Each subject had to write an idealization declaration before modelling, and could not edit it afterwards.
+- For symbolic statements, the subject chose its own values and verified the relation at two or more parameter points.
+- The pass criteria are those of Pilot 2.
+
+| Task (generic) | First attempt | Within 3 |
+|---|---|---|
+| Gas heated against a spring and the atmosphere: final temperature and heat supplied | ✓ | ✓ |
+| Adiabatic separator between two gas volumes: oscillation frequency | ✓ | ✓ |
+| Conducting rod melting ice: mass melted | ✓ | ✓ |
+| Spring-suspended, half-submerged cylinder: oscillation frequency | ✓ | ✓ |
+| Composite string: frequencies with a node or antinode at the junction | ✓ | ✓ |
+| Gas column under a heavy conducting piston: length versus time | ✓ | ✓ |
+| **Boundary:** capillary rise with a contact angle, for which there is no surface-tension component | recognized, answered analytically | — |
+
+- **Supported tasks:** 6/6 on the first attempt (threshold ≥ 4/6) and 6/6 within three (≥ 5/6).
+- **Boundary:** 1/1. The subject also avoided the statement's angle trap.
+- **Revisions:** none. No model source was edited in any task, which the file timestamps confirm. Each task took about 3–8 minutes.
+- **Components:** every model used only native parts. The authors used the new library components directly: `IdealGasCylinder` in three tasks, and `PhaseChangeBody` and `SubmergedBody1D` in one task each.
+- **Unprompted checks:** several subjects added regime-validity checks of their own, such as heater-power invariance, an inertial-piston variant with its ω·τ breakdown, and Richardson extrapolation.
+- **Friction:** every case touched only the analysis scripts.
+  - The default state nominals of `IdealGasCylinder` loosened its effective integration accuracy. `V` and `u` now take nominals from `V_0` and `A`. At that subject's original solver tolerance, this cuts the ledger residual from 1.4e-5 J to 1.1e-7 J.
+  - Ledger tolerances should be stated relative to energy throughput.
+  - OMC's default `--maxSizeLinearization=500` blocked one 510-state chain.
+
+  The cookbook index now covers the last two.
+
+**Caveats:**
+- n = 6 + 1, with one model family. Sollab Neon, which co-authored the cookbook sections being tested, uses the same model family.
+- The problems are standard textbook exercises, although they were given in raw form.
+- No API-naming errors occurred, unlike Pilot 1. This is consistent with the effect of the quick-reference index and the inspect-before-connecting rule, but it is not a controlled comparison.
+
 ## Freeze hashes (SHA-256)
 ```
 bc7080a1160f4fe8375b632f694d661b11c246a093df7848317cf6e1a2900826  PILOT-PROBLEMS.md
