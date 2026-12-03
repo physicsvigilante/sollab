@@ -7,6 +7,7 @@ import re
 import tempfile
 from collections import defaultdict
 from contextlib import closing, contextmanager
+from fractions import Fraction
 from itertools import product
 from pathlib import Path
 from types import SimpleNamespace
@@ -304,6 +305,7 @@ stores = frozenset({
     trans + "Components.Spring", rot + "Components.Spring",
     trans + "Components.ElastoGap",
     elec + "Basic.Capacitor", elec + "Basic.Inductor",
+    elec + "Basic.Transformer",
     therm + "Components.HeatCapacitor",
     "Sollab.Thermo.IdealGasCylinder", "Sollab.Thermo.PhaseChangeBody",
     "Sollab.Fluids.SubmergedBody1D",
@@ -767,6 +769,17 @@ def energy_ledger(result_file, instance_file, *, energy_tol, rope_power_tol=None
                 if np.ptp(coeff) != 0 or np.any(coeff < 0):
                     raise ValueError(f"Invalid or time-varying {param} for {name}")
                 electrical += .5 * coeff * v(state)**2
+            elif cls == elec + "Basic.Transformer":
+                l1, l2, mutual = v("L1"), v("L2"), v("M")
+                if any(np.ptp(coeff) != 0 for coeff in (l1, l2, mutual)):
+                    raise ValueError(f"Time-varying transformer inductance for {name}")
+                # Compare the stored parameter values without squaring in floating point.
+                a, b, m = (Fraction(float(np.ravel(coeff)[0])) for coeff in (l1, l2, mutual))
+                if a < 0 or b < 0 or m**2 > a * b:
+                    raise ValueError(f"Transformer inductance matrix is not positive semidefinite for {name}")
+                # MSL FourPin defines both winding currents entering their positive pins.
+                i1, i2 = v("i1"), v("i2")
+                electrical += .5 * (l1 * i1**2 + 2 * mutual * i1 * i2 + l2 * i2**2)
             elif cls == therm + "Components.HeatCapacitor":
                 cap = v("C")
                 if np.ptp(cap) != 0 or np.any(cap < 0):

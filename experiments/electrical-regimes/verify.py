@@ -16,8 +16,8 @@ from native_run import build_models
 from sollab_analysis import energy_ledger, export_energy_instance, open_model
 
 TRAJECTORY_TOL = 2e-6
-ENERGY_TOL = 2e-5          # hand-assembled ledger (CoupledCoils only: MSL Transformer is outside energy_ledger)
 NATIVE_ENERGY_TOL = 1e-6   # Sollab energy_ledger, relative to the supplied work
+COIL_ENERGY_TOL = 2e-5     # Sampled power quadrature near the short leakage time scale
 
 
 def relative_error(actual, expected, scale=None):
@@ -27,26 +27,17 @@ def relative_error(actual, expected, scale=None):
     return np.max(np.abs(actual - expected)) / scale
 
 
-def ledger(time, supplied, dissipated, stored):
-    """Close energy against integrated native port powers on the native grid."""
-    source = cumulative_trapezoid(supplied, time, initial=0)
-    loss = cumulative_trapezoid(dissipated, time, initial=0)
-    error = relative_error(stored - stored[0] + loss, source)
-    assert error < ENERGY_TOL, error
-    return error
-
-
 def parameter(run, name):
     """Read a parameter from the native result so oracles cannot drift from the .mo file."""
     return float(np.atleast_1d(run.read(name))[0])
 
 
-def native_ledger(run, instance, audited=()):
+def native_ledger(run, instance, audited=(), tolerance=NATIVE_ENERGY_TOL):
     """Close energy with Sollab's audited energy_ledger; tolerance relative to supplied work."""
     supplied = -run.read("supply.v") * run.read("supply.i")
     scale = np.max(np.abs(cumulative_trapezoid(supplied, run.time, initial=0)))
     assert scale > 0
-    result = energy_ledger(run.mat, instance, energy_tol=NATIVE_ENERGY_TOL * scale,
+    result = energy_ledger(run.mat, instance, energy_tol=tolerance * scale,
                            audited_equations=audited)
     return np.max(np.abs(result.residual)) / scale
 
@@ -74,13 +65,12 @@ def electrothermal(build, instance):
               f"trajectory={error:.2e}, energy={ledger_error:.2e}")
 
 
-def coupled_coils(build):
+def coupled_coils(build, instance):
     for coupling in (0.0, 0.6, 0.95, 0.999):
         run = build.run(f"coupling-{coupling}", model="CoupledCoils", params={"k": coupling})
         resistance = np.diag([parameter(run, "Rp"), parameter(run, "Rs")])
         voltage = np.array([parameter(run, "V"), 0.0])
-        lp, ls = parameter(run, "Lp"), parameter(run, "Ls")
-        mutual = coupling * np.sqrt(lp * ls)
+        lp, ls, mutual = (parameter(run, f"coils.{name}") for name in ("L1", "L2", "M"))
         inductance = np.array([[lp, mutual], [mutual, ls]])
         oracle = solve_ivp(lambda _, current: np.linalg.solve(inductance, voltage - resistance @ current),
                            (0, run.time[-1]), [0.0, 0.0], method="Radau", dense_output=True,
@@ -96,9 +86,7 @@ def coupled_coils(build):
             assert np.max(np.abs(native[1])) < TRAJECTORY_TOL * scale
         else:
             assert np.min(native[1]) < 0
-        stored = 0.5 * np.sum(native * (inductance @ native), axis=0)
-        losses = read("primary.v") * read("primary.i") + read("secondary.v") * read("secondary.i")
-        ledger_error = ledger(run.time, -read("supply.v") * read("supply.i"), losses, stored)
+        ledger_error = native_ledger(run, instance, tolerance=COIL_ENERGY_TOL)
         print(f"k={coupling:g}: secondary peak={-np.min(native[1]):.6f} A, "
               f"cond(L)={np.linalg.cond(inductance):.3g}, trajectory={error:.2e}, energy={ledger_error:.2e}")
 
@@ -154,11 +142,11 @@ def main():
         build = build_models(names, [HERE / f"{name}.mo" for name in names],
                              out=scratch, stop=6.0, intervals=12000)
         instances = {}
-        for name in ("ElectrothermalFeedback", "DielectricLimit"):
+        for name in names:
             with open_model(name, [HERE / f"{name}.mo"], Path(scratch) / f"omc-{name}") as model:
                 instances[name] = export_energy_instance(model, name, Path(scratch) / f"{name}.instance.json")
         electrothermal(build, instances["ElectrothermalFeedback"])
-        coupled_coils(build)
+        coupled_coils(build, instances["CoupledCoils"])
         dielectric(build, instances["DielectricLimit"])
 
 
