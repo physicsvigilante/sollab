@@ -280,6 +280,7 @@ stores = frozenset({
     elec + "Basic.Capacitor", elec + "Basic.Inductor",
     therm + "Components.HeatCapacitor",
     "Sollab.Thermo.IdealGasCylinder", "Sollab.Thermo.PhaseChangeBody",
+    "Sollab.Fluids.SubmergedBody1D",
 })
 sources = {
     trans + "Sources.Force": "translational",
@@ -619,6 +620,20 @@ def energy_ledger(result_file, instance_file, *, energy_tol, rope_power_tol, aud
             elif cls == "Sollab.Thermo.PhaseChangeBody":
                 enth = np.broadcast_to(v("H"), time.shape)
                 thermal += enth - enth[0]
+            elif cls == "Sollab.Fluids.SubmergedBody1D":
+                m_val, rho_val, a_val, h_val = v("m"), v("rho_f"), v("A"), v("h")
+                geff_val, lam_val, z0_val = v("g_eff"), v("lambda"), v("surfaceZ0")
+                if (any(np.ptp(x) != 0 for x in (m_val, rho_val, a_val, h_val, geff_val, lam_val, z0_val))
+                        or any(np.any(x <= 0) for x in (m_val, rho_val, a_val, h_val, geff_val, lam_val))):
+                    raise ValueError(f"Invalid or time-varying parameters for {name}")
+                z_val = np.broadcast_to(v("z"), time.shape)
+                vel_val = np.broadcast_to(v("v"), time.shape)
+                draft_val = np.broadcast_to(v("draft"), time.shape)
+                z_full = z0_val - lam_val * h_val
+                kinetic += .5 * m_val * vel_val**2
+                gravity += (m_val * geff_val * z_val
+                            + .5 * rho_val * geff_val * a_val * lam_val * draft_val**2
+                            + rho_val * geff_val * a_val * h_val * np.maximum(0., z_full - z_val))
         if cls in dissipators:
             handled = True
             p_field = dissipators[cls]
