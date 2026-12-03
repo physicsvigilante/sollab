@@ -576,17 +576,21 @@ def _connected_ports(instance, components, read_param=None):
     return ports
 
 
-def energy_ledger(result_file, instance_file, *, energy_tol, rope_power_tol, audited_equations=()):
+def energy_ledger(result_file, instance_file, *, energy_tol, rope_power_tol=None, audited_equations=()):
     """Role-based multi-domain energy ledger [J] on the native event grid. See cookbook §§10, 16–17.
 
     Pair an unfiltered OMC MAT with export_energy_instance output from the same build.
     Assumes an audited assembly with no custom work, storage or impact laws.
-    Tolerances are absolute, in joules and watts respectively.
+    Tolerances are absolute, in joules and watts respectively; ``rope_power_tol``
+    may be omitted when the assembly contains no ``Sollab.Ropes.PlanarRope`` and is
+    required whenever any ``PlanarRope`` is present.
     """
     from scipy.io import loadmat
 
-    if not all(np.isfinite(x) and x >= 0 for x in (energy_tol, rope_power_tol)):
-        raise ValueError("Expected finite nonnegative energy and rope power tolerances")
+    if energy_tol is None or not (np.isfinite(energy_tol) and energy_tol >= 0):
+        raise ValueError("Expected finite nonnegative energy tolerance")
+    if rope_power_tol is not None and not (np.isfinite(rope_power_tol) and rope_power_tol >= 0):
+        raise ValueError("Expected finite nonnegative rope power tolerance")
     instance = json.loads(Path(instance_file).read_bytes())
     if instance.get("restriction") not in {"model", "class", "block"} or "elements" not in instance:
         raise ValueError("Expected an OMC model instance from the simulation build")
@@ -694,6 +698,8 @@ def energy_ledger(result_file, instance_file, *, energy_tol, rope_power_tol, aud
         if cls in transducers:
             handled = True
             if cls == "Sollab.Ropes.PlanarRope":
+                if rope_power_tol is None:
+                    raise ValueError(f"rope_power_tol is required when {name} (PlanarRope) is present")
                 ropes[name] = float(np.max(np.abs(v("totalPower"))))
                 if ropes[name] > rope_power_tol:
                     raise ValueError(f"{name} net power exceeds tolerance: {ropes[name]} W")

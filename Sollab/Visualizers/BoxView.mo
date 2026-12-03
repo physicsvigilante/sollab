@@ -12,9 +12,9 @@ model BoxView
   parameter Real color[3] = {178, 86, 52} "RGB color in [0, 255]";
   parameter Real specularCoefficient = 0.35 "Surface specular reflection coefficient";
 
-  SI.Position x "World x coordinate of reference pose origin";
-  SI.Position y "World y coordinate of reference pose origin";
-  SI.Angle phi = 0.0 "In-plane orientation angle (rad) of local +x axis";
+  SI.Position x "World x coordinate of reference pose origin (unbound; bind via modifier or equation)";
+  SI.Position y "World y coordinate of reference pose origin (unbound; bind via modifier or equation)";
+  SI.Angle phi = 0.0 "In-plane orientation angle (rad) of local +x axis (default-bound to 0.0; override via component modifier, not equation)";
 
 protected
   Real c = cos(phi);
@@ -52,5 +52,9 @@ public
 </ul>
 <p>All dimensions, offsets, and orientation angles remain runtime-editable for warm
 <code>-override</code> / OMEdit <code>resimulate</code> without recompilation.</p>
+<p><strong>Binding rule:</strong> <code>phi</code> carries a default binding of <code>0.0</code>
+so horizontal boxes may omit it, whereas <code>x</code> and <code>y</code> are unbound. Always
+supply a non-zero orientation as a component modifier (<code>BoxView v(x = ..., y = ..., phi = ...)</code>);
+assigning <code>v.phi = ...</code> in an <code>equation</code> section over-determines the model.</p>
 </html>"));
 end BoxView;

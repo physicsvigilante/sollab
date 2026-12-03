@@ -9,6 +9,72 @@ from scipy.io import loadmat
 
 from native_toolchain import OM, PM, REPO, environment, require_effective_overrides, require_overrides_applied
 
+_AUTO_INNER_RE = re.compile(
+    r"An inner declaration for outer component\b[^\r\n]*could not be found and was automatically generated",
+    re.IGNORECASE,
+)
+
+
+def _is_str_collection(obj):
+    return (
+        not isinstance(obj, (str, bytes, dict))
+        and hasattr(obj, "__iter__")
+        and all(isinstance(x, str) for x in obj)
+    )
+
+
+def _unpack_visual_spec(spec):
+    """Unpack visuals spec into (present, absent) identifier sets.
+
+    Accepts any non-string iterable of ident strings as present-only (including
+    tuples of strings like ``("a", "b")``), or a 2-tuple ``(present, absent)``
+    of iterables of ident strings.
+    """
+    if isinstance(spec, (str, bytes, dict)) or not hasattr(spec, "__iter__"):
+        raise TypeError(
+            f"visuals spec must be an iterable of ident strings or a (present, absent) pair, got {spec!r}"
+        )
+    items = list(spec)
+    if isinstance(spec, tuple) and len(items) == 2 and all(_is_str_collection(part) for part in items):
+        return set(items[0]), set(items[1])
+    if all(isinstance(x, str) for x in items):
+        return set(items), set()
+    raise ValueError(
+        f"Invalid or ambiguous visuals spec {spec!r}; pass an iterable of ident strings "
+        "or a (present, absent) 2-tuple of iterables of ident strings"
+    )
+
+
+def _check_witnesses(witness, params, read, label):
+    if not witness:
+        return
+    if not hasattr(witness, "items"):
+        raise TypeError(f"{label}: witness must be a mapping from observable name to witness spec")
+    p_map = dict(params or {})
+    for obs, spec in witness.items():
+        if callable(spec):
+            out = spec(p_map)
+            if not (isinstance(out, tuple) and len(out) == 2):
+                raise TypeError(f"{label}: witness callable for {obs!r} must return (expected, tol)")
+            expected, tol = out
+        elif isinstance(spec, tuple) and len(spec) == 2 and callable(spec[0]):
+            expected, tol = spec[0](p_map), spec[1]
+        else:
+            raise TypeError(
+                f"{label}: witness for {obs!r} must be callable(params) -> (expected, tol) or (callable, tol)"
+            )
+        if not (np.isfinite(expected) and np.isfinite(tol) and tol >= 0):
+            raise ValueError(
+                f"{label}: witness for {obs!r} requires finite expected and tol >= 0, got ({expected!r}, {tol!r})"
+            )
+        actual = float(read(obs)[0])
+        if not np.isfinite(actual) or abs(actual - expected) > tol:
+            raise AssertionError(
+                f"{label}: witness {obs!r} at t0={actual:.12g} != expected {expected:.12g} "
+                f"(|diff|={abs(actual - expected):.3e} > tol={tol:g}); "
+                "parameter override may have been folded at compile time"
+            )
+
 
 @dataclass(frozen=True)
 class RunResult:
@@ -49,7 +115,7 @@ class NativeBuild:
         self.out, self.env, self.prefixes, self.stop, self.step = out, env, prefixes, float(stop), float(step)
 
     def run(self, label, *, model=None, params=None, observables=(), event=None,
-            init_refusal=False, allow_fail=False, timeout=60):
+            init_refusal=False, allow_fail=False, witness=None, timeout=60):
         mat = self.out / f"{label}.mat"
         log_path = mat.with_suffix(".log")
         mat.unlink(missing_ok=True)
@@ -77,6 +143,7 @@ class NativeBuild:
         else:
             assert reason is None, f"{label}: unexpected termination {reason!r}"
             _check_grid(time, self.stop, self.step, label)
+        _check_witnesses(witness, params, read, label)
         data = {k: read(k) for k in observables}
         assert all(np.isfinite(v).all() for v in data.values()), f"{label}: nonfinite observable"
         return RunResult(time, data, reason, float(time[-1]), at_init, log, mat, proc.returncode, read)
@@ -90,10 +157,13 @@ def build_models(models, sources, *, out=None, prefix="sollab-", stop=1.0, inter
     env = environment(); env.update(TMP=str(out), TEMP=str(out))
     specs = [(models, models)] if isinstance(models, str) else [(m, m) if isinstance(m, str) else m for m in models]
     prefixes = [n for _, n in specs]
+    visual_map = {} if visuals is None else (visuals if isinstance(visuals, dict) else {prefixes[0]: visuals})
+    visual_checks = {p: _unpack_visual_spec(spec) for p, spec in visual_map.items()}
+    want_visxml = bool(visxml or visual_checks)
     for p in prefixes:
         for suffix in (".exe", "_init.xml", "_info.json", "_visual.xml"):
             (out / f"{p}{suffix}").unlink(missing_ok=True)
-    cmds = (['setCommandLineOptions("-d=visxml");'] if visxml or visuals else []) + ['loadModel(Modelica,{"4.1.0"});']
+    cmds = (['setCommandLineOptions("-d=visxml");'] if want_visxml else []) + ['loadModel(Modelica,{"4.1.0"});']
     cmds += [f'loadFile("{Path(s).resolve().as_posix()}");' for s in (PM, REPO / "Sollab/package.mo", *sources)] + list(extra_mos)
     cmds += [f'buildModel({c},stopTime={stop:.17g},numberOfIntervals={intervals},tolerance={tol:.17g},outputFormat="mat"'
              + (f',fileNamePrefix="{n}"' if n != c else "") + ");" for c, n in specs]
@@ -101,6 +171,13 @@ def build_models(models, sources, *, out=None, prefix="sollab-", stop=1.0, inter
     proc = subprocess.run([OM / "bin/omc.exe", "build.mos"], cwd=out, env=env, capture_output=True, text=True, timeout=timeout)
     log = proc.stdout + proc.stderr; (out / "build.log").write_text(log, encoding="utf8")
     assert proc.returncode == 0, log
+    auto_inners = _AUTO_INNER_RE.findall(log)
+    if auto_inners:
+        raise RuntimeError(
+            "OMC auto-generated a missing inner component (check world instance name, e.g. "
+            "`inner PlanarMechanics.PlanarWorld planarWorld;` or `inner Modelica.Mechanics.MultiBody.World world;`):\n"
+            + "\n".join(dict.fromkeys(auto_inners))
+        )
     build_pairs = re.findall(r'\{\s*"([^"]*)"\s*,\s*"([^"]*)"\s*\}', proc.stdout)
     assert len(build_pairs) >= len(specs) and all(a and b for a, b in build_pairs[-len(specs):]), (
         f"buildModel returned empty result(s): {build_pairs[-len(specs):]!r}\n{log}"
@@ -108,12 +185,11 @@ def build_models(models, sources, *, out=None, prefix="sollab-", stop=1.0, inter
     for p in prefixes:
         for suffix in (".exe", "_init.xml", "_info.json"):
             assert (out / f"{p}{suffix}").is_file(), f"Missing fresh build artifact {p}{suffix}\n{log}"
-        if visxml or visuals:
+        if want_visxml:
             assert (out / f"{p}_visual.xml").is_file(), f"Missing fresh visual artifact {p}_visual.xml\n{log}"
-    for p, spec in ({prefixes[0]: visuals} if visuals and not isinstance(visuals, dict) else (visuals or {})).items():
+    for p, (present, absent) in visual_checks.items():
         objs = {n.text for n in ET.parse(out / f"{p}_visual.xml").iter("ident")}
-        present, absent = spec if isinstance(spec, tuple) else (spec, ())
-        assert set(present) <= objs and not (set(absent) & objs), f"{p}: visual objects mismatch"
+        assert present <= objs and not (absent & objs), f"{p}: visual objects mismatch"
     return NativeBuild(out, env, prefixes, stop, stop / intervals)
 
 

@@ -1,3 +1,4 @@
+import math
 import sys
 import tempfile
 from pathlib import Path
@@ -10,6 +11,8 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from native_run import (
     NativeBuild,
+    _check_witnesses,
+    _unpack_visual_spec,
     bracket,
     build_models,
     extract_stop_reason,
@@ -18,7 +21,7 @@ from native_run import (
     locate,
     spectral_point,
 )
-from sollab_analysis import mode_shape, operating_point
+from sollab_analysis import energy_ledger, export_energy_instance, mode_shape, open_model, operating_point
 
 
 class NativeRunTests(unittest.TestCase):
@@ -269,6 +272,216 @@ class NativeRunTests(unittest.TestCase):
             operating_point(fm, {"b": 7.0}, log_check=False)
             self.assertEqual(fm.seen[0], ({"a": "9.0", "b": "2.0"}, {"a": "9.0"}))
             self.assertEqual(fm.seen[1], ({"a": "1.0", "b": "7.0"}, {"b": "7.0"}))
+
+    def test_unpack_visual_spec_and_tuple_of_strings_in_build_models(self):
+        self.assertEqual(_unpack_visual_spec(["a", "b"]), ({"a", "b"}, set()))
+        self.assertEqual(_unpack_visual_spec(("a", "b")), ({"a", "b"}, set()))
+        self.assertEqual(_unpack_visual_spec(("a",)), ({"a"}, set()))
+        self.assertEqual(_unpack_visual_spec({"a", "b"}), ({"a", "b"}, set()))
+        self.assertEqual(_unpack_visual_spec(({"a", "b"}, {"c"})), ({"a", "b"}, {"c"}))
+        self.assertEqual(_unpack_visual_spec(({"a", "b"}, ())), ({"a", "b"}, set()))
+
+        with self.assertRaises(TypeError):
+            _unpack_visual_spec("a")
+        with self.assertRaises(ValueError):
+            _unpack_visual_spec(("a", {"b"}))
+        with self.assertRaises(ValueError):
+            _unpack_visual_spec([["a"], ["b"]])
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            out = Path(tmpdir)
+
+            def fake_omc(*args, **kwargs):
+                for suffix in (".exe", "_init.xml", "_info.json"):
+                    (out / f"Vis{suffix}").write_text("ok", encoding="utf8")
+                (out / "Vis_visual.xml").write_text(
+                    "<visualization><shape><ident>vis.a</ident></shape><shape><ident>vis.b</ident></shape></visualization>",
+                    encoding="utf8",
+                )
+                return SimpleNamespace(returncode=0, stdout='{"Vis", "Vis_init.xml"}\n""\n', stderr="")
+
+            with patch("native_run.subprocess.run", side_effect=fake_omc):
+                # 2-tuple of strings must be treated as two present idents, not (present="vis.a", absent="vis.b")
+                build_models("Vis", [], out=out, visuals=("vis.a", "vis.b"))
+                build_models("Vis", [], out=out, visuals=({"vis.a"}, {"vis.c"}))
+                with self.assertRaisesRegex(AssertionError, "visual objects mismatch"):
+                    build_models("Vis", [], out=out, visuals=({"vis.a"}, {"vis.b"}))
+
+    def test_build_models_refuses_auto_generated_inner_world(self):
+        # Mocked check for the exact OMC warning text
+        with tempfile.TemporaryDirectory() as tmpdir:
+            out = Path(tmpdir)
+            warn_log = (
+                '[Body.mo:6:3-6:53:writable] Warning: An inner declaration for outer component '
+                'planarWorld could not be found and was automatically generated.\n'
+                '{"Wrong", "Wrong_init.xml"}\n'
+            )
+            fake_proc = SimpleNamespace(returncode=0, stdout=warn_log, stderr="")
+            with patch("native_run.subprocess.run", return_value=fake_proc):
+                with self.assertRaisesRegex(RuntimeError, "auto-generated a missing inner component"):
+                    build_models("Wrong", [], out=out)
+
+        # Real OMC check: PlanarMechanics world misnamed as `world` instead of `planarWorld`
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            bad = tmp / "WrongWorldName.mo"
+            bad.write_text(
+                "model WrongWorldName\n"
+                "  inner PlanarMechanics.PlanarWorld world(constantGravity = {0, -10});\n"
+                "  PlanarMechanics.Parts.Body b(m = 1, I = 1,\n"
+                "    r(start = {0, 0}, each fixed = true), v(start = {0, 0}, each fixed = true),\n"
+                "    phi(start = 0, fixed = true), w(start = 0, fixed = true));\n"
+                "end WrongWorldName;\n",
+                encoding="utf8",
+            )
+            with self.assertRaisesRegex(RuntimeError, "planarWorld"):
+                build_models("WrongWorldName", [bad], out=tmp / "out_bad", stop=0.1, intervals=10)
+
+            good = tmp / "RightWorldName.mo"
+            good.write_text(
+                "model RightWorldName\n"
+                "  inner PlanarMechanics.PlanarWorld planarWorld(constantGravity = {0, -10});\n"
+                "  PlanarMechanics.Parts.Body b(m = 1, I = 1,\n"
+                "    r(start = {0, 0}, each fixed = true), v(start = {0, 0}, each fixed = true),\n"
+                "    phi(start = 0, fixed = true), w(start = 0, fixed = true));\n"
+                "end RightWorldName;\n",
+                encoding="utf8",
+            )
+            build = build_models("RightWorldName", [good], out=tmp / "out_good", stop=0.1, intervals=10)
+            res = build.run("ok", observables=("planarWorld.g[2]",))
+            self.assertAlmostEqual(float(res.data["planarWorld.g[2]"][0]), -10.0, places=12)
+
+    def test_witness_catches_multibody_fixed_rotation_fold_and_passes_locked_revolute(self):
+        # Unit validation of malformed witness specs
+        with self.assertRaises(TypeError):
+            _check_witnesses([("x", lambda p: (0.0, 1e-6))], {}, lambda k: np.array([0.0]), "bad")
+        with self.assertRaises(TypeError):
+            _check_witnesses({"x": lambda p: 0.0}, {}, lambda k: np.array([0.0]), "bad")
+        with self.assertRaises(ValueError):
+            _check_witnesses({"x": lambda p: (0.0, -1.0)}, {}, lambda k: np.array([0.0]), "bad")
+
+        # Real OMC regression: MultiBody.Parts.FixedRotation folds `angle` at compile time on -override,
+        # whereas locked MultiBody.Joints.Revolute + Rotational.Components.Fixed updates at runtime.
+        theta_35 = math.radians(35.0)
+        theta_50 = math.radians(50.0)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            src = tmp / "FoldWitness.mo"
+            src.write_text(
+                "package FoldWitness\n"
+                "  import MB = Modelica.Mechanics.MultiBody;\n"
+                "  import Rot = Modelica.Mechanics.Rotational;\n"
+                "  model FoldedFrame\n"
+                f"    parameter Real theta = {theta_35:.17g};\n"
+                "    inner MB.World world(gravityType = MB.Types.GravityTypes.NoGravity);\n"
+                "    MB.Parts.FixedRotation rot(n = {0, 0, 1}, angle = 90.0 - theta * 180.0 / Modelica.Constants.pi);\n"
+                "    MB.Parts.FixedTranslation rod(r = {1, 0, 0});\n"
+                "    MB.Parts.PointMass pm(m = 1);\n"
+                "  equation\n"
+                "    connect(world.frame_b, rot.frame_a);\n"
+                "    connect(rot.frame_b, rod.frame_a);\n"
+                "    connect(rod.frame_b, pm.frame_a);\n"
+                "  end FoldedFrame;\n"
+                "  model LockedRevoluteFrame\n"
+                f"    parameter Real theta = {theta_35:.17g};\n"
+                "    inner MB.World world(gravityType = MB.Types.GravityTypes.NoGravity);\n"
+                "    MB.Joints.Revolute rev(n = {0, 0, 1}, useAxisFlange = true);\n"
+                "    Rot.Components.Fixed lock(phi0 = Modelica.Constants.pi / 2.0 - theta);\n"
+                "    MB.Parts.FixedTranslation rod(r = {1, 0, 0});\n"
+                "    MB.Parts.PointMass pm(m = 1);\n"
+                "  equation\n"
+                "    connect(world.frame_b, rev.frame_a);\n"
+                "    connect(lock.flange, rev.axis);\n"
+                "    connect(rev.frame_b, rod.frame_a);\n"
+                "    connect(rod.frame_b, pm.frame_a);\n"
+                "  end LockedRevoluteFrame;\n"
+                "end FoldWitness;\n",
+                encoding="utf8",
+            )
+            build = build_models(
+                [("FoldWitness.FoldedFrame", "FoldedFrame"),
+                 ("FoldWitness.LockedRevoluteFrame", "LockedRevoluteFrame")],
+                [src],
+                out=tmp / "out",
+                stop=0.1,
+                intervals=10,
+            )
+            tip_y_witness = {"rod.frame_b.r_0[2]": lambda p: (math.cos(p["theta"]), 1e-6)}
+            tip_y_tuple_witness = {"rod.frame_b.r_0[2]": (lambda p: math.cos(p["theta"]), 1e-6)}
+
+            # At build-time angle (35 deg) the folded model matches
+            build.run("folded_35", model="FoldedFrame", params={"theta": theta_35}, witness=tip_y_witness)
+            # On runtime override to 50 deg, theta updates but rod stays at 35 deg: witness MUST catch it
+            with self.assertRaisesRegex(AssertionError, r"witness 'rod\.frame_b\.r_0\[2\]'"):
+                build.run("folded_50", model="FoldedFrame", params={"theta": theta_50}, witness=tip_y_witness)
+
+            # Locked Revolute + Rotational.Fixed updates at runtime and passes both witness forms
+            r35 = build.run("locked_35", model="LockedRevoluteFrame", params={"theta": theta_35}, witness=tip_y_witness)
+            r50 = build.run("locked_50", model="LockedRevoluteFrame", params={"theta": theta_50}, witness=tip_y_tuple_witness)
+            self.assertAlmostEqual(float(r35.read("rod.frame_b.r_0[2]")[0]), math.cos(theta_35), places=9)
+            self.assertAlmostEqual(float(r50.read("rod.frame_b.r_0[2]")[0]), math.cos(theta_50), places=9)
+
+    def test_energy_ledger_rope_power_tol_optional_without_rope_and_required_with_rope(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            # 1. No-rope model: omitting rope_power_tol must succeed; negative rope_power_tol must fail
+            no_rope_mo = tmp / "SimpleOsc.mo"
+            no_rope_mo.write_text(
+                "model SimpleOsc\n"
+                "  Modelica.Mechanics.Translational.Components.Fixed wall(s0 = 0);\n"
+                "  Modelica.Mechanics.Translational.Components.Spring sp(c = 10, s_rel0 = 0);\n"
+                "  Modelica.Mechanics.Translational.Components.Mass m(m = 1, s(start = 0.2, fixed = true), v(start = 0, fixed = true));\n"
+                "equation\n"
+                "  connect(wall.flange, sp.flange_a);\n"
+                "  connect(sp.flange_b, m.flange_a);\n"
+                "end SimpleOsc;\n",
+                encoding="utf8",
+            )
+            with open_model("SimpleOsc", [no_rope_mo], tmp / "osc_work") as mod_osc:
+                inst_osc = export_energy_instance(mod_osc, "SimpleOsc", tmp / "osc.instance.json")
+                mod_osc.setSimulationOptions(stopTime=0.5, stepSize=0.005, tolerance=1e-10)
+                mod_osc.simulate(resultfile=str(tmp / "osc.mat"))
+            ledger_osc = energy_ledger(tmp / "osc.mat", inst_osc, energy_tol=1e-7)
+            self.assertLessEqual(float(np.max(np.abs(ledger_osc.residual))), 1e-7)
+            self.assertEqual(ledger_osc.rope_peak_power, {})
+            with self.assertRaisesRegex(ValueError, "rope power tolerance"):
+                energy_ledger(tmp / "osc.mat", inst_osc, energy_tol=1e-7, rope_power_tol=-1.0)
+
+            # 2. Model containing PlanarRope: omitting rope_power_tol must fail closed
+            rope_mo = tmp / "TwoBlockRope.mo"
+            rope_mo.write_text(
+                "model TwoBlockRope\n"
+                "  inner PlanarMechanics.PlanarWorld planarWorld(constantGravity = {0, -9.81});\n"
+                "  PlanarMechanics.Parts.Fixed g1(r = {0, 0}, phi = 0);\n"
+                "  PlanarMechanics.Parts.Fixed g2(r = {1, 0}, phi = 0);\n"
+                "  PlanarMechanics.Joints.Prismatic rail1(r = {0, 1}, s(start = -0.5, fixed = true), v(start = 0, fixed = true));\n"
+                "  PlanarMechanics.Joints.Prismatic rail2(r = {0, 1}, s(start = -0.5, fixed = true), v(start = 0, fixed = false));\n"
+                "  PlanarMechanics.Parts.Body b1(m = 2, I = 1);\n"
+                "  PlanarMechanics.Parts.Body b2(m = 1, I = 1);\n"
+                "  PlanarMechanics.Parts.Fixed p1(r = {0.1, 0}, phi = 0);\n"
+                "  PlanarMechanics.Parts.Fixed p2(r = {0.9, 0}, phi = 0);\n"
+                "  Sollab.Ropes.PlanarRope rope(nPulleys = 2, R = {0.1, 0.1}, s = {-1, -1}, animate = false);\n"
+                "equation\n"
+                "  connect(g1.frame, rail1.frame_a);\n"
+                "  connect(rail1.frame_b, b1.frame_a);\n"
+                "  connect(g2.frame, rail2.frame_a);\n"
+                "  connect(rail2.frame_b, b2.frame_a);\n"
+                "  connect(b1.frame_a, rope.frame_start);\n"
+                "  connect(p1.frame, rope.frame_pulley[1]);\n"
+                "  connect(p2.frame, rope.frame_pulley[2]);\n"
+                "  connect(b2.frame_a, rope.frame_end);\n"
+                "end TwoBlockRope;\n",
+                encoding="utf8",
+            )
+            with open_model("TwoBlockRope", [rope_mo], tmp / "rope_work") as mod_rope:
+                inst_rope = export_energy_instance(mod_rope, "TwoBlockRope", tmp / "rope.instance.json")
+                mod_rope.setSimulationOptions(stopTime=0.2, stepSize=0.002, tolerance=1e-10)
+                mod_rope.simulate(resultfile=str(tmp / "rope.mat"))
+            with self.assertRaisesRegex(ValueError, "rope_power_tol is required"):
+                energy_ledger(tmp / "rope.mat", inst_rope, energy_tol=1e-6)
+            ledger_rope = energy_ledger(tmp / "rope.mat", inst_rope, energy_tol=1e-6, rope_power_tol=1e-6)
+            self.assertLessEqual(float(np.max(np.abs(ledger_rope.residual))), 1e-6)
+            self.assertIn("rope", ledger_rope.rope_peak_power)
 
 
 if __name__ == "__main__":
