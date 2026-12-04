@@ -48,6 +48,36 @@ The acceleration Jacobian with respect to the verified probes gives inverse mass
 
 The reducer refuses all three on both runtimes. Export fixtures also cover scaled or reversed effort bindings and a negative mass response.
 
+### Effort isolation (independent review, 2026-12-04)
+
+**Defect.** An independent review found that the reducer silently accepted a probe that also drives a second source. Its `Echo` model adds an MSL `Force` with `echo.f = drive.f_constant` to a spring–mass. The native release acceleration is 2u/m, but the reducer returned M = m/2 and K = k/2. Both are positive definite, and M·dv/dt = F + u holds identically, so no later check could notice.
+- The reviewer confirmed this on OMC 1.27.1 (Linux).
+- Neon had found the same gap earlier, with a 2-DOF cart–pendulum.
+
+**Cause.** OMC merges the second source into the flange flow sum, which becomes `2*drive.f_constant`, and keeps `echo.f` only as an alias of `drive.f_constant`. In the compiled export, a legitimate joint torque connected to the source is also an alias of `drive.f_constant`. So the compiled equations cannot separate the two cases.
+
+**Correction.** Pass `flat_path`, the `instantiateModel` output of the same build, to `extract`. In the flattened model, the independent parameter, the source parameter and the source force variables may appear only in:
+- their own declarations, with the source parameter bound to exactly the independent parameter;
+- the source's own equations;
+- one connection flow sum that contains the source flange flow once.
+
+Any other use is refused with the offending statement: a second source, a calculated parameter, a start value, an initial equation or an algorithm. Without `flat_path` every probe is refused. The compiled-export checks are kept, and now report their reason.
+
+| Control (`EffortIsolation.mo`) | Native release acceleration | Reducer |
+|---|---|---|
+| `Single`: one ConstantForce probe | u/m | Admitted: M = m, K = k. Native x(t) matches u/k·(1 − cos(√(k/m)·t)) within 1.32e-9 m (1.28-dev) and 3.91e-9 m (1.27.1) |
+| `Echo`: `echo.f = drive.f_constant` | 2u/m | Refused: `echo.f = drive.f_constant` |
+| `DirectEcho`: `echo.f = u` | 2u/m | Refused by the compiled-export alias check |
+| `HalfViaFlange`: `extra.f = 0.5*drive.flange.f` | u/(2m) | Refused: `extra.f = 0.5 * drive.flange.f` |
+| `ReversedTwice`: `extra.f = -2*drive.f_constant` (total coefficient −1) | −u/m | Refused: `extra.f = -2.0 * drive.f_constant` |
+| `EchoElsewhere`: echo on a second mass | u/m on each mass | Refused: `echo.f = drive.f_constant` |
+| `CalculatedEcho`: `final parameter copy = 3*drive.f_constant` | 4u/m | Refused by the compiled-export parameter check |
+| `ScaledCartPendulum`: both cart–pendulum probes echoed | (not simulated) | Refused: `driveExtra.tau = drive.tau_constant` |
+
+The same results hold on 1.27.1 and 1.28-dev. Every published rate, trajectory and frequency figure above is unchanged on both runtimes; see [`evidence/`](evidence/). `tests/test_native_symbolic.py` adds 13 flattened-model controls with synthetic text.
+
+**Scope.** The isolation check reads the flattened model's declarations and equations as text, after removing strings. It refuses rather than parses anything it does not recognise: for example, a probe used inside `if`, `for` or `when` statements, or in a function call. Pairing of the flattened model with the build is the caller's responsibility, like the existing JSON/XML pairing; only the class name is checked.
+
 ## Guarded rope
 
 `RopeRest` is refused on both runtimes. Each export has four wrap-exit indicators and a regular `when` updating `rope.wrapExited[1]`. The guards reference computed wrap angles and sine and cosine values. Both exports also contain a nonlinear torn block for dependent position `b.s`: its residual enforces squared end-to-pulley distance and does not provide a selected symbolic root over a supplied domain. Fixing the wrap flag would still require a valid branch of that constraint and a proof that the resulting trajectory stays inside the mode guards. Both exports have a separate one-variable velocity solve and a three-variable linear block for `a.a`, `b.a` and `rope.T`. Enlarging the linear solve alone would leave the nonlinear branch and guard checks unresolved, so the block limit stays at two. Automatic reduced mass and stiffness for rigid-body rope assemblies remains open.

@@ -161,9 +161,67 @@ def validate(native, name, system, names, points):
               f"omega {modes}", flush=True)
 
 
+def load(out, name, params=()):
+    return extract(out / f"{name}_info.json", out / f"{name}_init.xml", symbolic=params,
+                   flat_path=out / f"{name}.flat.mo")
+
+
+# Effort-isolation controls: (model, probe multiplicity seen by body.a at release, refusal text).
+# Each control reuses the probe outside its source, so the true generalized effort is not u.
+ISOLATION = {
+    "Echo": (2, "echo.f = drive.f_constant"),
+    "DirectEcho": (2, "the compiled export"),
+    "HalfViaFlange": (sp.Rational(1, 2), "extra.f = 0.5 * drive.flange.f"),
+    "ReversedTwice": (-1, "extra.f = -2.0 * drive.f_constant"),
+    "EchoElsewhere": (1, "echo.f = drive.f_constant"),
+    "CalculatedEcho": (4, "reuses the probe in another equation"),
+}
+
+
+def isolation(native, out):
+    """Single is admitted with the true M and K; every reuse of the probe is refused."""
+    u, m, k = 1.0, 2.0, 3.0
+    system = load(out, "Single", ("u", "m", "k"))
+    q, v = system.states
+    reduction = system.mechanical_reduction((q,), (v,), {"u": "drive.flange"})
+    mass, stiffness = (sp.Symbol(n, real=True) for n in ("m", "k"))
+    assert reduction.mass == sp.Matrix([[mass]]) and reduction.stiffness({q: 0, v: 0}) == sp.Matrix([[stiffness]])
+    run = native.run("Single-witness", model="Single", observables=("body.s", "body.a"))
+    exact = u / k * (1 - np.cos(np.sqrt(k / m) * run.time))
+    error = float(np.max(np.abs(run.data["body.s"] - exact)))
+    assert error < 1e-7 and abs(run.data["body.a"][0] - u / m) < 1e-9, error
+    print(f"Single: admitted, M = {reduction.mass}, K = {reduction.stiffness({q: 0, v: 0})}; "
+          f"native x(t) vs u/k(1-cos(sqrt(k/m)t)) max error {error:.3g} m", flush=True)
+    for name, (multiplicity, reason) in ISOLATION.items():
+        system = load(out, name, ("u", "m", "k"))
+        assert "u" not in system.effort_sources and reason in system.effort_refusals["u"], name
+        states = {s.name: s for s in system.states}
+        q, v = (tuple(s for n, s in states.items() if n.endswith(suffix)) for suffix in (".s", ".v"))
+        try:
+            system.mechanical_reduction(q[:1], v[:1], {"u": "drive.flange"})
+        except SymbolicRefusal as exc:
+            assert len(q) > 1 or reason in str(exc), (name, exc)
+        else:
+            raise AssertionError(f"{name}: probe reuse admitted")
+        run = native.run(f"{name}-witness", model=name, observables=("body.a",))
+        assert abs(run.data["body.a"][0] - float(multiplicity) * u / m) < 1e-9, (name, run.data["body.a"][0])
+        print(f"{name}: refused ({reason}); native release acceleration {run.data['body.a'][0]:.6g} "
+              f"= {multiplicity} u/m", flush=True)
+    system = load(out, "ScaledCartPendulum", CASES["CartPendulum"][0])
+    states = {s.name: s for s in system.states}
+    order = [states[n] for n in MECHANICAL["CartPendulum"]]
+    try:
+        system.mechanical_reduction(order[::2], order[1::2], PROBES["CartPendulum"])
+    except SymbolicRefusal as exc:
+        assert "driveExtra.tau = drive.tau_constant" in str(exc), exc
+        print(f"ScaledCartPendulum: refused ({exc})", flush=True)
+    else:
+        raise AssertionError("ScaledCartPendulum: probe reuse admitted")
+
+
 def refuse(out, name, match, params=()):
     try:
-        extract(out / f"{name}_info.json", out / f"{name}_init.xml", symbolic=params)
+        load(out, name, params)
     except SymbolicRefusal as exc:
         if match not in str(exc):
             raise
@@ -186,10 +244,15 @@ def main():
     out = Path(tempfile.mkdtemp(prefix="sym-"))
     print(out, flush=True)
     names = [*CASES, "Folded", "GearProbe", "ReversedProbe"]
-    models = [(f"SymbolicCases.{name}", name) for name in names] + [("RopeRest", "RopeRest")]
-    native = build_models(models, [HERE / "SymbolicCases.mo",
+    models = ([(f"SymbolicCases.{name}", name) for name in names] + [("RopeRest", "RopeRest")]
+              + [(f"EffortIsolation.{name}", name) for name in ("Single", *ISOLATION, "ScaledCartPendulum")])
+    # The flattened models (same session, same sources) qualify effort-probe isolation.
+    flat = [f'writeFile("{name}.flat.mo", instantiateModel({cls}));' for cls, name in models]
+    native = build_models(models, [HERE / "SymbolicCases.mo", HERE / "EffortIsolation.mo",
                                    REPO / "experiments/m3-native-analysis/RopeRest.mo"],
-                          out=out, stop=2, intervals=400, extra_mos=['setCommandLineOptions("-d=infoXmlOperations");'])
+                          out=out, stop=2, intervals=400,
+                          extra_mos=['setCommandLineOptions("-d=infoXmlOperations");', *flat])
+    isolation(native, out)
     for param in ("selected", "finalMass", "structural"):
         refuse(out, "Folded", f"Requested parameter '{param}' was folded", (param,))
     refuse(out, "CartPendulum", "not an independent Real parameter", ("slide.e[1]",))
@@ -210,7 +273,7 @@ def main():
         assert error < 2e-6, error
         print(f"RopeRest native-only k={k}: pose/tension relative error {error:.3g}", flush=True)
     for name, (params, points) in CASES.items():
-        system = extract(out / f"{name}_info.json", out / f"{name}_init.xml", symbolic=params)
+        system = load(out, name, params)
         validate(native, name, system, params, points)
         if name == "DoublePendulum":
             by_name = {s.name: s for s in system.states}
@@ -218,7 +281,7 @@ def main():
             refuse_probe(system, states[::2], states[1::2],
                          dict(reversed(tuple(PROBES[name].items()))), "Non-conjugate flange")
     for name, ratio in (("GearProbe", 2), ("ReversedProbe", -1)):
-        system = extract(out / f"{name}_info.json", out / f"{name}_init.xml", symbolic=("effort",))
+        system = load(out, name, ("effort",))
         q, v = system.states
         refuse_probe(system, (q,), (v,), {"effort": "drive.flange"}, name)
         run = native.run(name + "-witness", model=name, observables=("drive.w", v.name))

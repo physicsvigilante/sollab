@@ -1,0 +1,32 @@
+<temporary build directory>
+Single: admitted, M = Matrix([[m]]), K = Matrix([[k]]); native x(t) vs u/k(1-cos(sqrt(k/m)t)) max error 1.32e-09 m
+Echo: refused (echo.f = drive.f_constant); native release acceleration 1 = 2 u/m
+DirectEcho: refused (the compiled export); native release acceleration 1 = 2 u/m
+HalfViaFlange: refused (extra.f = 0.5 * drive.flange.f); native release acceleration 0.25 = 1/2 u/m
+ReversedTwice: refused (extra.f = -2.0 * drive.f_constant); native release acceleration -0.5 = -1 u/m
+EchoElsewhere: refused (echo.f = drive.f_constant); native release acceleration 0.5 = 1 u/m
+CalculatedEcho: refused (reuses the probe in another equation); native release acceleration 2 = 4 u/m
+ScaledCartPendulum: refused (No verified unit effort source at 'drive.flange' for torque: the probe family is used outside its source in 'driveExtra.tau = drive.tau_constant')
+Folded: Requested parameter 'selected' was folded, absent, or is not an independent Real parameter
+Folded: Requested parameter 'finalMass' was folded, absent, or is not an independent Real parameter
+Folded: Requested parameter 'structural' was folded, absent, or is not an independent Real parameter
+CartPendulum: Requested parameter 'slide.e[1]' was folded, absent, or is not an independent Real parameter
+RopeRest: Event indicators, time events, external objects or inputs
+RopeRest export: 4 event indicators, switches [['rope.wrapExited[1]']], blocks [('non-linear', ['b.s']), ('linear', ['b.v']), ('linear', ['a.a', 'b.a', 'rope.T'])]
+RopeRest native-only k=16: pose/tension relative error 0
+RopeRest native-only k=24: pose/tension relative error 2.9e-16
+SpringMass 1: rate 0, trajectory 7.66e-09, omega [2.44131112]
+SpringMass 2: rate 3.45e-15, trajectory 8.24e-09, omega [3.58408472]
+SeriesRLC 1: rate 2.02e-16, trajectory 2.16e-08, omega [1.57400762]
+SeriesRLC 2: rate 1.11e-15, trajectory 4.07e-08, omega [1.50113336]
+Pendulum 1: rate 3.82e-16, trajectory 1.44e-07, omega [3.3015148]
+Pendulum 2: rate 8.33e-16, trajectory 9.03e-08, omega [2.5819889]
+DoublePendulum 1: rate 1.12e-15, trajectory 2.03e-07, omega [2.73458146 5.83488421]
+DoublePendulum 2: rate 1.71e-15, trajectory 6.16e-07, omega [2.22430713 4.57009749]
+Non-conjugate flange: Source flange 'drive2.flange' velocity is not identically first.w
+CartPendulum 1: rate 1.11e-15, trajectory 3.46e-07, omega [0.         4.26223728]
+CartPendulum 2: rate 9.95e-16, trajectory 3.95e-08, omega [0.         3.21455025]
+TwoMassChain 1: rate 2.02e-16, trajectory 1.07e-07, omega [2.02033886 7.2744918 ]
+TwoMassChain 2: rate 1.08e-15, trajectory 6.52e-08, omega [2.3795746  6.67115368]
+GearProbe: Source flange 'drive.flange' velocity is not identically rotor.w
+ReversedProbe: Source flange 'drive.flange' velocity is not identically rotor.w
