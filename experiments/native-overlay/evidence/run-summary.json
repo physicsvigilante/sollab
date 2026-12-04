@@ -1,0 +1,52 @@
+{
+  "query_core_sha256": "af87dc13135fef3d4d35ec7109cc02d9b8ddbc5ae7fc7963de860b9e61caf3ef",
+  "cart": {
+    "selection_s": 0.00786819999848376,
+    "hooke_max_dFx_N": 0.0,
+    "total_s": 0.20152869999947143
+  },
+  "cs2": {
+    "selection_s": 0.0010035999985120725,
+    "P_0p1_W": 2.4990975000000017,
+    "events": [
+      {
+        "t": 0.20387359836901342,
+        "friction_sides": [
+          -4.905,
+          -1.9620000000000004
+        ],
+        "dissipation_sides": [
+          -5.227818178354937e-14,
+          -2.0911272713419752e-14
+        ]
+      }
+    ],
+    "total_s": 0.24859339999966323
+  },
+  "query_link": {
+    "status": "complete_same_solve_closed",
+    "records": [
+      {
+        "label": "cylRail.frame_b",
+        "kind": "exterior_planar_port",
+        "node_ownership": "multi_port_node_no_pairwise_allocation"
+      },
+      {
+        "label": "rope.frame_start",
+        "kind": "exterior_planar_port",
+        "node_ownership": "multi_port_node_no_pairwise_allocation"
+      },
+      {
+        "label": "gravity.cylBody",
+        "kind": "internal_gravity",
+        "node_ownership": "body_field"
+      }
+    ],
+    "rope_force_0p1_N": [
+      8.175,
+      3.37648678243073e-17
+    ],
+    "oracle_tension_N": 8.175,
+    "selection_s": 0.0385764000020572
+  }
+}

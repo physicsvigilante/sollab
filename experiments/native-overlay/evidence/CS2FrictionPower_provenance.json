@@ -1,0 +1,116 @@
+{
+  "inputs": {
+    "result": {
+      "file": "CS2Native_res.mat",
+      "sha256": "5ada72caf4877565c25ee192235325680b5231089ffeece463eedcd2ea57153b"
+    },
+    "scene": {
+      "file": "CS2Native_visual.xml",
+      "sha256": "9355e1553c29ab785da224f45e8f1ea350c4dc638f74155020e6b0e4aa126a42"
+    },
+    "template": {
+      "file": "CompareOne_visual.xml",
+      "sha256": "96d72848f247b3ef7f33aa51b0022f6a0f02302176149404eed392aa62ee5930"
+    },
+    "instance": {
+      "file": "CS2.instance.json",
+      "sha256": "e0c59c1b9e11902219a0cb3f3baa6a669a80f50cfc244898e0c65ac71aaa1dd6"
+    }
+  },
+  "outputs": {
+    "result": {
+      "file": "CS2FrictionPower_res.mat",
+      "sha256": "69f249d424f93d43e0bd60f7fa794456723eda01d2b30cab7b60f09ef4bf03f8"
+    },
+    "scene": {
+      "file": "CS2FrictionPower_visual.xml",
+      "sha256": "d282195e5545a43e186be9b049f59c5053fc26902f360cb3b096d2a50060d58a"
+    }
+  },
+  "code": {
+    "examples.py": "c05ca629885eea0d69a13c709f58a66fb8590fc4899018a37d904cbb3f427d82",
+    "overlay.py": "ee96ce797fce6dbb90c29a0820aca05c5a32c6f92e0bc5c2edd6a9e7c54f649f",
+    "native_shapes.py": "e000c75ebe2f7ed35e2f174d9446b01eac9c76dcf22def3410b1d5cf04874782",
+    "assemble_playback.py": "07e85afbd66521df07a513f355088b7bfd0c0d0f437c3fefda5afc1a74494382",
+    "native_query_core.py": "af87dc13135fef3d4d35ec7109cc02d9b8ddbc5ae7fc7963de860b9e61caf3ef"
+  },
+  "added_channels": {
+    "contactFriction.shaft.r[1]": "Display only, not a physical quantity: overlay glyph contactFriction.shaft r[1] [m]",
+    "contactFriction.shaft.r[2]": "Display only, not a physical quantity: overlay glyph contactFriction.shaft r[2] [m]",
+    "contactFriction.shaft.lengthDir[1]": "Display only, not a physical quantity: overlay glyph contactFriction.shaft lengthDir[1] [1]",
+    "contactFriction.shaft.lengthDir[2]": "Display only, not a physical quantity: overlay glyph contactFriction.shaft lengthDir[2] [1]",
+    "contactFriction.shaft.length[1]": "Display only, not a physical quantity: overlay glyph contactFriction.shaft length[1] [m]",
+    "contactFriction.shaft.width[1]": "Display only, not a physical quantity: overlay glyph contactFriction.shaft width[1] [m]",
+    "contactFriction.shaft.height[1]": "Display only, not a physical quantity: overlay glyph contactFriction.shaft height[1] [m]",
+    "contactFriction.head.r[1]": "Display only, not a physical quantity: overlay glyph contactFriction.head r[1] [m]",
+    "contactFriction.head.r[2]": "Display only, not a physical quantity: overlay glyph contactFriction.head r[2] [m]",
+    "contactFriction.head.lengthDir[1]": "Display only, not a physical quantity: overlay glyph contactFriction.head lengthDir[1] [1]",
+    "contactFriction.head.lengthDir[2]": "Display only, not a physical quantity: overlay glyph contactFriction.head lengthDir[2] [1]",
+    "contactFriction.head.length[1]": "Display only, not a physical quantity: overlay glyph contactFriction.head length[1] [m]",
+    "contactFriction.head.width[1]": "Display only, not a physical quantity: overlay glyph contactFriction.head width[1] [m]",
+    "contactFriction.head.height[1]": "Display only, not a physical quantity: overlay glyph contactFriction.head height[1] [m]",
+    "plankCylinderCOM.r[1]": "Display only, not a physical quantity: overlay glyph plankCylinderCOM r[1] [m]",
+    "plankCylinderCOM.r[2]": "Display only, not a physical quantity: overlay glyph plankCylinderCOM r[2] [m]",
+    "plankCylinderCOM.length[1]": "Display only, not a physical quantity: overlay glyph plankCylinderCOM length[1] [m]",
+    "plankCylinderCOM.width[1]": "Display only, not a physical quantity: overlay glyph plankCylinderCOM width[1] [m]",
+    "plankCylinderCOM.height[1]": "Display only, not a physical quantity: overlay glyph plankCylinderCOM height[1] [m]",
+    "plot.frictionDissipation_W": "Derived after simulation (not a native variable): Friction dissipation -f_friction*u at the cylinder-plank contact [W]",
+    "plot.contactArrowValid": "Derived after simulation (not a native variable): Friction-arrow validity mask (on plank, N > 0, no edge refusal) [1]",
+    "qc.cylRail_frame_b.shaft.r[1]": "Display only, not a physical quantity: overlay glyph qc.cylRail_frame_b.shaft r[1] [m]",
+    "qc.cylRail_frame_b.shaft.r[2]": "Display only, not a physical quantity: overlay glyph qc.cylRail_frame_b.shaft r[2] [m]",
+    "qc.cylRail_frame_b.shaft.lengthDir[1]": "Display only, not a physical quantity: overlay glyph qc.cylRail_frame_b.shaft lengthDir[1] [1]",
+    "qc.cylRail_frame_b.shaft.lengthDir[2]": "Display only, not a physical quantity: overlay glyph qc.cylRail_frame_b.shaft lengthDir[2] [1]",
+    "qc.cylRail_frame_b.shaft.length[1]": "Display only, not a physical quantity: overlay glyph qc.cylRail_frame_b.shaft length[1] [m]",
+    "qc.cylRail_frame_b.shaft.width[1]": "Display only, not a physical quantity: overlay glyph qc.cylRail_frame_b.shaft width[1] [m]",
+    "qc.cylRail_frame_b.shaft.height[1]": "Display only, not a physical quantity: overlay glyph qc.cylRail_frame_b.shaft height[1] [m]",
+    "qc.cylRail_frame_b.head.r[1]": "Display only, not a physical quantity: overlay glyph qc.cylRail_frame_b.head r[1] [m]",
+    "qc.cylRail_frame_b.head.r[2]": "Display only, not a physical quantity: overlay glyph qc.cylRail_frame_b.head r[2] [m]",
+    "qc.cylRail_frame_b.head.lengthDir[1]": "Display only, not a physical quantity: overlay glyph qc.cylRail_frame_b.head lengthDir[1] [1]",
+    "qc.cylRail_frame_b.head.lengthDir[2]": "Display only, not a physical quantity: overlay glyph qc.cylRail_frame_b.head lengthDir[2] [1]",
+    "qc.cylRail_frame_b.head.length[1]": "Display only, not a physical quantity: overlay glyph qc.cylRail_frame_b.head length[1] [m]",
+    "qc.cylRail_frame_b.head.width[1]": "Display only, not a physical quantity: overlay glyph qc.cylRail_frame_b.head width[1] [m]",
+    "qc.cylRail_frame_b.head.height[1]": "Display only, not a physical quantity: overlay glyph qc.cylRail_frame_b.head height[1] [m]",
+    "qc.rope_frame_start.shaft.r[1]": "Display only, not a physical quantity: overlay glyph qc.rope_frame_start.shaft r[1] [m]",
+    "qc.rope_frame_start.shaft.r[2]": "Display only, not a physical quantity: overlay glyph qc.rope_frame_start.shaft r[2] [m]",
+    "qc.rope_frame_start.shaft.lengthDir[1]": "Display only, not a physical quantity: overlay glyph qc.rope_frame_start.shaft lengthDir[1] [1]",
+    "qc.rope_frame_start.shaft.lengthDir[2]": "Display only, not a physical quantity: overlay glyph qc.rope_frame_start.shaft lengthDir[2] [1]",
+    "qc.rope_frame_start.shaft.length[1]": "Display only, not a physical quantity: overlay glyph qc.rope_frame_start.shaft length[1] [m]",
+    "qc.rope_frame_start.shaft.width[1]": "Display only, not a physical quantity: overlay glyph qc.rope_frame_start.shaft width[1] [m]",
+    "qc.rope_frame_start.shaft.height[1]": "Display only, not a physical quantity: overlay glyph qc.rope_frame_start.shaft height[1] [m]",
+    "qc.rope_frame_start.head.r[1]": "Display only, not a physical quantity: overlay glyph qc.rope_frame_start.head r[1] [m]",
+    "qc.rope_frame_start.head.r[2]": "Display only, not a physical quantity: overlay glyph qc.rope_frame_start.head r[2] [m]",
+    "qc.rope_frame_start.head.lengthDir[1]": "Display only, not a physical quantity: overlay glyph qc.rope_frame_start.head lengthDir[1] [1]",
+    "qc.rope_frame_start.head.lengthDir[2]": "Display only, not a physical quantity: overlay glyph qc.rope_frame_start.head lengthDir[2] [1]",
+    "qc.rope_frame_start.head.length[1]": "Display only, not a physical quantity: overlay glyph qc.rope_frame_start.head length[1] [m]",
+    "qc.rope_frame_start.head.width[1]": "Display only, not a physical quantity: overlay glyph qc.rope_frame_start.head width[1] [m]",
+    "qc.rope_frame_start.head.height[1]": "Display only, not a physical quantity: overlay glyph qc.rope_frame_start.head height[1] [m]",
+    "qc.gravity_cylBody.shaft.r[1]": "Display only, not a physical quantity: overlay glyph qc.gravity_cylBody.shaft r[1] [m]",
+    "qc.gravity_cylBody.shaft.r[2]": "Display only, not a physical quantity: overlay glyph qc.gravity_cylBody.shaft r[2] [m]",
+    "qc.gravity_cylBody.shaft.lengthDir[1]": "Display only, not a physical quantity: overlay glyph qc.gravity_cylBody.shaft lengthDir[1] [1]",
+    "qc.gravity_cylBody.shaft.lengthDir[2]": "Display only, not a physical quantity: overlay glyph qc.gravity_cylBody.shaft lengthDir[2] [1]",
+    "qc.gravity_cylBody.shaft.length[1]": "Display only, not a physical quantity: overlay glyph qc.gravity_cylBody.shaft length[1] [m]",
+    "qc.gravity_cylBody.shaft.width[1]": "Display only, not a physical quantity: overlay glyph qc.gravity_cylBody.shaft width[1] [m]",
+    "qc.gravity_cylBody.shaft.height[1]": "Display only, not a physical quantity: overlay glyph qc.gravity_cylBody.shaft height[1] [m]",
+    "qc.gravity_cylBody.head.r[1]": "Display only, not a physical quantity: overlay glyph qc.gravity_cylBody.head r[1] [m]",
+    "qc.gravity_cylBody.head.r[2]": "Display only, not a physical quantity: overlay glyph qc.gravity_cylBody.head r[2] [m]",
+    "qc.gravity_cylBody.head.lengthDir[1]": "Display only, not a physical quantity: overlay glyph qc.gravity_cylBody.head lengthDir[1] [1]",
+    "qc.gravity_cylBody.head.lengthDir[2]": "Display only, not a physical quantity: overlay glyph qc.gravity_cylBody.head lengthDir[2] [1]",
+    "qc.gravity_cylBody.head.length[1]": "Display only, not a physical quantity: overlay glyph qc.gravity_cylBody.head length[1] [m]",
+    "qc.gravity_cylBody.head.width[1]": "Display only, not a physical quantity: overlay glyph qc.gravity_cylBody.head width[1] [m]",
+    "qc.gravity_cylBody.head.height[1]": "Display only, not a physical quantity: overlay glyph qc.gravity_cylBody.head height[1] [m]",
+    "qc.resultant.shaft.r[1]": "Display only, not a physical quantity: overlay glyph qc.resultant.shaft r[1] [m]",
+    "qc.resultant.shaft.r[2]": "Display only, not a physical quantity: overlay glyph qc.resultant.shaft r[2] [m]",
+    "qc.resultant.shaft.lengthDir[1]": "Display only, not a physical quantity: overlay glyph qc.resultant.shaft lengthDir[1] [1]",
+    "qc.resultant.shaft.lengthDir[2]": "Display only, not a physical quantity: overlay glyph qc.resultant.shaft lengthDir[2] [1]",
+    "qc.resultant.shaft.length[1]": "Display only, not a physical quantity: overlay glyph qc.resultant.shaft length[1] [m]",
+    "qc.resultant.shaft.width[1]": "Display only, not a physical quantity: overlay glyph qc.resultant.shaft width[1] [m]",
+    "qc.resultant.shaft.height[1]": "Display only, not a physical quantity: overlay glyph qc.resultant.shaft height[1] [m]",
+    "qc.resultant.head.r[1]": "Display only, not a physical quantity: overlay glyph qc.resultant.head r[1] [m]",
+    "qc.resultant.head.r[2]": "Display only, not a physical quantity: overlay glyph qc.resultant.head r[2] [m]",
+    "qc.resultant.head.lengthDir[1]": "Display only, not a physical quantity: overlay glyph qc.resultant.head lengthDir[1] [1]",
+    "qc.resultant.head.lengthDir[2]": "Display only, not a physical quantity: overlay glyph qc.resultant.head lengthDir[2] [1]",
+    "qc.resultant.head.length[1]": "Display only, not a physical quantity: overlay glyph qc.resultant.head length[1] [m]",
+    "qc.resultant.head.width[1]": "Display only, not a physical quantity: overlay glyph qc.resultant.head width[1] [m]",
+    "qc.resultant.head.height[1]": "Display only, not a physical quantity: overlay glyph qc.resultant.head height[1] [m]"
+  }
+}

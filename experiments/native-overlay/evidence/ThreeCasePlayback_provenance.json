@@ -1,0 +1,46 @@
+{
+  "inputs": {
+    "CompareOne_result": {
+      "file": "CompareOne_res.mat",
+      "sha256": "752b61dff00c146df8b29b56a78058daece649529e5c80938669fa3c985ee7de"
+    },
+    "CompareOne_scene": {
+      "file": "CompareOne_visual.xml",
+      "sha256": "96d72848f247b3ef7f33aa51b0022f6a0f02302176149404eed392aa62ee5930"
+    },
+    "CompareTwo_result": {
+      "file": "CompareTwo_res.mat",
+      "sha256": "899db10590df3d1aea51fc186bfe27238c1465fea6bd3b4c16d8f8a6e96829ce"
+    },
+    "CompareTwo_scene": {
+      "file": "CompareTwo_visual.xml",
+      "sha256": "d45f8a5d7a8d0798b2a42cff22b387ffaed310b8b32d55156607de8645596994"
+    },
+    "CompareThree_result": {
+      "file": "CompareThree_res.mat",
+      "sha256": "ab46ff9828e6f58e2ea2f23128e2a77b7a68533bedebea7e6be4d8a6bd54e04b"
+    },
+    "CompareThree_scene": {
+      "file": "CompareThree_visual.xml",
+      "sha256": "35762bdf71f64802d5a2f288e3939d45d3c3ff1cd4b2abebf8effff4d1b74415"
+    }
+  },
+  "outputs": {
+    "result": {
+      "file": "ThreeCasePlayback_res.mat",
+      "sha256": "e0ac1fed547f15a513c919c3f36c20d73f325fb03dfd2b67b1ffe5de7cc4c53d"
+    },
+    "scene": {
+      "file": "ThreeCasePlayback_visual.xml",
+      "sha256": "03a9df64aba67177504b75b265b4b202863bbb4335ef11182c301399799753c4"
+    }
+  },
+  "code": {
+    "assemble_playback.py": "07e85afbd66521df07a513f355088b7bfd0c0d0f437c3fefda5afc1a74494382",
+    "examples.py": "c05ca629885eea0d69a13c709f58a66fb8590fc4899018a37d904cbb3f427d82",
+    "overlay.py": "ee96ce797fce6dbb90c29a0820aca05c5a32c6f92e0bc5c2edd6a9e7c54f649f",
+    "native_shapes.py": "e000c75ebe2f7ed35e2f174d9446b01eac9c76dcf22def3410b1d5cf04874782",
+    "native_query_core.py": "af87dc13135fef3d4d35ec7109cc02d9b8ddbc5ae7fc7963de860b9e61caf3ef"
+  },
+  "added_channels": {}
+}
