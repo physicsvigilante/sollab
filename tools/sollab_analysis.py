@@ -117,8 +117,12 @@ def phase_transfer(run, bindings, *, atol):
     return data
 
 
-def operating_point(model, params, observables=(), must_be_zero=(), log_check=True):
-    """Run serially per model, resetting overrides to the open_model baseline before applying params."""
+def operating_point(model, params, observables=(), must_be_zero=(), log_check=True, tension_free=()):
+    """Run serially per model, resetting overrides to the open_model baseline before applying params.
+
+    tension_free names ropes (instance paths) whose length port is a probe row: their geometric
+    reserves are still required, but zero tension is expected and not refused.
+    """
     mat = model.getWorkDirectory() / f"point-{uuid4().hex}.mat"
     baseline = getattr(model, "_sollab_baseline", None)
     if baseline is not None:
@@ -182,10 +186,13 @@ def operating_point(model, params, observables=(), must_be_zero=(), log_check=Tr
     x0 = np.ravel(result.x0)
     np.testing.assert_allclose([row[n] for n in states], x0, atol=2e-7, rtol=1e-7)
     np.testing.assert_allclose([row["time"], *(row[n] for n in must_be_zero)], 0, atol=2e-7)
+    unknown = set(tension_free) - {p[:-1] for p in ropes}
+    if unknown:
+        raise ValueError(f"tension_free names no rope in the model: {sorted(unknown)}")
     margins = {}
     for prefix, (spans, wraps) in ropes.items():
         span = min(row[n] for n in spans) - row[prefix+"minLegLength"]
-        reserve = dict(span=span, tension=row[prefix+"T"])
+        reserve = dict(span=span) if prefix[:-1] in tension_free else dict(span=span, tension=row[prefix+"T"])
         if len(spans) != len(wraps) + 1:
             raise ValueError(f"Incomplete rope geometry: {prefix}")
         if wraps:

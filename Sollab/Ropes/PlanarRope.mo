@@ -49,12 +49,20 @@ model PlanarRope
   parameter Integer endMountPulley(min = 0, max = nPulleys) = 0
     "Optional pulley index (1..nPulleys) whose carrier hub hosts frame_end (exempts last span vs that pulley only)"
     annotation(Evaluate = true);
+  parameter Boolean useLengthPort = false
+    "true: replace L_total = L0 by the 1-D length port slackPort.s - datum.s = L0 - L_total with T = slackPort.f (attach a length law to datum/slackPort)"
+    annotation(Evaluate = true);
 
   // --- Runtime-editable numeric parameters (resimulate / -override safe) ---
   parameter SI.Radius R[nPulleys](each min = 1e-4) = fill(0.25, nPulleys)
     "Groove centerline radius per pulley";
   parameter SI.Length L_fixed(min = 1e-4) = 1.0
     "Prescribed total rope length when useInitialLength = false";
+  parameter Boolean initSlack = true
+    "Length port with useInitialLength: infer L0 from slack = slack_start at t=0 (false when the attached flanges already fix the initial slack)"
+    annotation(Evaluate = true);
+  parameter SI.Length slack_start = 0
+    "Initial slack L0 - L_total used to infer L0 when useLengthPort, useInitialLength and initSlack";
   parameter SI.Length minLegLength(min = 1e-9) = 1e-4
     "Minimum straight tangent leg length before geometric degeneracy refusal";
   parameter SI.Angle minWrap(min = 1e-9, max = 1.5) = 1e-3
@@ -78,6 +86,11 @@ model PlanarRope
   PM.Interfaces.Frame_a frame_start "Start rope attachment frame";
   PM.Interfaces.Frame_a frame_end "End rope attachment frame";
   PM.Interfaces.Frame_a frame_pulley[nPulleys] "Pulley center mount frames in route order";
+  // --- Optional 1-D length port (used only when useLengthPort = true; leave unconnected otherwise) ---
+  Modelica.Mechanics.Translational.Interfaces.Flange_a datum
+    "Length-port reference: datum.f = -T; ground it, gear it to a drum payout, or reference a length law";
+  Modelica.Mechanics.Translational.Interfaces.Flange_b slackPort
+    "Length-port output: slackPort.s - datum.s = L0 - L_total and slackPort.f = T";
 
   // --- Inextensible material length parameter (auto-solved when useInitialLength = true) ---
   parameter SI.Length L0(fixed = false) "Inextensible total rope length";
@@ -85,7 +98,8 @@ model PlanarRope
   // --- Physical observables & diagnostics ---
   SI.Force T(start = 10.0) "Uniform scalar rope tension (T > 0 when taut)";
   SI.Length L_total "Total geometric rope length (straight spans + exact circular arcs)";
-  SI.Velocity L_rate "Kinematic rope length rate from node velocities (must be ~0)";
+  SI.Length slack "L0 - L_total (identically 0 without the length port; positive when slack)";
+  SI.Velocity L_rate "Kinematic rope length rate from node velocities (~0 without the length port)";
   SI.Power totalPower "Total mechanical power delivered by rope to all frames (must be ~0)";
   SI.Length L_seg[nPulleys + 1] "Straight tangent span lengths";
   Real u[nPulleys + 1, 2] "Unit tangent vectors along spans in route direction";
@@ -201,9 +215,14 @@ initial equation
   if not useInitialLength then
     assert(L_fixed > 0, "PlanarRope: L_fixed must be positive");
     L0 = L_fixed;
+  elseif useLengthPort and initSlack then
+    slack = slack_start;
   end if;
   if checkTaut then
-    if allowZeroTension then
+    if useLengthPort then
+      assert(T >= -zeroTensionTol,
+        "PlanarRope: initial length-port tension is compressive (T=" + String(T) + " N)");
+    elseif allowZeroTension then
       assert(zeroTensionTol >= 0 and zeroTensionTol <= 1e-3,
         "PlanarRope: zeroTensionTol must lie in [0, 1e-3] N");
       assert(T >= -zeroTensionTol,
@@ -380,13 +399,34 @@ equation
 
   // --- Holonomic inextensibility constraint ---
   L_total = sum(L_seg) + sum(R[k] * wrap[k] for k in 1:nPulleys);
-  L_total = L0;
+  slack = L0 - L_total;
   L_rate = sum(spanRate);
+  if useLengthPort then
+    // Lossless 1-D length port: power T*L_rate into the route equals -T*(der(slackPort.s) - der(datum.s)).
+    // The attached law (fixed flanges, MSL ElastoGap, a drum gear, an effort probe) decides tension and slack.
+    slackPort.s - datum.s = slack;
+    datum.f + slackPort.f = 0;
+    T = slackPort.f;
+  else
+    slack = 0;
+    datum.s = 0;
+    slackPort.s = 0;
+  end if;
 
   // The fixed-length constraint enforces a taut path and zero length rate.
   // For a regular constraint, a negative multiplier means this branch
   // requires compression and the unconstrained path would shorten.
-  if checkTaut then
+  // With the length port, slack is decided by the attached law, so the check refuses compression only.
+  if checkTaut and useLengthPort then
+    if stopAtDomainBoundary then
+      when T < -zeroTensionTol then
+        terminate("PlanarRope: length-port tension became compressive (T=" + String(T) + " N)");
+      end when;
+    else
+      assert(T >= -zeroTensionTol,
+        "PlanarRope: length-port tension became compressive (T=" + String(T) + " N)");
+    end if;
+  elseif checkTaut then
     if allowZeroTension then
       if stopAtDomainBoundary then
         when T < -zeroTensionTol then

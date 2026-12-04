@@ -1,0 +1,125 @@
+package RopePort "Rope length port development problems (2026-12-05 milestone)"
+  import SI = Modelica.Units.SI;
+  import PM = PlanarMechanics;
+  import TC = Modelica.Mechanics.Translational.Components;
+  import TS = Modelica.Mechanics.Translational.Sources;
+
+  partial model AtwoodBase
+    "D1 geometry: m1 (left) and m2 (right) on vertical rails, one fixed pulley; y up"
+    parameter SI.Mass m1 = 1.0 "Light ball, dropped";
+    parameter SI.Mass m2 = 2.0 "Heavy ball, resting on the floor";
+    parameter SI.Acceleration g = 9.81;
+    parameter SI.Radius R = 0.2 "Pulley radius";
+    parameter SI.Position yp = 3.0 "Pulley centre height";
+    parameter SI.Position y1_0 = 2.0 "Initial height of m1";
+    parameter SI.Velocity v1_0 = 0 "Initial velocity of m1";
+    parameter SI.Position y2_0 = 0 "Initial height of m2";
+    parameter SI.Velocity v2_0 = 0 "Initial velocity of m2";
+    inner PM.PlanarWorld planarWorld(constantGravity = {0, -g}, enableAnimation = false);
+    PM.Parts.Fixed pulleyMount(r = {0, yp});
+    PM.Parts.Fixed base1(r = {-R, 0});
+    PM.Parts.Fixed base2(r = {R, 0});
+    PM.Parts.Body b1(m = m1, I = 0, animate = false);
+    PM.Parts.Body b2(m = m2, I = 0, animate = false);
+  end AtwoodBase;
+
+  model D1Compliant "D1 in one run: ElastoGap on the rope length port and on the floor"
+    extends AtwoodBase(y2_0 = -m2*g/c_floor);
+    parameter SI.Length h = 1.0 "Initial slack";
+    parameter SI.TranslationalSpringConstant c_rope = 1e7;
+    parameter Real beta_rope = 50 "Rope damping ratio d/sqrt(c*m_eff), m_eff = m1*m2/(m1 + m2)";
+    parameter SI.TranslationalSpringConstant c_floor = 1e7;
+    parameter Real beta_floor = 50 "Floor damping ratio d/sqrt(c*m2)";
+    PM.Joints.Prismatic rail1(r = {0, 1}, s(start = y1_0, fixed = true), v(start = v1_0, fixed = true), animate = false);
+    PM.Joints.Prismatic rail2(r = {0, 1}, useFlange = true, s(start = y2_0, fixed = true), v(start = v2_0, fixed = true), animate = false);
+    Sollab.Ropes.PlanarRope rope(nPulleys = 1, s = {-1}, R = {R}, useLengthPort = true, slack_start = h, animate = false);
+    TC.Fixed ground;
+    TC.ElastoGap ropeLaw(c = c_rope, d = beta_rope*sqrt(c_rope*m1*m2/(m1 + m2)), s_rel0 = 0);
+    TC.ElastoGap floorLaw(c = c_floor, d = beta_floor*sqrt(c_floor*m2), s_rel0 = 0);
+    SI.Energy E_store = 0.5*m1*rail1.v^2 + 0.5*m2*rail2.v^2 + m1*g*rail1.s + m2*g*rail2.s
+      + 0.5*c_rope*max(0, -rope.slack)^2 + 0.5*c_floor*max(0, -rail2.s)^2;
+    SI.Energy E_lost(start = 0, fixed = true);
+  equation
+    der(E_lost) = ropeLaw.lossPower + floorLaw.lossPower;
+    connect(pulleyMount.frame, rope.frame_pulley[1]);
+    connect(b1.frame_a, rope.frame_start);
+    connect(b2.frame_a, rope.frame_end);
+    connect(base1.frame, rail1.frame_a);
+    connect(rail1.frame_b, b1.frame_a);
+    connect(base2.frame, rail2.frame_a);
+    connect(rail2.frame_b, b2.frame_a);
+    connect(ground.flange, rope.datum);
+    connect(ground.flange, ropeLaw.flange_a);
+    connect(rope.slackPort, ropeLaw.flange_b);
+    connect(ground.flange, floorLaw.flange_a);
+    connect(rail2.flange_a, floorLaw.flange_b);
+  end D1Compliant;
+
+  model D1Fall "Exact chain, phase 1: m1 falls with the rope slack; m2 held by a bilateral floor"
+    extends AtwoodBase;
+    parameter SI.Length h = 1.0 "Initial slack";
+    PM.Joints.Prismatic rail1(r = {0, 1}, s(start = y1_0, fixed = true), v(start = v1_0, fixed = true), animate = false);
+    PM.Joints.Prismatic rail2(r = {0, 1}, useFlange = true, animate = false);
+    Sollab.Ropes.PlanarRope rope(nPulleys = 1, s = {-1}, R = {R}, useLengthPort = true, slack_start = h, animate = false);
+    TC.Fixed ground;
+    TC.Fixed floor(s0 = y2_0);
+  equation
+    when rope.slack <= 0 then
+      terminate("rope capture: slack reached zero");
+    end when;
+    connect(pulleyMount.frame, rope.frame_pulley[1]);
+    connect(b1.frame_a, rope.frame_start);
+    connect(b2.frame_a, rope.frame_end);
+    connect(base1.frame, rail1.frame_a);
+    connect(rail1.frame_b, b1.frame_a);
+    connect(base2.frame, rail2.frame_a);
+    connect(rail2.frame_b, b2.frame_a);
+    connect(ground.flange, rope.datum);
+    connect(floor.flange, rail2.flange_a);
+  end D1Fall;
+
+  model D1Probe "Exact chain, capture probe: rope and floor rows removed, port impulses as inputs"
+    extends AtwoodBase;
+    input SI.Force fRope "Rope port effort (tension; opening sign)";
+    input SI.Force fFloor "Floor normal effort on m2 (opening sign)";
+    output SI.Velocity gRope = -rope.L_rate "Rope slack rate";
+    output SI.Velocity gFloor = rail2.v "Floor gap rate";
+    PM.Joints.Prismatic rail1(r = {0, 1}, s(start = y1_0, fixed = true), v(start = v1_0, fixed = true), animate = false);
+    PM.Joints.Prismatic rail2(r = {0, 1}, useFlange = true, s(start = y2_0, fixed = true), v(start = v2_0, fixed = true), animate = false);
+    Sollab.Ropes.PlanarRope rope(nPulleys = 1, s = {-1}, R = {R}, useLengthPort = true, slack_start = 0, animate = false);
+    TC.Fixed ground;
+    TS.Force ropeEffort;
+    TS.Force floorEffort;
+  equation
+    ropeEffort.f = fRope;
+    floorEffort.f = fFloor;
+    connect(pulleyMount.frame, rope.frame_pulley[1]);
+    connect(b1.frame_a, rope.frame_start);
+    connect(b2.frame_a, rope.frame_end);
+    connect(base1.frame, rail1.frame_a);
+    connect(rail1.frame_b, b1.frame_a);
+    connect(base2.frame, rail2.frame_a);
+    connect(rail2.frame_b, b2.frame_a);
+    connect(ground.flange, rope.datum);
+    connect(ropeEffort.flange, rope.slackPort);
+    connect(floorEffort.flange, rail2.flange_a);
+  end D1Probe;
+
+  model D1Lift "Exact chain, phase 2: ideal taut rope, floor released; stops when m2 lands"
+    extends AtwoodBase;
+    PM.Joints.Prismatic rail1(r = {0, 1}, s(start = y1_0, fixed = true), v(start = v1_0, fixed = true), animate = false);
+    PM.Joints.Prismatic rail2(r = {0, 1}, s(start = y2_0, fixed = true), v(start = v2_0, fixed = true), animate = false);
+    Sollab.Ropes.PlanarRope rope(nPulleys = 1, s = {-1}, R = {R}, stopAtDomainBoundary = true, animate = false);
+  equation
+    when rail2.s < y2_0 - 1e-9 then
+      terminate("m2 landing: floor gap closed");
+    end when;
+    connect(pulleyMount.frame, rope.frame_pulley[1]);
+    connect(b1.frame_a, rope.frame_start);
+    connect(b2.frame_a, rope.frame_end);
+    connect(base1.frame, rail1.frame_a);
+    connect(rail1.frame_b, b1.frame_a);
+    connect(base2.frame, rail2.frame_a);
+    connect(rail2.frame_b, b2.frame_a);
+  end D1Lift;
+end RopePort;
