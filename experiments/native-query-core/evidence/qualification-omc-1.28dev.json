@@ -1,0 +1,215 @@
+{
+  "core_sha256": "af87dc13135fef3d4d35ec7109cc02d9b8ddbc5ae7fc7963de860b9e61caf3ef",
+  "helper_pins": {
+    "sollab_analysis.py": "c44505431a27ac2187cbd7ad09bdb58186222cd8aa6912c6820f19e156cd3f86",
+    "native_run.py": "f4844c2c0af4ea2d4c493c510664fe0f4568c259766f9e02bab2a6b4ced2a4ae",
+    "event_balance.py": "ec0ec9ef68d3d117cd8e0e368b9424dd1544b8c50f7b94590d705081dc0cfa45",
+    "native_toolchain.py": "4a21e30c1e16c39daa29e40d1b6d47d7a8967b149baf4879c88f67f847840614"
+  },
+  "pin_drift_refusal": "RuntimeError: Helper native_run.py differs from its pin: expected f4844c2c0af4ea2d4c493c510664fe0f4568c259766f9e02bab2a6b4ced2a4ae, found e2412050fe48b6f97e0d8e7b4691c54e22d2bafb6fdc303145bc18afa9349efb",
+  "counterexamples": {
+    "C1": {
+      "dropped_connections": [
+        {
+          "lhs": "push.frame_b",
+          "rhs": "cart.frame_a",
+          "reason": "disabled conditional component 'push'"
+        }
+      ],
+      "cart_status": "complete_same_solve_closed",
+      "unknown_component_still_refused": "ValueError: Connection references unknown component 'push' in 'push.frame_b'"
+    },
+    "C2": {
+      "nodes": [
+        [
+          "base.frame",
+          "pivot.frame_a"
+        ],
+        [
+          "link[1].frame_a",
+          "pivot.frame_b"
+        ],
+        [
+          "link[1].frame_b",
+          "link[2].frame_a",
+          "mass[1].frame_a"
+        ],
+        [
+          "link[2].frame_b",
+          "link[3].frame_a",
+          "mass[2].frame_a"
+        ],
+        [
+          "link[3].frame_b",
+          "mass[3].frame_a"
+        ]
+      ],
+      "mass2_status": "complete_same_solve_closed",
+      "mass2_closure_N": 5.329070518200751e-15,
+      "chain_status": "complete_same_solve_closed",
+      "chain_closure_N": 7.105427357601002e-15,
+      "without_connectEquations": "ValueError: Unresolved loop-generated connection (free symbols ['i']); export the instance with sollab_analysis.export_energy_instance so connectEquations carry the loop ranges"
+    },
+    "C3": {
+      "status": "incomplete",
+      "reasons": [
+        {
+          "reason": "nested_planar_body_or_unresolved_condition_not_accounted",
+          "members": {
+            "arm": {
+              "class": "ReviewCX.MassyArm",
+              "planar_bodies": [
+                "body"
+              ],
+              "unresolved_conditions": []
+            }
+          }
+        },
+        {
+          "reason": "same_solve_closure_failed",
+          "max_force_diff_N": 35.286558936451264,
+          "max_moment_diff_Nm": 2.9317205619932842
+        }
+      ],
+      "planar_resultant_force": null,
+      "accounted_minus_true_external_max_N": 19.620000000000005,
+      "arm_weight_N": 19.62,
+      "tip_alone_status": "complete_same_solve_closed",
+      "tip_gravity_records": 0
+    },
+    "C4": {
+      "status": "complete_same_solve_closed",
+      "non_planar_domains": [
+        "translational_1d",
+        "translational_1d"
+      ],
+      "closure_N": 0.0
+    },
+    "record_fields": {
+      "kinds": [
+        "exterior_planar_port",
+        "internal_gravity"
+      ],
+      "ports": [
+        "axleElevation.frame_a",
+        "plankRail.frame_b",
+        null
+      ],
+      "base_fields": [
+        "couple",
+        "force",
+        "kind",
+        "moment_about_ref",
+        "node_ownership",
+        "owner",
+        "owner_class",
+        "point",
+        "port",
+        "source_note"
+      ]
+    },
+    "refusals": {
+      "unknown_selection": "ValueError: Unknown component(s) in selection: ['noSuchBody']",
+      "non_unit_axis": "ValueError: Projection axis is not unit length within tol=1e-09 (max |norm-1|=1.000e+00)",
+      "missing_channel": "KeyError: \"Missing or unexported MAT channel 'noSuchComponent.x' in CS2_res.mat\""
+    }
+  },
+  "baseline_heldout": {
+    "identical_numeric": 32,
+    "differences": []
+  },
+  "cs2": {
+    "identical_numeric": 276,
+    "differences": [],
+    "independent_oracle": {
+      "phase1_slip_pred": {
+        "a_p": 1.635,
+        "a_c": 1.635,
+        "alpha_c": -49.05,
+        "f_fric": -4.905,
+        "T": 8.175,
+        "t_roll_s": 0.2038735983690112
+      },
+      "phase2_roll_pred": {
+        "a_p": 0.654,
+        "a_c": 2.616,
+        "alpha_c": -19.62,
+        "f_fric": -1.9620000000000002,
+        "T": 7.194000000000001,
+        "static_reserve_N": 3.924,
+        "t_edge_s": 0.9914730495358233
+      },
+      "native_vs_independent_errors": {
+        "t_roll_err_s": 2.220446049250313e-15,
+        "t_edge_err_s": 1.961653062210189e-12,
+        "slip_a_p_max_err": 0.0,
+        "slip_a_c_max_err": 0.0,
+        "slip_alpha_max_err": 0.0,
+        "slip_T_max_err": 0.0,
+        "roll_a_p_max_err": 1.1102230246251565e-16,
+        "roll_a_c_max_err": 4.440892098500626e-16,
+        "roll_alpha_max_err": 0.0,
+        "roll_f_fric_max_err": 2.220446049250313e-16,
+        "roll_T_max_err": 8.881784197001252e-16
+      }
+    }
+  },
+  "follow_up_questions": {
+    "output": [
+      "Q-a 0.3 [('axleElevation.frame_a', [1.962, -19.62]), ('plankRail.frame_b', [0.0, 49.05])]",
+      "Q-b 0.20387359836901342 {'left': 49.05, 'right': 49.05}",
+      "Q-c 0.6 -0.8502000000000001 [5.232, 0.0]"
+    ],
+    "identical_to_review": true
+  },
+  "export_provenance": {
+    "repo_head": "3c636a1b694c76ebb88cec0fd871c789b3656549",
+    "repo_dirty_paths": [],
+    "helper_pins": {
+      "sollab_analysis.py": "c44505431a27ac2187cbd7ad09bdb58186222cd8aa6912c6820f19e156cd3f86",
+      "native_run.py": "f4844c2c0af4ea2d4c493c510664fe0f4568c259766f9e02bab2a6b4ced2a4ae",
+      "event_balance.py": "ec0ec9ef68d3d117cd8e0e368b9424dd1544b8c50f7b94590d705081dc0cfa45",
+      "native_toolchain.py": "4a21e30c1e16c39daa29e40d1b6d47d7a8967b149baf4879c88f67f847840614"
+    },
+    "omc_version": "v1.28.0-dev.2213+gc3316fef06.cmake",
+    "modelica": "4.1.0",
+    "planarmechanics": "1.7.0",
+    "cases": {
+      "Slide": {
+        "class": "HeldOutIncline.Slide",
+        "settings": "stopTime=2.0, numberOfIntervals=4000, tolerance=1e-11",
+        "source": "experiments/native-query-core/fixtures/HeldOutIncline.mo"
+      },
+      "Stick": {
+        "class": "HeldOutIncline.Stick",
+        "settings": "stopTime=2.0, numberOfIntervals=4000, tolerance=1e-11",
+        "source": "experiments/native-query-core/fixtures/HeldOutIncline.mo"
+      },
+      "CS2": {
+        "class": "Sollab.Examples.RopePulledCylinderOnPlank",
+        "settings": "stopTime=2.0, numberOfIntervals=2000, tolerance=1e-11",
+        "source": null
+      },
+      "CondInactive": {
+        "class": "ReviewCX.CondInactive",
+        "settings": "stopTime=1.0, numberOfIntervals=200, tolerance=1e-10",
+        "source": "experiments/native-query-core/historical/review/cx/ReviewCX.mo"
+      },
+      "ForChain": {
+        "class": "ReviewCX.ForChain",
+        "settings": "stopTime=1.0, numberOfIntervals=200, tolerance=1e-10",
+        "source": "experiments/native-query-core/historical/review/cx/ReviewCX.mo"
+      },
+      "HiddenMass": {
+        "class": "ReviewCX.HiddenMass",
+        "settings": "stopTime=1.0, numberOfIntervals=200, tolerance=1e-10",
+        "source": "experiments/native-query-core/historical/review/cx/ReviewCX.mo"
+      },
+      "FlangeInside": {
+        "class": "ReviewCX.FlangeInside",
+        "settings": "stopTime=1.0, numberOfIntervals=200, tolerance=1e-10",
+        "source": "experiments/native-query-core/historical/review/cx/ReviewCX.mo"
+      }
+    }
+  }
+}
