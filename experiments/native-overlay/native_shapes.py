@@ -23,9 +23,7 @@ def sha256(path):
 
 def code_sha256(path):
     """Source hash independent of a Windows checkout's CRLF conversion (git stores LF)."""
-    return hashlib.sha256(path.read_bytes().replace(b"
-", b"
-")).hexdigest()
+    return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
 
 
 def mat_table(path):
