@@ -1,0 +1,8 @@
+frozen_at=2026-12-04T13:15:48+05:30
+file=experiments/native-query-core/native_query_core.py
+sha256=3A188F4621F96C9F3030263D1ED34794063AE09982C7A7DB0726DFB84777FAC4
+lines=491
+bytes=23471
+baseline_model=HeldOutIncline (Slide, Stick) at fefa1a2 (blob 152a4aa20bcf680080d6aa47630a8fc11a9f448a)
+baseline_script=experiments/native-query-core/baseline_heldout.py
+baseline_result=PASS (zero new OMC simulations; reused experiments/llm-native-query-study/native/)

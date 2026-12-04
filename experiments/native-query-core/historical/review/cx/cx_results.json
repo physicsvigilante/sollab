@@ -1,0 +1,34 @@
+{
+  "C1_cond_inactive_topology": {
+    "exception": "ValueError",
+    "message": "Connection references inactive or unknown component 'push' in 'push.frame_b'"
+  },
+  "C2_for_loop": {
+    "exception": "ValueError",
+    "message": "Unresolved non-integer connection subscript: {'$kind': 'cref', 'parts': [{'name': 'i'}]}"
+  },
+  "C3_hidden_mass_and_gravity_modifier": {
+    "tip_enable_gravity_read_by_core": false,
+    "tip_enableGravity_native": "n/a",
+    "selected_planar_bodies": [
+      "tip"
+    ],
+    "non_body_members": {
+      "arm": "ReviewCX.MassyArm"
+    },
+    "gravity_records": [],
+    "planar_resultant_vs_true_ma_max_N": 19.620000000000005,
+    "same_solve_force_diff_N": 35.286558936451264,
+    "any_completeness_flag_keys": []
+  },
+  "C4_flange_inside": {
+    "has_non_planar_boundary": true,
+    "non_planar_domains": [
+      "translational_1d",
+      "translational_1d"
+    ],
+    "planar_resultant_x_max": 1.0,
+    "spring_force_max": 1.0,
+    "same_solve_force_diff_N": 0.0
+  }
+}

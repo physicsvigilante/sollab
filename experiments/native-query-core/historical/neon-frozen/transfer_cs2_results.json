@@ -1,0 +1,852 @@
+{
+  "frozen_core_sha256": "3A188F4621F96C9F3030263D1ED34794063AE09982C7A7DB0726DFB84777FAC4",
+  "queries": {
+    "topology": {
+      "components": 21,
+      "nodes": 12,
+      "node_domains": [
+        "planar_frame",
+        "planar_frame",
+        "other:Modelica.Thermal.HeatTransfer.Interfaces.HeatPort_a",
+        "translational_1d",
+        "rotational_1d",
+        "translational_1d",
+        "planar_frame",
+        "planar_frame",
+        "planar_frame",
+        "planar_frame",
+        "planar_frame",
+        "planar_frame"
+      ]
+    },
+    "node_conservation": [
+      {
+        "domain": "planar_frame",
+        "ports": [
+          "axleElevation.frame_a",
+          "plankBody.frame_a",
+          "plankRail.frame_b"
+        ],
+        "pos_err": 0.0,
+        "phi_err": 0.0,
+        "flow_f_err": 0.0,
+        "flow_t_err": 0.0
+      },
+      {
+        "domain": "planar_frame",
+        "ports": [
+          "axleElevation.frame_b",
+          "cylRail.frame_a"
+        ],
+        "pos_err": 0.0,
+        "phi_err": 0.0,
+        "flow_f_err": 0.0,
+        "flow_t_err": 0.0
+      },
+      {
+        "domain": "other:Modelica.Thermal.HeatTransfer.Interfaces.HeatPort_a",
+        "ports": [
+          "calorimeter.port",
+          "contact.heatPort"
+        ],
+        "status": "unchecked_unsupported_domain"
+      },
+      {
+        "domain": "translational_1d",
+        "ports": [
+          "contact.flange_a",
+          "contactMap.flangeT"
+        ],
+        "potential_err": 0.0,
+        "flow_err": 0.0
+      },
+      {
+        "domain": "rotational_1d",
+        "ports": [
+          "contactMap.flangeR",
+          "cylSpin.flange_a"
+        ],
+        "potential_err": 0.0,
+        "flow_err": 0.0
+      },
+      {
+        "domain": "translational_1d",
+        "ports": [
+          "contactMap.supportT",
+          "cylRail.flange_a"
+        ],
+        "potential_err": 0.0,
+        "flow_err": 0.0
+      },
+      {
+        "domain": "planar_frame",
+        "ports": [
+          "cylBody.frame_a",
+          "cylSpin.frame_b"
+        ],
+        "pos_err": 0.0,
+        "phi_err": 0.0,
+        "flow_f_err": 0.0,
+        "flow_t_err": 0.0
+      },
+      {
+        "domain": "planar_frame",
+        "ports": [
+          "cylRail.frame_b",
+          "cylSpin.frame_a",
+          "rope.frame_start"
+        ],
+        "pos_err": 0.0,
+        "phi_err": 0.0,
+        "flow_f_err": 1.0147512899628998e-16,
+        "flow_t_err": 0.0
+      },
+      {
+        "domain": "planar_frame",
+        "ports": [
+          "floorBase.frame",
+          "plankRail.frame_a"
+        ],
+        "pos_err": 0.0,
+        "phi_err": 0.0,
+        "flow_f_err": 0.0,
+        "flow_t_err": 0.0
+      },
+      {
+        "domain": "planar_frame",
+        "ports": [
+          "hangBase.frame",
+          "hangRail.frame_a"
+        ],
+        "pos_err": 0.0,
+        "phi_err": 0.0,
+        "flow_f_err": 0.0,
+        "flow_t_err": 0.0
+      },
+      {
+        "domain": "planar_frame",
+        "ports": [
+          "hangMass.frame_a",
+          "hangRail.frame_b",
+          "rope.frame_end"
+        ],
+        "pos_err": 0.0,
+        "phi_err": 0.0,
+        "flow_f_err": 0.0,
+        "flow_t_err": 0.0
+      },
+      {
+        "domain": "planar_frame",
+        "ports": [
+          "pulleyMount.frame",
+          "rope.frame_pulley[1]"
+        ],
+        "pos_err": 0.0,
+        "phi_err": 0.0,
+        "flow_f_err": 0.0,
+        "flow_t_err": 0.0
+      }
+    ],
+    "event_summary": {
+      "total_rows": 999,
+      "event_pairs": [
+        {
+          "left": 1,
+          "right": 2,
+          "time": 5e-324
+        },
+        {
+          "left": 206,
+          "right": 207,
+          "time": 0.20387359836901342
+        },
+        {
+          "left": 996,
+          "right": 997,
+          "time": 0.9914730495338616
+        },
+        {
+          "left": 997,
+          "right": 998,
+          "time": 0.9914730495338616
+        }
+      ],
+      "segments": [
+        {
+          "start": 0,
+          "end": 1,
+          "t_start": 0.0,
+          "t_end": 5e-324,
+          "rows": 2
+        },
+        {
+          "start": 2,
+          "end": 206,
+          "t_start": 5e-324,
+          "t_end": 0.20387359836901342,
+          "rows": 205
+        },
+        {
+          "start": 207,
+          "end": 996,
+          "t_start": 0.20387359836901342,
+          "t_end": 0.9914730495338616,
+          "rows": 790
+        },
+        {
+          "start": 997,
+          "end": 997,
+          "t_start": 0.9914730495338616,
+          "t_end": 0.9914730495338616,
+          "rows": 1
+        },
+        {
+          "start": 998,
+          "end": 998,
+          "t_start": 0.9914730495338616,
+          "t_end": 0.9914730495338616,
+          "rows": 1
+        }
+      ]
+    },
+    "q1_cyl_alone_slip": {
+      "t": 0.1,
+      "selected_bodies": [
+        "cylBody"
+      ],
+      "non_body_members": {},
+      "has_non_planar_boundary": false,
+      "planar_boundary_ports": [
+        {
+          "inside": [
+            "cylBody.frame_a"
+          ],
+          "outside": [
+            "cylSpin.frame_b"
+          ],
+          "ownership": "single_port_pair",
+          "exterior_loads": [
+            {
+              "port": "cylSpin.frame_b",
+              "force": [
+                3.27,
+                19.62
+              ],
+              "couple": -0.49050000000000005,
+              "moment": -0.49050000000000005
+            }
+          ]
+        }
+      ],
+      "non_planar_boundary": [],
+      "resultant_force": [
+        3.27,
+        0.0
+      ],
+      "resultant_moment": -0.49050000000000005,
+      "same_solve_max_force_diff_N": 0.0,
+      "same_solve_max_moment_diff_Nm": 0.0
+    },
+    "q1_cyl_alone_roll": {
+      "t": 0.5,
+      "selected_bodies": [
+        "cylBody"
+      ],
+      "non_body_members": {},
+      "has_non_planar_boundary": false,
+      "planar_boundary_ports": [
+        {
+          "inside": [
+            "cylBody.frame_a"
+          ],
+          "outside": [
+            "cylSpin.frame_b"
+          ],
+          "ownership": "single_port_pair",
+          "exterior_loads": [
+            {
+              "port": "cylSpin.frame_b",
+              "force": [
+                5.232000000000001,
+                19.62
+              ],
+              "couple": -0.19620000000000004,
+              "moment": -0.19620000000000004
+            }
+          ]
+        }
+      ],
+      "non_planar_boundary": [],
+      "resultant_force": [
+        5.232000000000001,
+        0.0
+      ],
+      "resultant_moment": -0.19620000000000004,
+      "same_solve_max_force_diff_N": 0.0,
+      "same_solve_max_moment_diff_Nm": 0.0
+    },
+    "q1_cyl_plus_spin_slip": {
+      "t": 0.1,
+      "selected_bodies": [
+        "cylBody"
+      ],
+      "non_body_members": {
+        "cylSpin": "PlanarMechanics.Joints.Revolute"
+      },
+      "has_non_planar_boundary": true,
+      "planar_boundary_ports": [
+        {
+          "inside": [
+            "cylSpin.frame_a"
+          ],
+          "outside": [
+            "cylRail.frame_b",
+            "rope.frame_start"
+          ],
+          "ownership": "multi_port_node_no_pairwise_allocation",
+          "exterior_loads": [
+            {
+              "port": "cylRail.frame_b",
+              "force": [
+                -4.905000000000001,
+                19.62
+              ],
+              "couple": -0.49050000000000005,
+              "moment": -0.49050000000000005
+            },
+            {
+              "port": "rope.frame_start",
+              "force": [
+                8.175,
+                3.37648678243073e-17
+              ],
+              "couple": -0.0,
+              "moment": 0.0
+            }
+          ]
+        }
+      ],
+      "non_planar_boundary": [
+        {
+          "domain": "rotational_1d",
+          "units": "rad,N*m",
+          "inside_ports": [
+            "cylSpin.flange_a"
+          ],
+          "outside_ports": [
+            "contactMap.flangeR"
+          ],
+          "node_ownership": "single_port_pair",
+          "potential": -0.24525000002060582,
+          "net_scalar_flow_into_subsystem": -0.49050000000000005,
+          "cut_flow_consistency_err": 0.0,
+          "note": "1-D flange boundary; requires explicit host-joint axis/power semantics before mixing with 2-D planar balances."
+        }
+      ],
+      "resultant_force": [
+        3.2699999999999996,
+        0.0
+      ],
+      "resultant_moment": -0.49050000000000005,
+      "same_solve_max_force_diff_N": 4.440892098500626e-16,
+      "same_solve_max_moment_diff_Nm": 0.0
+    },
+    "q1_revolute_flange_eq_frame_a_couple_max_err_Nm": 0.0,
+    "q2_plank_alone_slip": {
+      "t": 0.1,
+      "selected_bodies": [
+        "plankBody"
+      ],
+      "non_body_members": {},
+      "has_non_planar_boundary": false,
+      "planar_boundary_ports": [
+        {
+          "inside": [
+            "plankBody.frame_a"
+          ],
+          "outside": [
+            "axleElevation.frame_a",
+            "plankRail.frame_b"
+          ],
+          "ownership": "multi_port_node_no_pairwise_allocation",
+          "exterior_loads": [
+            {
+              "port": "axleElevation.frame_a",
+              "force": [
+                4.905000000000001,
+                -19.62
+              ],
+              "couple": 9.687375000000008,
+              "moment": 9.687375000000008
+            },
+            {
+              "port": "plankRail.frame_b",
+              "force": [
+                -8.881784197001252e-16,
+                49.05
+              ],
+              "couple": -9.687375000000008,
+              "moment": -9.687375000000008
+            }
+          ]
+        }
+      ],
+      "non_planar_boundary": [],
+      "resultant_force": [
+        4.905,
+        -3.552713678800501e-15
+      ],
+      "resultant_moment": 0.0,
+      "same_solve_max_force_diff_N": 3.552713678800501e-15,
+      "same_solve_max_moment_diff_Nm": 0.0
+    },
+    "q2_plank_alone_roll": {
+      "t": 0.5,
+      "selected_bodies": [
+        "plankBody"
+      ],
+      "non_body_members": {},
+      "has_non_planar_boundary": false,
+      "planar_boundary_ports": [
+        {
+          "inside": [
+            "plankBody.frame_a"
+          ],
+          "outside": [
+            "axleElevation.frame_a",
+            "plankRail.frame_b"
+          ],
+          "ownership": "multi_port_node_no_pairwise_allocation",
+          "exterior_loads": [
+            {
+              "port": "axleElevation.frame_a",
+              "force": [
+                1.9619999999999989,
+                -19.62
+              ],
+              "couple": 0.22514499991090098,
+              "moment": 0.22514499991090098
+            },
+            {
+              "port": "plankRail.frame_b",
+              "force": [
+                1.5543122344752192e-15,
+                49.05
+              ],
+              "couple": -0.22514499991090098,
+              "moment": -0.22514499991090098
+            }
+          ]
+        }
+      ],
+      "non_planar_boundary": [],
+      "resultant_force": [
+        1.9620000000000004,
+        -3.552713678800501e-15
+      ],
+      "resultant_moment": 0.0,
+      "same_solve_max_force_diff_N": 3.552713678800501e-15,
+      "same_solve_max_moment_diff_Nm": 0.0
+    },
+    "q2_plank_cyl_cluster_slip": {
+      "t": 0.1,
+      "selected_bodies": [
+        "cylBody",
+        "plankBody"
+      ],
+      "non_body_members": {
+        "axleElevation": "PlanarMechanics.Parts.FixedTranslation",
+        "contact": "Modelica.Mechanics.Translational.Components.SupportFriction",
+        "contactMap": "Modelica.Mechanics.Rotational.Components.IdealGearR2T",
+        "cylRail": "PlanarMechanics.Joints.Prismatic",
+        "cylSpin": "PlanarMechanics.Joints.Revolute",
+        "plankRail": "PlanarMechanics.Joints.Prismatic"
+      },
+      "has_non_planar_boundary": true,
+      "planar_boundary_ports": [
+        {
+          "inside": [
+            "cylRail.frame_b",
+            "cylSpin.frame_a"
+          ],
+          "outside": [
+            "rope.frame_start"
+          ],
+          "ownership": "multi_port_node_no_pairwise_allocation",
+          "exterior_loads": [
+            {
+              "port": "rope.frame_start",
+              "force": [
+                8.175,
+                3.37648678243073e-17
+              ],
+              "couple": -0.0,
+              "moment": -0.613125
+            }
+          ]
+        },
+        {
+          "inside": [
+            "plankRail.frame_a"
+          ],
+          "outside": [
+            "floorBase.frame"
+          ],
+          "ownership": "single_port_pair",
+          "exterior_loads": [
+            {
+              "port": "floorBase.frame",
+              "force": [
+                -8.881784197001252e-16,
+                49.05
+              ],
+              "couple": -14.191391249966316,
+              "moment": 0.12262499999999932
+            }
+          ]
+        }
+      ],
+      "non_planar_boundary": [
+        {
+          "domain": "other:Modelica.Thermal.HeatTransfer.Interfaces.HeatPort_a",
+          "units": "unspecified",
+          "inside_ports": [
+            "contact.heatPort"
+          ],
+          "outside_ports": [
+            "calorimeter.port"
+          ],
+          "node_ownership": "single_port_pair",
+          "status": "unsupported_connector_domain",
+          "note": "Connector domain outside planar/1-D mechanical scope; preserved rather than ignored."
+        }
+      ],
+      "resultant_force": [
+        8.175,
+        -3.552713678800501e-15
+      ],
+      "resultant_moment": -0.4905000000000017,
+      "same_solve_max_force_diff_N": 3.552713678800501e-15,
+      "same_solve_max_moment_diff_Nm": 6.38378239159465e-15
+    },
+    "q2_plank_cyl_cluster_roll": {
+      "t": 0.5,
+      "selected_bodies": [
+        "cylBody",
+        "plankBody"
+      ],
+      "non_body_members": {
+        "axleElevation": "PlanarMechanics.Parts.FixedTranslation",
+        "contact": "Modelica.Mechanics.Translational.Components.SupportFriction",
+        "contactMap": "Modelica.Mechanics.Rotational.Components.IdealGearR2T",
+        "cylRail": "PlanarMechanics.Joints.Prismatic",
+        "cylSpin": "PlanarMechanics.Joints.Revolute",
+        "plankRail": "PlanarMechanics.Joints.Prismatic"
+      },
+      "has_non_planar_boundary": true,
+      "planar_boundary_ports": [
+        {
+          "inside": [
+            "cylRail.frame_b",
+            "cylSpin.frame_a"
+          ],
+          "outside": [
+            "rope.frame_start"
+          ],
+          "ownership": "multi_port_node_no_pairwise_allocation",
+          "exterior_loads": [
+            {
+              "port": "rope.frame_start",
+              "force": [
+                7.194,
+                3.6059831931809276e-17
+              ],
+              "couple": -0.0,
+              "moment": -0.53955
+            }
+          ]
+        },
+        {
+          "inside": [
+            "plankRail.frame_a"
+          ],
+          "outside": [
+            "floorBase.frame"
+          ],
+          "ownership": "single_port_pair",
+          "exterior_loads": [
+            {
+              "port": "floorBase.frame",
+              "force": [
+                1.5543122344752192e-15,
+                49.05
+              ],
+              "couple": -16.835307499800436,
+              "moment": 0.04905000000000115
+            }
+          ]
+        }
+      ],
+      "non_planar_boundary": [
+        {
+          "domain": "other:Modelica.Thermal.HeatTransfer.Interfaces.HeatPort_a",
+          "units": "unspecified",
+          "inside_ports": [
+            "contact.heatPort"
+          ],
+          "outside_ports": [
+            "calorimeter.port"
+          ],
+          "node_ownership": "single_port_pair",
+          "status": "unsupported_connector_domain",
+          "note": "Connector domain outside planar/1-D mechanical scope; preserved rather than ignored."
+        }
+      ],
+      "resultant_force": [
+        7.194000000000002,
+        -3.552713678800501e-15
+      ],
+      "resultant_moment": -0.4904999999999994,
+      "same_solve_max_force_diff_N": 3.552713678800501e-15,
+      "same_solve_max_moment_diff_Nm": 6.38378239159465e-15
+    },
+    "q2_plank_cyl_horiz_force_eq_T_max_err_N": 1.7763568394002505e-15,
+    "q2_composite_body_helper": {
+      "slip_0.1s": {
+        "mass": 5.0,
+        "cm": [
+          -0.2918249999993133,
+          0.075
+        ],
+        "vel_cm": [
+          -0.4365,
+          0.0
+        ],
+        "I_cm": 0.3287500000000005
+      },
+      "roll_0.5s": {
+        "mass": 5.0,
+        "cm": [
+          -0.34422747196331166,
+          0.075
+        ],
+        "vel_cm": [
+          0.15940000000000065,
+          0.0
+        ],
+        "I_cm": 0.028984370152082658
+      }
+    },
+    "q3_cyl_three_references": {
+      "slip_0.1s": {
+        "t": 0.1,
+        "M_about_COM_Nm": -0.49050000000000005,
+        "M_about_contact_Nm": -0.8175000000000001,
+        "M_about_origin_Nm": -0.9810000000000016,
+        "I_c_alpha_c_Nm": -0.49050000000000005,
+        "minus_R_T_Nm": -0.8175000000000001,
+        "shift_contact_err_Nm": -5.551115123125783e-17,
+        "contact_eq_minus_R_T_err_Nm": 0.0
+      },
+      "roll_0.5s": {
+        "t": 0.5,
+        "M_about_COM_Nm": -0.19620000000000004,
+        "M_about_contact_Nm": -0.7194000000000002,
+        "M_about_origin_Nm": -0.9809999999999999,
+        "I_c_alpha_c_Nm": -0.19620000000000004,
+        "minus_R_T_Nm": -0.7194,
+        "shift_contact_err_Nm": 0.0,
+        "contact_eq_minus_R_T_err_Nm": -1.1102230246251565e-16
+      }
+    },
+    "q4_whole_moving_mech_roll": {
+      "t": 0.5,
+      "selected_bodies": [
+        "cylBody",
+        "hangMass",
+        "plankBody"
+      ],
+      "non_body_members": {
+        "axleElevation": "PlanarMechanics.Parts.FixedTranslation",
+        "contact": "Modelica.Mechanics.Translational.Components.SupportFriction",
+        "contactMap": "Modelica.Mechanics.Rotational.Components.IdealGearR2T",
+        "cylRail": "PlanarMechanics.Joints.Prismatic",
+        "cylSpin": "PlanarMechanics.Joints.Revolute",
+        "hangRail": "PlanarMechanics.Joints.Prismatic",
+        "plankRail": "PlanarMechanics.Joints.Prismatic",
+        "rope": "Sollab.Ropes.PlanarRope"
+      },
+      "has_non_planar_boundary": true,
+      "planar_boundary_ports": [
+        {
+          "inside": [
+            "plankRail.frame_a"
+          ],
+          "outside": [
+            "floorBase.frame"
+          ],
+          "ownership": "single_port_pair",
+          "exterior_loads": [
+            {
+              "port": "floorBase.frame",
+              "force": [
+                1.5543122344752192e-15,
+                49.05
+              ],
+              "couple": -16.835307499800436,
+              "moment": -16.835307499800436
+            }
+          ]
+        },
+        {
+          "inside": [
+            "hangRail.frame_a"
+          ],
+          "outside": [
+            "hangBase.frame"
+          ],
+          "ownership": "single_port_pair",
+          "exterior_loads": [
+            {
+              "port": "hangBase.frame",
+              "force": [
+                -1.0569993437330298e-15,
+                0.0
+              ],
+              "couple": -1.2127876863623586e-15,
+              "moment": -1.2127876863623586e-15
+            }
+          ]
+        },
+        {
+          "inside": [
+            "rope.frame_pulley[1]"
+          ],
+          "outside": [
+            "pulleyMount.frame"
+          ],
+          "ownership": "single_port_pair",
+          "exterior_loads": [
+            {
+              "port": "pulleyMount.frame",
+              "force": [
+                7.194000000000002,
+                7.194
+              ],
+              "couple": 0.0,
+              "moment": 13.6686
+            }
+          ]
+        }
+      ],
+      "non_planar_boundary": [
+        {
+          "domain": "other:Modelica.Thermal.HeatTransfer.Interfaces.HeatPort_a",
+          "units": "unspecified",
+          "inside_ports": [
+            "contact.heatPort"
+          ],
+          "outside_ports": [
+            "calorimeter.port"
+          ],
+          "node_ownership": "single_port_pair",
+          "status": "unsupported_connector_domain",
+          "note": "Connector domain outside planar/1-D mechanical scope; preserved rather than ignored."
+        }
+      ],
+      "resultant_force": [
+        7.194000000000003,
+        -2.6160000000000068
+      ],
+      "resultant_moment": -6.392849999999999,
+      "same_solve_max_force_diff_N": 1.2434497875801753e-14,
+      "same_solve_max_moment_diff_Nm": 7.105427357601002e-15
+    },
+    "q5_kinematics_and_events": {
+      "rope_accel_coupling_max_err_mps2": 2.220446049250313e-16,
+      "rope_length_drift_max_m": 0.0,
+      "slip_segment_rows": [
+        2,
+        206
+      ],
+      "roll_segment_rows": [
+        207,
+        996
+      ],
+      "roll_segment_max_abs_u_mps": 1.199040866595169e-14,
+      "roll_segment_max_no_slip_accel_err_mps2": 2.220446049250313e-16,
+      "slip_to_roll_event": {
+        "left": {
+          "row": 206,
+          "t": 0.20387359836901342,
+          "s": -0.3961264016309867,
+          "u": -1.0658141036401503e-14,
+          "mode": 1,
+          "locked": false,
+          "f_friction": -4.905,
+          "T": 8.175,
+          "a_p": 1.635,
+          "a_c": 1.635,
+          "z_c": -49.05
+        },
+        "right": {
+          "row": 207,
+          "t": 0.20387359836901342,
+          "s": -0.3961264016309867,
+          "u": -1.0658141036401503e-14,
+          "mode": 0,
+          "locked": true,
+          "f_friction": -1.9620000000000004,
+          "T": 7.194,
+          "a_p": 0.6540000000000001,
+          "a_c": 2.6160000000000005,
+          "z_c": -19.62
+        }
+      },
+      "domain_margins": {
+        "min_N_N": 19.62,
+        "min_N_floor_N": 49.05,
+        "min_T_N": 7.194,
+        "s_range_m": [
+          -0.6,
+          1.0000000000000377
+        ],
+        "refusedEdge": true,
+        "refusedNormal": false,
+        "refusedSlack": false
+      }
+    }
+  },
+  "independent_oracle": {
+    "phase1_slip_pred": {
+      "a_p": 1.635,
+      "a_c": 1.635,
+      "alpha_c": -49.05,
+      "f_fric": -4.905,
+      "T": 8.175,
+      "t_roll_s": 0.2038735983690112
+    },
+    "phase2_roll_pred": {
+      "a_p": 0.654,
+      "a_c": 2.616,
+      "alpha_c": -19.62,
+      "f_fric": -1.9620000000000002,
+      "T": 7.194000000000001,
+      "static_reserve_N": 3.924,
+      "t_edge_s": 0.9914730495358233
+    },
+    "native_vs_independent_errors": {
+      "t_roll_err_s": 2.220446049250313e-15,
+      "t_edge_err_s": 1.961653062210189e-12,
+      "slip_a_p_max_err": 0.0,
+      "slip_a_c_max_err": 0.0,
+      "slip_alpha_max_err": 0.0,
+      "slip_T_max_err": 0.0,
+      "roll_a_p_max_err": 1.1102230246251565e-16,
+      "roll_a_c_max_err": 4.440892098500626e-16,
+      "roll_alpha_max_err": 0.0,
+      "roll_f_fric_max_err": 2.220446049250313e-16,
+      "roll_T_max_err": 8.881784197001252e-16
+    }
+  }
+}

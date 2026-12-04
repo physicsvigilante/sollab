@@ -1,0 +1,76 @@
+{
+  "Slide": {
+    "nodes": 8,
+    "max_node_flow_err": 7.105427357601002e-15,
+    "event_pairs": [
+      {
+        "left": 1,
+        "right": 2,
+        "time": 5.600904845607336e-16
+      },
+      {
+        "left": 3647,
+        "right": 3648,
+        "time": 1.8220252536950354
+      },
+      {
+        "left": 4004,
+        "right": 4005,
+        "time": 2.0
+      }
+    ],
+    "payload_release_F_e0": 1.4283406379047279,
+    "cluster_release_F_e0": 5.713362551618909,
+    "cluster_release_moments": {
+      "COM": -1.6653345369377348e-16,
+      "block_a": -0.1714008765485674,
+      "origin": -0.17140087654856684,
+      "pulley": -1.4283406379047356
+    },
+    "whole_moving_same_solve_diff": {
+      "force_N": 2.6756374893466273e-14,
+      "moment_Nm": 9.592326932761353e-14
+    },
+    "mixed_non_planar_domains": [
+      "translational_1d",
+      "translational_1d"
+    ],
+    "refusals_verified": {
+      "unknown_component": "ValueError: Unknown component(s) in selection: ['noSuchBody']",
+      "non_unit_axis": "ValueError: Projection axis is not unit length within tol=1e-09 (max |norm-1|=1.000e+00)",
+      "missing_channel": "KeyError: \"Missing or unexported MAT channel 'noSuchComponent.x' in Slide_res.mat\""
+    }
+  },
+  "Stick": {
+    "nodes": 8,
+    "max_node_flow_err": 1.7763568394002505e-15,
+    "event_pairs": [
+      {
+        "left": 4000,
+        "right": 4001,
+        "time": 2.0
+      }
+    ],
+    "payload_release_F_e0": 0.0,
+    "cluster_release_F_e0": -8.339490214586412e-16,
+    "cluster_release_moments": {
+      "COM": -5.551115123125783e-17,
+      "block_a": 0.0,
+      "origin": -4.440892098500626e-16,
+      "pulley": 3.552713678800501e-15
+    },
+    "whole_moving_same_solve_diff": {
+      "force_N": 5.329070518200751e-15,
+      "moment_Nm": 5.773159728050814e-15
+    },
+    "mixed_non_planar_domains": [
+      "translational_1d",
+      "translational_1d"
+    ],
+    "refusals_verified": {
+      "unknown_component": "ValueError: Unknown component(s) in selection: ['noSuchBody']",
+      "non_unit_axis": "ValueError: Projection axis is not unit length within tol=1e-09 (max |norm-1|=1.000e+00)",
+      "missing_channel": "KeyError: \"Missing or unexported MAT channel 'noSuchComponent.x' in Stick_res.mat\""
+    }
+  }
+}

@@ -1,0 +1,4 @@
+* text eol=lf
+*.json text eol=lf
+# Historical evidence is stored byte-for-byte (some originals use CRLF).
+historical/** -text
