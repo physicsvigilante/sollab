@@ -1,18 +1,21 @@
 """D4: block held by two equal strings inside a pushed frame; minimum push for both taut.
 
 A static active-set question solved as a force problem with the existing
-locate tool, not an impulse projection. Two ideal strings pin the block
-(zero relative freedom), which OMC's index reduction refuses: a recorded
-negative control, so the reference is the closed form.
+locate tool, not an impulse projection. Exact: both strings ideal; the lower
+string's signed multiplier T2 at t = 0 changes sign at the threshold. OMC
+1.28-dev's index reduction refuses two string ropes anchored on one moving
+frame (ideal or with ports); 1.27.1 builds them. The verifier reports the
+refusal and exits 2 rather than passing.
 Compliant: ElastoGap on both string length ports in one run; below the
 threshold the lower string opens and the block swings against it
-(repeated slack and re-engagement), above it the lower string stays shut.
+(the swing returns to its turning point and grazes it), above it the lower string stays shut.
 Closed form F_min = (M + m) g tan(theta).
 
 Usage: python verify_d4.py [out_dir]   (SOLLAB_OMHOME selects the runtime)
 """
 import sys
 import tempfile
+from types import SimpleNamespace
 from pathlib import Path
 
 import numpy as np
@@ -31,37 +34,68 @@ def main():
     f_min = (M + MB) * G * np.tan(THETA)
     print(f"Closed form: F_min = (M + m) g tan(theta) = {f_min:.9f} N")
 
-    # Negative control: two ideal strings pin the block (zero relative freedom). OMC's Pantelides index
-    # reduction refuses this structure, so the exact value here is the closed form and the native
-    # threshold comes from the compliant ports. Fail loudly if a runtime starts accepting it.
-    try:
-        build_models("RopePort.D4Ideal", [MO], out=out / "ideal", stop=0.01, intervals=10)
-    except AssertionError as exc:
-        assert "pantelidesIndexReduction failed" in str(exc), exc
-        print("  ideal two-string pin: refused by OMC index reduction (structurally singular), as recorded")
-    else:
-        raise AssertionError("D4Ideal now builds: replace the closed-form reference with its multiplier sign")
+    def build(name, sub, **kw):
+        """Return the build, or None when this runtime's index reduction refuses the structure."""
+        try:
+            return build_models(name, [MO], out=out / sub, **kw)
+        except AssertionError as exc:
+            if "pantelidesIndexReduction failed" not in str(exc):
+                raise
+            print(f"  {name}: refused by this runtime's index reduction (structurally singular)")
+            return None
 
-    nc = build_models("RopePort.D4Compliant", [MO], out=out / "compliant", stop=3.0, intervals=3000)
+    blocked = []
+    nb = build("RopePort.D4Ideal", "ideal", stop=0.01, intervals=10)
+    if nb is None:
+        blocked.append("D4Ideal")
+    else:
+        def ideal(F):
+            run = nb.run(f"ideal-{F:.12g}", params=dict(F=F), observables=("lower.T", "upper.T", "blockX.s"))
+            return SimpleNamespace(run=run, T2=run.data["lower.T"][0], x=run.data["blockX.s"][0])
+
+        probe = ideal(10.0)
+        if probe.x > 0:
+            # Two string lengths fix the block at either intersection of two circles; the start guess
+            # x = -h tan(theta) did not select the left root. Without a certified initial-root selector the
+            # multiplier route answers the mirrored configuration, so it is reported and not used.
+            print(f"  ideal two-string pin: initialization chose the mirrored root (block at x = {probe.x:+.6f} m); "
+                  "exact multiplier route not used")
+            blocked.append("D4Ideal (mirrored initial root)")
+        else:
+            for F in (10.0, 30.0):
+                a = F / (M + MB)
+                t2 = 0.5 * (MB * a / np.sin(THETA) - MB * G / np.cos(THETA))
+                close(f"lower-string multiplier at F={F}", ideal(F).T2, t2, 1e-9)
+            exact = locate(ideal, 10.0, 30.0, expect_low=lambda r: r.T2 < 0, expect_high=lambda r: r.T2 > 0, tol=1e-6)
+            close("exact threshold (multiplier sign)", exact.midpoint, f_min, 1e-6)
+
+    nc = build("RopePort.D4Compliant", "compliant", stop=3.0, intervals=3000)
+    if nc is None:
+        blocked.append("D4Compliant")
+        print(f"D4 BLOCKED on this runtime: {blocked} (two string ports anchored on one moving frame)")
+        sys.exit(2)
 
     def compliant(F):
         run = nc.run(f"compliant-{F:.12g}", params=dict(F=F), observables=("lower.slack", "lower.T"))
         late = run.time >= 2.0
-        run.mean_slack = float(np.mean(run.data["lower.slack"][late]))
-        run.max_slack = float(np.max(run.data["lower.slack"][late]))
-        return run
+        return SimpleNamespace(run=run, time=run.time, data=run.data,
+                               mean_slack=float(np.mean(run.data["lower.slack"][late])),
+                               max_slack=float(np.max(run.data["lower.slack"][late])))
 
     below, above = compliant(0.9 * f_min), compliant(1.1 * f_min)
-    print(f"  0.9 F_min: lower string mean slack {below.mean_slack*1e3:.4f} mm (opens and re-engages); "
+    print(f"  0.9 F_min: lower string mean slack {below.mean_slack*1e3:.4f} mm (opens); "
           f"1.1 F_min: max slack {above.max_slack:.2e} m")
-    assert below.mean_slack > 0 and np.min(below.data["lower.slack"][below.time >= 2.0]) <= 0, \
-        "below the threshold the block should swing against the lower string"
+    slack = below.data["lower.slack"]
+    # Released at rest at the two-string angle, the block's undamped swing on the upper string returns to that
+    # turning point each period: it grazes the lower string without compressing it.
+    assert below.mean_slack > 0 and np.min(slack[below.time > 0.05]) > -1e-6,         "below the threshold the lower string should open and only graze on each return"
+    print(f"  0.9 F_min: lower string opens; closest return {np.min(slack[below.time > 0.05]):.2e} m (grazing turning point)")
     found = locate(compliant, 0.9 * f_min, 1.1 * f_min,
                    expect_low=lambda r: r.mean_slack > 1e-9,
                    expect_high=lambda r: r.mean_slack < 0 and r.max_slack <= 1e-9, tol=1e-3)
     print(f"  located in {found.runs} runs")
     close("compliant threshold (lower string stays shut), c = 1e6", found.midpoint, f_min, 2e-3)
-    print("D4 PASS")
+    print("D4 PASS" if not blocked else f"D4 PASS (compliant only; blocked here: {blocked})")
 
 
 if __name__ == "__main__":
