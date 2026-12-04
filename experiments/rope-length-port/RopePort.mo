@@ -234,4 +234,116 @@ package RopePort "Rope length port development problems (2026-12-05 milestone)"
     connect(ground.flange, floorLaw.flange_a);
     connect(railY.flange_a, floorLaw.flange_b);
   end D2Compliant;
+  partial model PairBase
+    "D3 geometry: equal particles A and B on vertical rails a small distance delta apart on a table y = 0"
+    parameter SI.Mass mA = 1.0 "Launched particle";
+    parameter SI.Mass mB = 1.0 "Particle left on the table";
+    parameter SI.Acceleration g = 9.81;
+    parameter SI.Length l = 1.0 "String length";
+    parameter SI.Length delta = 0.02 "Horizontal rail separation (string nearly vertical)";
+    parameter SI.Position yA0 = 0;
+    parameter SI.Velocity vA0 = 9.904544411531507 "Launch speed: v^2 = 10 g l = 98.1 m2/s2";
+    parameter SI.Position yB0 = 0;
+    parameter SI.Velocity vB0 = 0;
+    parameter Boolean fixA = true "false when a taut string determines A from B"
+      annotation(Evaluate = true);
+    inner PM.PlanarWorld planarWorld(constantGravity = {0, -g}, enableAnimation = false);
+    PM.Parts.Fixed baseA(r = {-delta/2, 0});
+    PM.Parts.Fixed baseB(r = {delta/2, 0});
+    PM.Joints.Prismatic railA(r = {0, 1}, s(start = yA0, fixed = fixA), v(start = vA0, fixed = fixA), animate = false);
+    PM.Parts.Body bodyA(m = mA, I = 0, animate = false);
+    PM.Parts.Body bodyB(m = mB, I = 0, animate = false);
+  end PairBase;
+
+  model D3Free "D3 chain, slack phases: string slack, B held by the bilateral table; stops on capture or A landing"
+    extends PairBase;
+    parameter Boolean stopAtCapture = true "true: stop when the string takes up its slack; false: stop when A lands";
+    PM.Joints.Prismatic railB(r = {0, 1}, useFlange = true, animate = false);
+    Sollab.Ropes.PlanarRope rope(nPulleys = 0, useInitialLength = false, L_fixed = l,
+      useLengthPort = true, animate = false);
+    TC.Fixed ground;
+    TC.Fixed table(s0 = 0);
+  equation
+    when stopAtCapture and rope.slack <= 0 then
+      terminate("string capture: slack reached zero");
+    end when;
+    when not stopAtCapture and railA.s < 0 then
+      terminate("A landing: table gap closed");
+    end when;
+    connect(baseA.frame, railA.frame_a);
+    connect(railA.frame_b, bodyA.frame_a);
+    connect(baseB.frame, railB.frame_a);
+    connect(railB.frame_b, bodyB.frame_a);
+    connect(bodyB.frame_a, rope.frame_start);
+    connect(bodyA.frame_a, rope.frame_end);
+    connect(ground.flange, rope.datum);
+    connect(table.flange, railB.flange_a);
+  end D3Free;
+
+  model D3Coast "D3 chain: taut string at zero tension, both particles in free flight; stops when B lands"
+    extends PairBase(fixA = false);
+    PM.Joints.Prismatic railB(r = {0, 1}, s(start = yB0, fixed = true), v(start = vB0, fixed = true), animate = false);
+    Sollab.Ropes.PlanarRope rope(nPulleys = 0, useInitialLength = false, L_fixed = l,
+      allowZeroTension = true, zeroTensionTol = 1e-6, animate = false);
+  equation
+    when railB.s < 0 then
+      terminate("B landing: table gap closed");
+    end when;
+    connect(baseA.frame, railA.frame_a);
+    connect(railA.frame_b, bodyA.frame_a);
+    connect(baseB.frame, railB.frame_a);
+    connect(railB.frame_b, bodyB.frame_a);
+    connect(bodyB.frame_a, rope.frame_start);
+    connect(bodyA.frame_a, rope.frame_end);
+  end D3Coast;
+
+  model D3Probe "D3 event probe: string and table (under B) rows removed, port impulses as inputs"
+    extends PairBase;
+    input SI.Force fRope "String port effort (tension; opening sign)";
+    input SI.Force fTable "Table normal effort on B (opening sign)";
+    output SI.Velocity gRope = -rope.L_rate "String slack rate";
+    output SI.Velocity gTable = railB.v "Table gap rate under B";
+    PM.Joints.Prismatic railB(r = {0, 1}, useFlange = true, s(start = yB0, fixed = true), v(start = vB0, fixed = true), animate = false);
+    Sollab.Ropes.PlanarRope rope(nPulleys = 0, useInitialLength = false, L_fixed = l,
+      useLengthPort = true, animate = false);
+    TC.Fixed ground;
+    TS.Force ropeEffort;
+    TS.Force tableEffort;
+  equation
+    ropeEffort.f = fRope;
+    tableEffort.f = fTable;
+    connect(baseA.frame, railA.frame_a);
+    connect(railA.frame_b, bodyA.frame_a);
+    connect(baseB.frame, railB.frame_a);
+    connect(railB.frame_b, bodyB.frame_a);
+    connect(bodyB.frame_a, rope.frame_start);
+    connect(bodyA.frame_a, rope.frame_end);
+    connect(ground.flange, rope.datum);
+    connect(ropeEffort.flange, rope.slackPort);
+    connect(tableEffort.flange, railB.flange_a);
+  end D3Probe;
+
+  model D3Compliant "D3 in one run: ElastoGap on the string port and under both particles"
+    extends PairBase;
+    parameter SI.TranslationalSpringConstant c = 1e7;
+    parameter Real beta = 50 "Damping ratio for string (m_eff = mA*mB/(mA + mB)) and table (m) contacts";
+    PM.Joints.Prismatic railB(r = {0, 1}, useFlange = true, s(start = yB0 - mB*g/c, fixed = true), v(start = vB0, fixed = true), animate = false);
+    Sollab.Ropes.PlanarRope rope(nPulleys = 0, useInitialLength = false, L_fixed = l,
+      useLengthPort = true, animate = false);
+    TC.Fixed ground;
+    TC.ElastoGap ropeLaw(c = c, d = beta*sqrt(c*mA*mB/(mA + mB)), s_rel0 = 0);
+    TC.ElastoGap tableB(c = c, d = beta*sqrt(c*mB), s_rel0 = 0);
+  equation
+    connect(baseA.frame, railA.frame_a);
+    connect(railA.frame_b, bodyA.frame_a);
+    connect(baseB.frame, railB.frame_a);
+    connect(railB.frame_b, bodyB.frame_a);
+    connect(bodyB.frame_a, rope.frame_start);
+    connect(bodyA.frame_a, rope.frame_end);
+    connect(ground.flange, rope.datum);
+    connect(ground.flange, ropeLaw.flange_a);
+    connect(rope.slackPort, ropeLaw.flange_b);
+    connect(ground.flange, tableB.flange_a);
+    connect(railB.flange_a, tableB.flange_b);
+  end D3Compliant;
 end RopePort;
