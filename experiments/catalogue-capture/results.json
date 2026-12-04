@@ -1,0 +1,70 @@
+{
+ "flight_apex_22_55": {
+  "ok": true,
+  "detail": "max err 2.7e-10"
+ },
+ "flight_apex_13.0_35.0": {
+  "ok": true,
+  "detail": "max err 1.8e-10"
+ },
+ "flight_apex_25.0_75.0": {
+  "ok": true,
+  "detail": "max err 3.3e-10"
+ },
+ "rod_0_{}": {
+  "ok": true,
+  "detail": "oracle cos_max -0.04159 closed -0.04159, native peak cos -0.04159, drift 1.4e-07"
+ },
+ "thread_slack_0": {
+  "ok": true,
+  "detail": "oracle slack at 91.589 deg t=0.5590; native 91.589 deg t=0.5590"
+ },
+ "rod_1_{'M': 6.0}": {
+  "ok": true,
+  "detail": "oracle cos_max +0.11464 closed +0.11464, native peak cos +0.11464, drift 3.7e-07"
+ },
+ "thread_taut_1": {
+  "ok": true,
+  "detail": "taut through first peak: native Tmin 1.693 N, peak 83.42 deg"
+ },
+ "rod_2_{'M': 40.0}": {
+  "ok": true,
+  "detail": "oracle cos_max -0.12426 closed -0.12426, native peak cos -0.12426, drift 4.9e-07"
+ },
+ "thread_slack_2": {
+  "ok": true,
+  "detail": "oracle slack at 94.752 deg t=0.5382; native 94.752 deg t=0.5382"
+ },
+ "rod_3_{'u0': 14.0}": {
+  "ok": true,
+  "detail": "oracle cos_max +0.57820 closed +0.57820, native peak cos +0.57820, drift 1.7e-07"
+ },
+ "thread_taut_3": {
+  "ok": true,
+  "detail": "taut through first peak: native Tmin 10.419 N, peak 54.68 deg"
+ },
+ "rod_4_{'u0': 26.0, 'M': 9.0}": {
+  "ok": true,
+  "detail": "oracle cos_max -0.34899 closed -0.34899, native peak cos -0.34898, drift 4.2e-07"
+ },
+ "thread_slack_4": {
+  "ok": true,
+  "detail": "oracle slack at 103.499 deg t=0.4970; native 103.499 deg t=0.4970"
+ },
+ "rod_5_{'m_b': 3.0, 'M': 20.0}": {
+  "ok": true,
+  "detail": "oracle cos_max +0.72521 closed +0.72521, native peak cos +0.72521, drift 2.0e-07"
+ },
+ "thread_taut_5": {
+  "ok": true,
+  "detail": "taut through first peak: native Tmin 24.800 N, peak 43.51 deg"
+ },
+ "rod_6_{'L': 1.7, 'u0': 17.0}": {
+  "ok": true,
+  "detail": "oracle cos_max +0.59757 closed +0.59757, native peak cos +0.59757, drift 1.7e-07"
+ },
+ "thread_taut_6": {
+  "ok": true,
+  "detail": "taut through first peak: native Tmin 10.799 N, peak 53.30 deg"
+ }
+}

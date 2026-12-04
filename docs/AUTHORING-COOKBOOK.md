@@ -368,6 +368,25 @@ For clean 3D animations of §11 assemblies, suppress non-physical virtual-tail s
 
 **Limits.** Use a constant winding radius on a taut, no-slip branch. Initialize the wound inventory from the physical drum and track its change as Δt + R·Δwrap. Stop at inventory exhaustion, capacity, or a virtual-tail travel or geometry guard. Layering requires a changing-radius law. Slip and slack require a subsequent motion model. Friction-only holding on a drum requires the tail or anchor load and usable wrap in addition to the exterior tension.
 
+### Winding gear plus friction on a moving support (stepped spool on a free plank)
+
+Worked example: [`experiments/catalogue-spool/SpoolOnPlank.mo`](../experiments/catalogue-spool/SpoolOnPlank.mo) (verified against a SymPy oracle and mech_sb, see its README).
+
+1. Give the spool centre `Prismatic(useFlange=true)` and the spin a `Revolute(useFlange=true)`, both on the same incline frame (`FixedRotation`). Give the plank its own `Prismatic(useFlange=true)` on that frame.
+2. **Winding gear** (line leaves the core parallel to the rail, anchored on the frame): `IdealGearR2T(useSupportT=true)`, `supportT` to the spool-centre flange, `flangeR` to the spin flange, `flangeT` to `Translational.Fixed(s0 = x_c0)`. This gives `x_c = s0 -/+ r*phi`. Tension is the force on the `Fixed` flange.
+3. **Contact gear:** a second `IdealGearR2T(useSupportT=true)`, `supportT` to the same centre flange, `flangeR` to the same spin flange, `flangeT` to `SupportFriction.flange_a`; `SupportFriction.support` to the plank `Prismatic.flange_a`, `useHeatPort=true` with a `HeatCapacitor`. The slip coordinate is then `x_c +/- Ro*phi - x_p`.
+4. **Signs:** turn the shaft a small positive angle and trace each rim point along the rail. Point at distance `d` below the centre (towards the plank) moves with `v_c + w*d` when rail x is down-slope and phi is counter-clockwise. Winding at the lower tangent point: `v_c + w*r = 0` gives ratio `+1/r` with `x_c = s0 - r*phi`. Contact: slip velocity `v_c + w*Ro - v_p`, ratio `+1/Ro`. Check with a one-line oracle rather than by inspection.
+5. **Friction level:** a constant table `f_pos=[0,mu_k*N; 1,mu_k*N]`, `peak=mu_s/mu_k`, is exact only when `N` is constant. Here the line is parallel to the incline, so `N = m g cos(theta)`. If the line has a component normal to the contact, or the support accelerates normal to it, `N` varies and this recipe is not valid. For load-dependent friction on a planar sliding guide use `Sollab.Mechanics.GuideFriction`; this rolling-contact recipe has no load-dependent counterpart.
+6. Hide `Prismatic` joint boxes (`animate=false`) and draw the apparatus with `BoxView/DiskView/RodView`; the plank-rail box is zero-length at t = 0 and renders as a large black cube.
+
+**Initialization pitfall.** The winding gear already determines `x_c` from `phi`. Fix `phi`, `w`, `x_p`, `v_p` (all `fixed=true`) and leave the spool `Prismatic` `s` and `v` free (`s(start=x_c0)` only as a guess, `v(fixed=false)`), with `Fixed.s0 = x_c0 + r*phi0`. Also fixing `s` is redundant and over-determines the initial system.
+
+**`SupportFriction.mode`** (Integer): `0` stuck (rolling holds, slip velocity zero), `+1` sliding with positive relative velocity `flange_a - support`, `-1` sliding with negative relative velocity. In the spool example `-1` means the spool surface moves up-slope relative to the plank. `contact.v` is that relative velocity and `contact.f` the force on `flange_a` (negative of the traction on the plank when `flange_a` is the spool side). A static `peak` above the kinetic level is honoured natively: the roll holds until required traction exceeds `mu_s*N`, then slips at `mu_k*N`.
+
+**Do not confuse the two plank-reversal boundaries.** *Pure rolling* (`mu_s >= mu_min`): the plank ascends iff `m r > M (Ro - r)`, independent of theta, `J` and friction. *Slipping* (`mu_s < mu_min`, kinetic traction `mu_k m g cos(theta)` up-slope on the plank): the plank ascends iff `tan(theta) < mu_k m / M`, independent of radii and `J`. Which applies is set by `mu_s` against `mu_min = (M/m) tan(theta)(J + m r Ro)/D`, `D = J + m r^2 + M (Ro-r)^2`.
+
+**Validity assumptions:** taut line (`T > 0`, assert only; the gear holds in compression), contact kept (`N > 0`), spool on the finite plank and clear of the anchor (asserts end the run), constant radii with no layering, rigid bodies, point contact, frictionless plank-incline contact, one slip direction per run (traction stays up-slope on the plank, so no mid-run reversal).
+
 ## 12. Impacts and contact release
 
 **Use the constraints active during the strike to compute the impulse.** An ideal rolling constraint can transmit a ground impulse and couple translation to spin throughout a strike. A finite spring force integrates to zero impulse over an instantaneous reset. Keep its extension continuous and let it accelerate the attached masses during the following motion.
