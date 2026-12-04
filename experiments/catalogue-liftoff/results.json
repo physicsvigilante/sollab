@@ -1,0 +1,42 @@
+{
+ "closed_form_base_case": {
+  "ok": true,
+  "detail": "x*=0.330213881 m, dL*=0.108158765 m, cos=0.806222222, v*=1.5236598 m/s (closed form 1.5236598)"
+ },
+ "symbolic_cos_theta_star": {
+  "ok": true,
+  "detail": "cos(theta*) = 1 - m_A g/(k L)"
+ },
+ "baseline_vs_ode_oracle": {
+  "ok": true,
+  "detail": "t* 0.3873815 vs 0.3873815, v* 1.5236598 vs 1.5236598"
+ },
+ "random_points_vs_oracle": {
+  "ok": true,
+  "detail": "19 points, worst |dt*|=2.4e-09 s, |dv*|=3.2e-08 m/s, |dN|=4.3e-13 N, bad=[]"
+ },
+ "energy_conserved": {
+  "ok": true,
+  "detail": "max |E_tot| = 8.8e-09 J"
+ },
+ "line_taut": {
+  "ok": true,
+  "detail": "T in [1.831, 3.175] N"
+ },
+ "boundary_kL_equals_mAg": {
+  "ok": true,
+  "detail": "k_c = m_A g/L = 8.720: k=3 k_c lifts at t=0.487 s (x*=L tan(theta*) diverges as k->k_c+); k=0.97 k_c never (min N = 1.226 N, bounded x <= 1.479 m)"
+ },
+ "boundary_mB_reach": {
+  "ok": true,
+  "detail": "m_B,c = 0.08125 kg: 1.05 m_B,c lifts with v*=0.233 m/s; 0.95 m_B,c turns back (x_max=0.3238 < x*=0.330, min N=0.111 N)"
+ },
+ "x_star_independent_of_mB_v_star_grows": {
+  "ok": true,
+  "detail": "m_B=0.1: x*=0.330214 v*=0.4929; m_B=0.35: x*=0.330214 v*=1.5237; m_B=1.0: x*=0.330214 v*=2.0620; m_B=3.0: x*=0.330214 v*=2.3583"
+ },
+ "negative_control_detects_5pct_mA_error": {
+  "ok": true,
+  "detail": "v*(m_A+5%)=1.5080 vs 1.5237"
+ }
+}

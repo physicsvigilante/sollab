@@ -1,0 +1,54 @@
+{
+ "phase_velocity_closed_form": {
+  "ok": true,
+  "detail": "max |dv| 2.4e-11; v(t0)=1.923077, v(2t0-)=3.243303, m(t0..2t0)=3.900000"
+ },
+ "ledgers_close": {
+  "ok": true,
+  "detail": "momentum and energy audits < 1e-6"
+ },
+ "held_speed_power_split_v1.0": {
+  "ok": true,
+  "detail": "P=0.6000 (mu v^2=0.6000), dK/dt=0.3000 (mu v^2/2=0.3000), Q_mix(end)=0.9000"
+ },
+ "held_speed_power_split_v3.0": {
+  "ok": true,
+  "detail": "P=5.4000 (mu v^2=5.4000), dK/dt=2.7000 (mu v^2/2=2.7000), Q_mix(end)=8.1000"
+ },
+ "held_speed_power_split_v7.0": {
+  "ok": true,
+  "detail": "P=29.4000 (mu v^2=29.4000), dK/dt=14.7000 (mu v^2/2=14.7000), Q_mix(end)=44.1000"
+ },
+ "passive_leak_no_extra_force": {
+  "ok": true,
+  "detail": "v held at 1.923077, F_cmd - mu v = 0"
+ },
+ "general_0_{}": {
+  "ok": true,
+  "detail": "|dv| 1.3e-11 |dm| 3.6e-15 |dW| 1.3e-09 audits 7.3e-09; Q_mix=3.7576"
+ },
+ "general_1_{'tFillEnd': 0.0, 'tLeakStart': 0.0, 'F': 4.0, 'tForceEnd': 6.0, 'M0': 5.0}": {
+  "ok": true,
+  "detail": "|dv| 1.9e-10 |dm| 5.8e-15 |dW| 5.1e-09 audits 4.5e-09; Q_mix=0.0000"
+ },
+ "general_2_{'qLeak': 0.9, 'mu': 0.4, 'F': 3.0}": {
+  "ok": true,
+  "detail": "|dv| 1.1e-10 |dm| 6.7e-15 |dW| 1.9e-09 audits 2.4e-09; Q_mix=1.1481"
+ },
+ "general_3_{'vIn': -2.0}": {
+  "ok": true,
+  "detail": "|dv| 3.3e-11 |dm| 3.1e-15 |dW| 4.8e-10 audits 3.8e-09; Q_mix=10.7696"
+ },
+ "general_4_{'vIn': 3.0, 'mu': 0.8, 'qLeak': 0.3, 'F': 1.0}": {
+  "ok": true,
+  "detail": "|dv| 7.3e-12 |dm| 2.9e-14 |dW| 2.3e-11 audits 3.1e-09; Q_mix=4.5332"
+ },
+ "general_5_{'vOutRel': -1.5}": {
+  "ok": true,
+  "detail": "|dv| 2.0e-11 |dm| 3.6e-15 |dW| 1.5e-09 audits 4.7e-09; Q_mix=3.1678"
+ },
+ "general_6_{'M0': 1.0, 'mu': 0.2, 'qLeak': 0.2, 'F': 0.0, 'v0': 5.0, 'tLeakStart': 1.0, 'tFillEnd': 2.0, 'tLeakEnd': 2.0, 'tForceEnd': 2.0}": {
+  "ok": true,
+  "detail": "|dv| 3.3e-11 |dm| 8.9e-16 |dW| 0.0e+00 audits 3.6e-09; Q_mix=3.5597"
+ }
+}

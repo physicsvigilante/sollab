@@ -1,0 +1,46 @@
+{
+ "baseline_vs_oracle": {
+  "ok": true,
+  "detail": "max err 3.11e-15, energy drift 4.9e-11, a_p -0.4459, alpha +2.9727, f 8.026"
+ },
+ "special_case_Ro_2r_grid_45cases": {
+  "ok": true,
+  "detail": "max rel err alpha 2.9e-15, max |da_p| 6.7e-16"
+ },
+ "plank_reversal_ratio_(Ro-r)/r": {
+  "ok": true,
+  "detail": "r=2.000: a_p(-2%,0,+2%)=(+0.044,+5.2e-16,-0.043); r=1.000: a_p(-2%,0,+2%)=(+0.030,-3.3e-17,-0.029); r=0.500: a_p(-2%,0,+2%)=(+0.016,+4.2e-16,-0.016); r=2.750: a_p(-2%,0,+2%)=(+0.060,-8.6e-16,-0.060)"
+ },
+ "random_24_points_vs_oracle": {
+  "ok": true,
+  "detail": "24 completed, worst abs err 1.1e-14, bad []"
+ },
+ "admissibility_boundary_mu_min": {
+  "ok": true,
+  "detail": "mu_min=0.4724 formula_match=True stick_above=True slip_below=True; mu_min=0.8182 formula_match=True stick_above=True slip_below=True; mu_min=0.2887 formula_match=True stick_above=True slip_below=True; mu_min=0.7743 formula_match=True stick_above=True slip_below=True"
+ },
+ "slip_regime_vs_kinetic_oracle": {
+  "ok": true,
+  "detail": "mode -1 slip -1.732 m/s heat 1.839 J drift 2e-10; mode -1 slip -1.342 m/s heat 1.711 J drift 2e-10; mode -1 slip -4.040 m/s heat 1.518 J drift 6e-10; mode -1 slip -2.912 m/s heat 1.392 J drift 9e-10"
+ },
+ "static_peak_holds_below_mu_k_requirement": {
+  "ok": true,
+  "detail": "mu_s 10% above need, mu_k at half of need: stays rolling"
+ },
+ "breakaway_when_mu_s_below_need": {
+  "ok": true,
+  "detail": "slip -1.839 m/s"
+ },
+ "slip_regime_plank_reversal_tan(theta)=mu_k*m/M": {
+  "ok": true,
+  "detail": "mu_k=0.4330: a_p(-3%,0,+3%)=(+0.147,-1.2e-15,-0.147)"
+ },
+ "line_taut_T>0": {
+  "ok": true,
+  "detail": "T = 16.945 N"
+ },
+ "negative_control_oracle_detects_5pct_mass_error": {
+  "ok": true,
+  "detail": "|da_p|=0.080"
+ }
+}
