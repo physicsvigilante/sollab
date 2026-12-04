@@ -16,7 +16,7 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from examples import hooke_check, load_query_core  # noqa: E402
-from native_shapes import mat_table, verify_provenance  # noqa: E402
+from native_shapes import mat_table, verify_pairing, verify_provenance  # noqa: E402
 from overlay import Overlay, on_playback  # noqa: E402
 
 
@@ -62,6 +62,39 @@ def main(inputs, out, query_core, original=None):
         "template_without_arrow_shapes": refused(lambda: Overlay(inputs/"CS2Native_res.mat", inputs/"CS2Native_visual.xml",
                                                                  inputs/"CS2Native_visual.xml", tv(inputs/"CS2Native_res.mat")), ValueError, "template"),
     }
+    # 2b. Pairing provenance versus channel compatibility (independent review, 2026-12-04)
+    record = inputs/"inputs-provenance.json"
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        tree = ET.parse(inputs/"CS2Native_visual.xml")
+        shape = next(s for s in tree.getroot() if s.find("r_shape") is not None and s.find("r_shape")[0].tag == "exp")
+        offset = shape.find("r_shape")[0]
+        offset_original = offset.text
+        offset.text = str(float(offset_original) + 2.4)  # static shape offset moved by 2.4 m; channels unchanged
+        altered = t/"CS2Native_visual.xml"  # same name, same channels, different static geometry
+        tree.write(altered, encoding="utf-8", xml_declaration=True)
+        free = Overlay(inputs/"CS2Native_res.mat", altered, inputs/"CompareOne_visual.xml", tv(inputs/"CS2Native_res.mat"))
+        free.dot("probe", free.view.vec2("cylBody", ("r[1]", "r[2]")), .05, (0, 0, 0))
+        sidecar = free.write(t/"Altered", tv)
+        res["pairing_provenance"] = {
+            "altered_shape": shape.findtext("ident"), "r_shape_x_original_m": float(offset_original), "r_shape_x_altered_m": float(offset_original) + 2.4,
+            "without_record_accepted_as": sidecar["pairing"]["input_pairing"]["status"],
+            "without_record_channel_compatibility": sidecar["pairing"]["channel_compatibility"]["status"],
+            "with_record_refused": refused(lambda: Overlay(inputs/"CS2Native_res.mat", altered, inputs/"CompareOne_visual.xml",
+                                                           tv(inputs/"CS2Native_res.mat"), pairing=(record, "CS2Native")),
+                                           ValueError, "not the scene recorded"),
+            "other_case_record_refused": refused(lambda: verify_pairing(record, inputs/"CS2Native_res.mat",
+                                                                        inputs/"CS2Native_visual.xml", "CompareOne"),
+                                                 ValueError, "not the result recorded"),
+            "native_pair_verified": verify_pairing(record, inputs/"CS2Native_res.mat", inputs/"CS2Native_visual.xml",
+                                                   "CS2Native")["status"],
+            "cs2_overlay_input_pairing": json.loads((out/"CS2FrictionPower_provenance.json").read_bytes())["pairing"]["input_pairing"]["status"],
+            "cart_overlay_input_pairing": json.loads((out/"CartSpringCOM_provenance.json").read_bytes())["pairing"]["input_pairing"]["status"],
+            "playback_input_pairing": sorted({v["status"] for v in json.loads((out/"ThreeCasePlayback_provenance.json").read_bytes())["pairing"]["input_pairing"].values()}),
+        }
+    assert res["pairing_provenance"]["without_record_accepted_as"] == "caller_supplied_unverified"
+    assert {res["pairing_provenance"][k] for k in ("native_pair_verified", "cs2_overlay_input_pairing", "cart_overlay_input_pairing")} == {"verified_recorded_pair"}
+    assert res["pairing_provenance"]["playback_input_pairing"] == ["verified_recorded_pair"]
     # 3. Event rows (existing safe refusals kept)
     cs2 = Overlay(inputs/"CS2Native_res.mat", inputs/"CS2Native_visual.xml", inputs/"CompareOne_visual.xml", tv(inputs/"CS2Native_res.mat"))
     src = tv(inputs/"CS2Native_res.mat")
@@ -77,9 +110,9 @@ def main(inputs, out, query_core, original=None):
     # 4. Provenance
     with tempfile.TemporaryDirectory() as tmp:
         t = Path(tmp)
+        code = [*[HERE/f for f in ("examples.py", "overlay.py", "native_shapes.py", "assemble_playback.py")], Path(nqc.__file__)]
         files = [out/"CS2FrictionPower_res.mat", out/"CS2FrictionPower_visual.xml", inputs/"CS2Native_res.mat",
-                 inputs/"CS2Native_visual.xml", inputs/"CompareOne_visual.xml", inputs/"CS2.instance.json", *[HERE/f for f in
-                 ("examples.py", "overlay.py", "native_shapes.py", "assemble_playback.py")]]
+                 inputs/"CS2Native_visual.xml", inputs/"CompareOne_visual.xml", inputs/"CS2.instance.json", *code]
         verify_provenance(out/"CS2FrictionPower_provenance.json", files)
         bad = t/"CS2FrictionPower_res.mat"
         shutil.copy(out/"CS2FrictionPower_res.mat", bad)
@@ -88,8 +121,14 @@ def main(inputs, out, query_core, original=None):
         bad.write_bytes(bytes(data))
         res["provenance"] = {"verified_files": len(files),
                              "tampered_output": refused(lambda: verify_provenance(out/"CS2FrictionPower_provenance.json", [bad]), ValueError, "mismatch"),
-                             "unrecorded_file": refused(lambda: verify_provenance(out/"CS2FrictionPower_provenance.json", [HERE/"controls.py"]), ValueError, "not recorded")}
-        verify_provenance(out/"ThreeCasePlayback_provenance.json", [out/"ThreeCasePlayback_res.mat", out/"ThreeCasePlayback_visual.xml"])
+                             "unrecorded_file": refused(lambda: verify_provenance(out/"CS2FrictionPower_provenance.json", [HERE/"controls.py"]), ValueError, "not recorded"),
+                             "empty_list": refused(lambda: verify_provenance(out/"CS2FrictionPower_provenance.json", []), ValueError, "not supplied"),
+                             "outputs_only": refused(lambda: verify_provenance(out/"CS2FrictionPower_provenance.json", files[:2]), ValueError, "not supplied")}
+        play = [out/"ThreeCasePlayback_res.mat", out/"ThreeCasePlayback_visual.xml",
+                *[inputs/f"Compare{n}{x}" for n in ("One", "Two", "Three") for x in ("_res.mat", "_visual.xml")], *code]
+        verify_provenance(out/"ThreeCasePlayback_provenance.json", play)
+        res["provenance"]["playback_verified_files"] = len(play)
+        res["provenance"]["playback_added_channels_described"] = len(json.loads((out/"ThreeCasePlayback_provenance.json").read_bytes())["added_channels"])
     # 5. Force signs
     one = tv(inputs/"CompareOne_res.mat")
     good = hooke_check(one)

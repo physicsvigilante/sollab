@@ -17,14 +17,18 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from native_shapes import _FIELD_UNITS, mat_table, write_mat, write_provenance  # noqa: E402
+from native_shapes import UNVERIFIED_PAIRING, _FIELD_UNITS, mat_table, verify_pairing, write_mat, write_provenance  # noqa: E402
 
 CASES = ("CompareOne", "CompareTwo", "CompareThree")
 NATIVE = ("rail.s", "hinge.phi", "hinge2.phi")
 UNITS = {**_FIELD_UNITS, "T": "1", "extra": "1"}
 
 
-def assemble(inputs, out, TrajectoryView, code=()):
+def assemble(inputs, out, TrajectoryView, code=(), pairing_record=None):
+    """pairing_record: the export record of simulate_inputs.py; each input pair is checked against it."""
+    pairing = {case: UNVERIFIED_PAIRING if pairing_record is None else
+               verify_pairing(pairing_record, inputs / f"{case}_res.mat", inputs / f"{case}_visual.xml", case)
+               for case in CASES}
     views = [TrajectoryView(inputs / f"{case}_res.mat") for case in CASES]
     native_desc = [dict(zip(*mat_table(inputs / f"{case}_res.mat")[1:])) for case in CASES]
     scenes = [{s.findtext("ident"): s for s in ET.parse(inputs / f"{case}_visual.xml").getroot()} for case in CASES]
@@ -137,7 +141,9 @@ def assemble(inputs, out, TrajectoryView, code=()):
     inputs_map = {f"{c}_{kind}": inputs / f"{c}{suffix}" for c in CASES
                   for kind, suffix in (("result", "_res.mat"), ("scene", "_visual.xml"))}
     write_provenance(out / "ThreeCasePlayback", inputs_map, {"result": path, "scene": scene_path},
-                     [Path(__file__).resolve(), *code], {})
+                     [Path(__file__).resolve(), *code], {n: describe[n] for n in names if n not in NATIVE},
+                     {"channel_compatibility": {"status": "every native scene cref read from its own case result"},
+                      "input_pairing": pairing})
     print(f"{len(root)} native scene shapes including markers, {count} playback channels and descriptions, round-trip exact.")
     return path, scene_path
 
@@ -145,5 +151,6 @@ def assemble(inputs, out, TrajectoryView, code=()):
 if __name__ == "__main__":
     from examples import load_query_core
     nqc = load_query_core(Path(sys.argv[3]))
-    assemble(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), nqc.TrajectoryView,
-             [HERE / "native_shapes.py"])
+    inputs = Path(sys.argv[1]).resolve()
+    assemble(inputs, Path(sys.argv[2]).resolve(), nqc.TrajectoryView, [HERE / "native_shapes.py"],
+             inputs / "inputs-provenance.json")

@@ -6,7 +6,8 @@ derived channels and provenance sidecars. Physical selections are unchanged.
 Usage:
   python simulate_inputs.py <inputs> <query_core_dir>
   python examples.py <inputs> <out> <query_core_dir>
-where <query_core_dir> is experiments/native-query-core of lab/native-query-core at 92d530a.
+where <query_core_dir> is experiments/native-query-core of lab/native-query-core at 04916b4 or later
+with the pinned core.
 """
 import hashlib
 import json
@@ -20,8 +21,8 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from overlay import Overlay, body_com, on_playback  # noqa: E402
 
-# lab/native-query-core @ 92d530a, experiments/native-query-core/native_query_core.py (LF-normalised).
-QUERY_CORE_SHA256 = "af87dc13135fef3d4d35ec7109cc02d9b8ddbc5ae7fc7963de860b9e61caf3ef"
+# lab/native-query-core @ 04916b4, experiments/native-query-core/native_query_core.py (LF-normalised).
+QUERY_CORE_SHA256 = "838e8c5a2f8359f1be8128a9140aa8f8fd6cfbfb089c5002fdc7f4e1b9f9b241"
 CODE = [HERE / name for name in ("examples.py", "overlay.py", "native_shapes.py", "assemble_playback.py")]
 
 
@@ -138,16 +139,19 @@ def main(inputs, out, query_core):
     code = [*CODE, Path(nqc.__file__).resolve()]
     template = inputs/"CompareOne_visual.xml"  # native PlanarWorld gravity-arrow shapes
     summary = {"query_core_sha256": QUERY_CORE_SHA256}
-    play, play_scene = assemble(inputs, out, tv, code)
+    record = inputs/"inputs-provenance.json"  # written by simulate_inputs.py at export
+    play, play_scene = assemble(inputs, out, tv, code, record)
     start = perf_counter()
-    view = Overlay(play, play_scene, template, tv(play))
+    # The assembler wrote this pair together; its sidecar is the pair record.
+    view = Overlay(play, play_scene, template, tv(play), pairing=(out/"ThreeCasePlayback_provenance.json", None))
     cases = [tv(inputs/f"Compare{n}_res.mat") for n in ("One","Two","Three")]
     summary["cart"] = cart(view, cases)
     view.write(out/"CartSpringCOM", tv, code=code,
                extra_inputs={f"Compare{n}_result": inputs/f"Compare{n}_res.mat" for n in ("One","Two","Three")})
     summary["cart"]["total_s"] = perf_counter()-start
     start = perf_counter()
-    view = Overlay(inputs/"CS2Native_res.mat", inputs/"CS2Native_visual.xml", template, tv(inputs/"CS2Native_res.mat"))
+    view = Overlay(inputs/"CS2Native_res.mat", inputs/"CS2Native_visual.xml", template, tv(inputs/"CS2Native_res.mat"),
+                   pairing=(record, "CS2Native"))
     summary["cs2"] = cylinder(view)
     summary["query_link"] = query_link(view, nqc, inputs/"CS2.instance.json")
     view.write(out/"CS2FrictionPower", tv, code=code, extra_inputs={"instance": inputs/"CS2.instance.json"})

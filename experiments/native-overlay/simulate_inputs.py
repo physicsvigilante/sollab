@@ -5,6 +5,8 @@ Uses the historical settings exactly:
   - Sollab.Examples.RopePulledCylinderOnPlank as CS2Native: -d=visxml, stopTime=2,
     numberOfIntervals=2000, tolerance=1e-11.
 It also writes CS2.instance.json through sollab_analysis.export_energy_instance, for the query-core link.
+Right after OMC writes each result/scene pair, its hashes are recorded in inputs-provenance.json
+(cases[<prefix>]["pair"]); the overlay and the assembler check that association before augmenting.
 
 Usage: python simulate_inputs.py <inputs_dir> <query_core_dir>
 """
@@ -17,6 +19,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 from examples import load_query_core  # noqa: E402
+from native_shapes import pair_record  # noqa: E402
 
 CASES = [("CompareOne", HERE / "fixtures/CompareOne.mo", "CompareOne", "stopTime=10, numberOfIntervals=5000, tolerance=1e-10"),
          ("CompareTwo", HERE / "fixtures/CompareTwo.mo", "CompareTwo", "stopTime=10, numberOfIntervals=5000, tolerance=1e-10"),
@@ -60,7 +63,8 @@ def main(out, query_core):
                 if not (out / f"{prefix}{suffix}").is_file():
                     raise RuntimeError(f"{cls}: missing {prefix}{suffix}: {send('getErrorString()')}")
             record["cases"][prefix] = {"class": cls, "settings": settings,
-                                       "source": None if mo is None else mo.relative_to(REPO).as_posix()}
+                                       "source": None if mo is None else mo.relative_to(REPO).as_posix(),
+                                       "pair": pair_record(out / f"{prefix}_res.mat", out / f"{prefix}_visual.xml")}
         export_energy_instance(_Session(session), "Sollab.Examples.RopePulledCylinderOnPlank", out / "CS2.instance.json")
     finally:
         send("quit()")
