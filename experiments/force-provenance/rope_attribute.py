@@ -6,6 +6,7 @@ import numpy as np
 from scipy.io import loadmat
 
 from attribute import cross, node_at, owner, require_close
+from experiment_native import ConnectionSets, graph
 
 OUT=Path(__file__).resolve().parent/"routed-rope"
 ROPE="Sollab.Ropes.PlanarRope"
@@ -15,31 +16,26 @@ RAIL="PlanarMechanics.Joints.Prismatic"
 CASES={"TwoPulleyOblique":2, "ThreeMovablePulley":.25, "TwoPulleyRenamed":2}
 
 
-def endpoint(ref):
-    return ".".join(p["name"]+("["+",".join(map(str,p["subscripts"]))+"]"
-                              if p.get("subscripts") else "") for p in ref["parts"])
-
-
-def receiving_node(port, edges, kinds):
-    peers=node_at(port,edges)
+def receiving_node(port, nodes, kinds):
+    peers=node_at(port,nodes)
     receivers=[p for p in peers if kinds[owner(p)] in (BODY,FIXED)]
     if len(receivers)!=1 or any(kinds[owner(p)] not in (BODY,FIXED,RAIL,ROPE) for p in peers):
         raise ValueError(f"Ambiguous receiver for {port}: {peers}")
     return receivers[0],peers
 
 
-def audit(name, stop):
-    instance=json.loads((OUT/f"{name}.instance.json").read_bytes())
-    kinds={}
-    for e in instance["elements"]:
-        if e["$kind"]!="component" or e.get("condition") in (False,{"binding":False}):
-            continue
-        c=e["type"]
-        kinds[e["name"]]=c if isinstance(c,str) else c["name"]
-    edges=[tuple(endpoint(c[side]) for side in ("lhs","rhs")) for c in instance["connections"]
-           if all(owner(endpoint(c[side])) in kinds for side in ("lhs","rhs"))]
-    r,=[n for n,c in kinds.items() if c==ROPE]
-    mat=loadmat(OUT/f"{name}_res.mat",chars_as_strings=False)
+def ideal_rope(kinds):
+    ropes = [name for name, kind in kinds.items() if kind == ROPE]
+    if len(ropes) != 1:
+        raise ValueError("Ideal-rope attribution requires one continuous PlanarRope; split routes need a shaft map")
+    return ropes[0]
+
+
+def audit(name, stop, out=OUT):
+    instance = json.loads((out / f"{name}.instance.json").read_bytes())
+    kinds, connection_nodes = graph(instance)
+    r = ideal_rope(kinds)
+    mat=loadmat(out/f"{name}_res.mat",chars_as_strings=False)
     indices={"".join(col).strip(" \0"):i for i,col in enumerate(mat["name"].T)}
     t=mat["data_2"][0]
     assert t[-1]==stop and all(np.isfinite(t))
@@ -67,7 +63,7 @@ def audit(name, stop):
 
     n=int(rg("nPulleys")[0])
     ports=[r+".frame_start"]+[f"{r}.frame_pulley[{i}]" for i in range(1,n+1)]+[r+".frame_end"]
-    attached=[receiving_node(p,edges,kinds) for p in ports]
+    attached=[receiving_node(p,connection_nodes,kinds) for p in ports]
     nodes=[xy(p) for p in ports]
     vs=[velocity(receiver) for receiver,_ in attached]
     contribution=[[] for _ in ports]
@@ -156,7 +152,7 @@ def audit(name, stop):
         b=owner(receiver)
         if kinds[b]!=BODY:
             continue
-        peers=node_at(receiver,edges)
+        peers=node_at(receiver,connection_nodes)
         rail_ports=[p for p in peers if kinds[owner(p)]==RAIL]
         if any(kinds[owner(p)] not in (RAIL,ROPE) for p in peers):
             raise ValueError(f"Unattributed force on {receiver}")
@@ -181,7 +177,7 @@ if __name__=="__main__":
     rename_error=require_close(audited["TwoPulleyOblique"][1],audited["TwoPulleyRenamed"][1],"renamed trajectory")
     # Two bodies on the same rope node; a port resultant cannot allocate their shares.
     try:
-        receiving_node("route.frame_start",[("route.frame_start","a.frame_a"),("a.frame_a","b.frame_a")],
+        receiving_node("route.frame_start",ConnectionSets([("route.frame_start","a.frame_a"),("a.frame_a","b.frame_a")]).groups(),
                        {"route":ROPE,"a":BODY,"b":BODY})
     except ValueError as error:
         refusal=str(error)

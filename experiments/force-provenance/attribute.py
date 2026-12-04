@@ -4,6 +4,7 @@ import json
 import numpy as np
 
 from verify import HERE, result
+from experiment_native import graph, owner
 
 PM = "PlanarMechanics."
 TR = "Modelica.Mechanics.Translational.Components."
@@ -23,42 +24,8 @@ def instance(name):
     return json.loads((HERE/f"{name}.instance.json").read_bytes())
 
 
-def graph(node):
-    kinds, edges = {}, []
-    for e in node["elements"]:
-        if e["$kind"] == "extends":
-            inherited, connections = graph(e["baseClass"])
-            kinds.update(inherited)
-            edges.extend(connections)
-        if e["$kind"] == "component":
-            condition = e.get("condition", True)
-            if isinstance(condition, dict):
-                condition = condition.get("binding")
-            if type(condition) is not bool:
-                raise Refusal(f"Unresolved activation: {e['name']}")
-            kind = e["type"]
-            if "dimensions" in e:
-                raise Refusal(f"Array component: {e['name']}")
-            if condition:
-                kinds[e["name"]] = kind if isinstance(kind, str) else kind["name"]
-    for c in node.get("connections", []):
-        a, b = (".".join(p["name"] for p in c[side]["parts"]) for side in ("lhs","rhs"))
-        if all(owner(port) in kinds for port in (a,b)):
-            edges.append((a,b))
-    return kinds, edges
-
-
-def owner(port):
-    return port.split(".")[0]
-
-
-def node_at(port, edges):
-    found = {port}
-    while True:
-        more = found | {b for a,b in edges if a in found} | {a for a,b in edges if b in found}
-        if more == found:
-            return sorted(found-{port})
-        found = more
+def node_at(port, nodes):
+    return sorted(nodes.get(port, set()) - {port})
 
 
 def cross(p, f):
@@ -72,9 +39,9 @@ def require_close(a, b, context):
     return error
 
 
-def attribute(name, model):
-    t, get = result(name)
-    kinds, edges = graph(model)
+def attribute(name, model, out=HERE):
+    t, get = result(name, out)
+    kinds, nodes = graph(model)
     zero = np.zeros_like(t)
     bodies = [n for n,c in kinds.items() if c in (BODY, TR+"Mass")]
     rows, checks = [], []
@@ -108,7 +75,7 @@ def attribute(name, model):
         f,tau,point = wrench(endpoint)
         if kind in RIGID:
             far = source+(".frame_b" if endpoint.endswith(".frame_a") else ".frame_a")
-            peers = node_at(far,edges)
+            peers = node_at(far,nodes)
             if len(peers)!=1 or kinds[owner(peers[0])] not in RIGID|{HINGE,GUIDE,RAIL}:
                 raise Refusal(f"Ambiguous rigid transfer at {far}: {peers}")
             direct = peers[0]
@@ -130,7 +97,7 @@ def attribute(name, model):
             return
         if kind == RAIL and endpoint.endswith(".frame_b"):
             axis=channel(source+".e0[1]",source+".e0[2]")
-            peers=node_at(source+".flange_a",edges)
+            peers=node_at(source+".flange_a",nodes)
             axial=vec(zero)
             for p in peers:
                 if kinds[owner(p)] not in (SPRING,DAMPER):
@@ -153,7 +120,7 @@ def attribute(name, model):
         if kinds[body]==TR+"Mass":
             ref=vec(channel(body+".s"))
             for port in (body+".flange_a",body+".flange_b"):
-                for p in node_at(port,edges):
+                for p in node_at(port,nodes):
                     if kinds[owner(p)] not in (SPRING,DAMPER):
                         raise Refusal(f"Cannot allocate force at {port}: {p}")
                     f=vec(-channel(p+".f"))
@@ -165,7 +132,7 @@ def attribute(name, model):
         else:
             port=body+".frame_a"
             ref=xy(port)
-            for p in node_at(port,edges):
+            for p in node_at(port,nodes):
                 planar_neighbor(body,p,ref)
             mass=channel(body+".m")
             gravity=mass*channel(world+".g[1]",world+".g[2]")

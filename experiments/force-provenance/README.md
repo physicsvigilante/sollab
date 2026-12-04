@@ -45,3 +45,7 @@ Independent ProLab runs on OMC 1.27.1 on Linux reproduced:
 - a MultiBody off-COM force with a separate couple.
 
 These runs are `physicsvigilante/prolab` 47266260588 and 47267353092. Their raw artifacts are archived privately, with hashes.
+
+## Bounded follow-up
+
+[COMPOSITE.md](COMPOSITE.md) records the two-runtime composite-body experiment and the regression against the preserved scratch reports. Its commands use the shared native toolchain with a separate output directory. The scratch reproduction notes above describe the original study.

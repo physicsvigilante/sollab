@@ -7,8 +7,8 @@ from scipy.io import loadmat
 HERE = Path(__file__).resolve().parent
 
 
-def result(name):
-    mat = loadmat(HERE / f"{name}_res.mat", chars_as_strings=False)
+def result(name, out=HERE):
+    mat = loadmat(out / f"{name}_res.mat", chars_as_strings=False)
     indices = {"".join(col).strip(" \0"): i for i, col in enumerate(mat["name"].T)}
     t = mat["data_2"][0]
     assert t[-1] == 2
