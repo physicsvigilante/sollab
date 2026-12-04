@@ -1,0 +1,4 @@
+* text eol=lf
+# Historical evidence and fixture models are stored byte-for-byte (some originals are UTF-16 or CRLF).
+historical/** -text
+fixtures/** -text
