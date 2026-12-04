@@ -122,4 +122,116 @@ package RopePort "Rope length port development problems (2026-12-05 milestone)"
     connect(base2.frame, rail2.frame_a);
     connect(rail2.frame_b, b2.frame_a);
   end D1Lift;
+  partial model PendulumBase
+    "D2 geometry: pivot P at (0, H) above a smooth floor y = 0; point bob on x and y rails (orientation fixed)"
+    parameter SI.Mass m = 1.0;
+    parameter SI.Acceleration g = 9.81;
+    parameter SI.Length H = 1.0 "Pivot height";
+    parameter SI.Length L = 2.0 "String length";
+    parameter SI.Position x0 = 2.0 "Initial x (string horizontal: = L)";
+    parameter SI.Position y0 = 1.0 "Initial y (= H)";
+    parameter SI.Velocity vx0 = 0;
+    parameter SI.Velocity vy0 = 0;
+    inner PM.PlanarWorld planarWorld(constantGravity = {0, -g}, enableAnimation = false);
+    PM.Parts.Fixed pivot(r = {0, H});
+    PM.Parts.Fixed origin;
+    parameter Boolean fixX = true "false when a taut string determines x and vx from y and vy"
+      annotation(Evaluate = true);
+    PM.Joints.Prismatic railX(r = {1, 0}, s(start = x0, fixed = fixX), v(start = vx0, fixed = fixX), animate = false);
+    PM.Parts.Body bob(m = m, I = 0, animate = false) "Point mass: orientation is held by the rails";
+  end PendulumBase;
+
+  model D2Swing "D2 chain, phases 1 and 3: ideal taut string, floor gap open; stops at the floor or at rest"
+    extends PendulumBase(fixX = false);
+    parameter Boolean stopAtApex = false "true: stop at the next rest (vy turns negative)";
+    PM.Joints.Prismatic railY(r = {0, 1}, s(start = y0, fixed = true), v(start = vy0, fixed = true), animate = false);
+    Sollab.Ropes.PlanarRope rope(nPulleys = 0, useInitialLength = false, L_fixed = L,
+      allowZeroTension = true, zeroTensionTol = 1e-6, animate = false);
+  equation
+    when railY.s < 0 then
+      terminate("floor contact: gap closed");
+    end when;
+    when stopAtApex and railY.v < 0 then
+      terminate("next rest: vertical velocity turned negative");
+    end when;
+    connect(origin.frame, railX.frame_a);
+    connect(railX.frame_b, railY.frame_a);
+    connect(railY.frame_b, bob.frame_a);
+    connect(pivot.frame, rope.frame_start);
+    connect(bob.frame_a, rope.frame_end);
+  end D2Swing;
+
+  model D2Slide "D2 chain, phase 2: bob slides on the bilateral smooth floor with the string slack"
+    extends PendulumBase(y0 = 0);
+    PM.Joints.Prismatic railY(r = {0, 1}, useFlange = true, animate = false);
+    Sollab.Ropes.PlanarRope rope(nPulleys = 0, useInitialLength = false, L_fixed = L,
+      useLengthPort = true, animate = false);
+    TC.Fixed ground;
+    TC.Fixed floor(s0 = 0);
+  equation
+    when rope.slack <= 0 then
+      terminate("string re-tension: slack reached zero");
+    end when;
+    connect(origin.frame, railX.frame_a);
+    connect(railX.frame_b, railY.frame_a);
+    connect(railY.frame_b, bob.frame_a);
+    connect(pivot.frame, rope.frame_start);
+    connect(bob.frame_a, rope.frame_end);
+    connect(ground.flange, rope.datum);
+    connect(floor.flange, railY.flange_a);
+  end D2Slide;
+
+  model D2Probe "D2 event probe: string and floor rows removed, port impulses as inputs"
+    extends PendulumBase;
+    input SI.Force fRope "String port effort (tension; opening sign)";
+    input SI.Force fFloor "Floor normal effort (opening sign)";
+    output SI.Velocity gRope = -rope.L_rate "String slack rate";
+    output SI.Velocity gFloor = railY.v "Floor gap rate";
+    PM.Joints.Prismatic railY(r = {0, 1}, useFlange = true, s(start = y0, fixed = true), v(start = vy0, fixed = true), animate = false);
+    Sollab.Ropes.PlanarRope rope(nPulleys = 0, useInitialLength = false, L_fixed = L,
+      useLengthPort = true, animate = false);
+    TC.Fixed ground;
+    TS.Force ropeEffort;
+    TS.Force floorEffort;
+  equation
+    ropeEffort.f = fRope;
+    floorEffort.f = fFloor;
+    connect(origin.frame, railX.frame_a);
+    connect(railX.frame_b, railY.frame_a);
+    connect(railY.frame_b, bob.frame_a);
+    connect(pivot.frame, rope.frame_start);
+    connect(bob.frame_a, rope.frame_end);
+    connect(ground.flange, rope.datum);
+    connect(ropeEffort.flange, rope.slackPort);
+    connect(floorEffort.flange, railY.flange_a);
+  end D2Probe;
+
+  model D2Compliant "D2 in one run: ElastoGap on the string length port and on the floor gap"
+    extends PendulumBase;
+    parameter SI.TranslationalSpringConstant c_rope = 1e7;
+    parameter Real beta_rope = 50 "String damping ratio d/sqrt(c*m)";
+    parameter SI.TranslationalSpringConstant c_floor = 1e7;
+    parameter Real beta_floor = 50 "Floor damping ratio d/sqrt(c*m)";
+    PM.Joints.Prismatic railY(r = {0, 1}, useFlange = true, s(start = y0, fixed = true), v(start = vy0, fixed = true), animate = false);
+    Sollab.Ropes.PlanarRope rope(nPulleys = 0, useInitialLength = false, L_fixed = L,
+      useLengthPort = true, animate = false);
+    TC.Fixed ground;
+    TC.ElastoGap ropeLaw(c = c_rope, d = beta_rope*sqrt(c_rope*m), s_rel0 = 0);
+    TC.ElastoGap floorLaw(c = c_floor, d = beta_floor*sqrt(c_floor*m), s_rel0 = 0);
+    SI.Energy E_store = 0.5*m*(railX.v^2 + railY.v^2) + m*g*railY.s
+      + 0.5*c_rope*max(0, -rope.slack)^2 + 0.5*c_floor*max(0, -railY.s)^2;
+    SI.Energy E_lost(start = 0, fixed = true);
+  equation
+    der(E_lost) = ropeLaw.lossPower + floorLaw.lossPower;
+    connect(origin.frame, railX.frame_a);
+    connect(railX.frame_b, railY.frame_a);
+    connect(railY.frame_b, bob.frame_a);
+    connect(pivot.frame, rope.frame_start);
+    connect(bob.frame_a, rope.frame_end);
+    connect(ground.flange, rope.datum);
+    connect(ground.flange, ropeLaw.flange_a);
+    connect(rope.slackPort, ropeLaw.flange_b);
+    connect(ground.flange, floorLaw.flange_a);
+    connect(railY.flange_a, floorLaw.flange_b);
+  end D2Compliant;
 end RopePort;
