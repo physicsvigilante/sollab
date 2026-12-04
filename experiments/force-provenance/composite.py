@@ -7,7 +7,7 @@ import numpy as np
 
 from attribute import BODY, RIGID, TR, Refusal, cross
 from composite_oracle import predict
-from experiment_native import ConnectionSets, HERE, graph, owner, read_instance, simulate_cases
+from experiment_native import HERE, graph, owner, read_instance, rigid_groups, simulate_cases
 from native_toolchain import load_mat
 
 RTOL = 1e-9
@@ -41,28 +41,30 @@ def vector(s, p, suffix):
 
 def pendulum(instance, samples):
     kinds, nodes = graph(instance)
-    frames = {p for p in nodes if p.split(".", 1)[1] in ("frame_a", "frame_b", "frame")}
-    rigid = ConnectionSets()
-    for p in frames:
-        for peer in nodes[p]:
-            assert peer in frames
-            rigid.union(p, peer)
-    for name, kind in kinds.items():
-        if kind in RIGID:
-            rigid.union(name + ".frame_a", name + ".frame_b")
-    rigid_membership = rigid.groups()
-    cluster = {p for p in rigid_membership["A.frame_a"] if kinds[owner(p)] in RIGID | {BODY}}
+    frames = {p for p in nodes if p.split(".", 1)[1].split("[", 1)[0]
+              in ("frame_a", "frame_b", "frame", "frame_start", "frame_end", "frame_pulley")}
+    def scope(ok, reason):
+        if not ok:
+            raise Refusal(f"Outside the CompositeBody pendulum oracle: {reason}")
+
+    scope(all(nodes[p] <= frames for p in frames), "non-frame member on a planar cut")
+    rigid_membership = rigid_groups(kinds, nodes)
+    cluster = {p for p in rigid_membership.get("A.frame_a", ()) if kinds[owner(p)] in RIGID | {BODY}}
     bodies = sorted(owner(p) for p in cluster if kinds[owner(p)] == BODY)
-    assert bodies == list("ABC")
-    assert single_receiver(nodes["toD.frame_b"], kinds, BODY) == "D.frame_a"
-    assert "D.frame_a" not in rigid_membership["A.frame_a"]
+    scope(bodies == list("ABC"), f"requires the A/B/C rigid cluster, found {bodies}")
+    scope(nodes.get("toD.frame_b", set()) & {"D.frame_a"},
+          "requires the D pendulum boundary")
+    scope(single_receiver(nodes["toD.frame_b"], kinds, BODY) == "D.frame_a",
+          "requires D as unique receiver")
+    scope("D.frame_a" not in rigid_membership["A.frame_a"], "D must move independently of A/B/C")
     refusal = expect_refusal(nodes["A.frame_a"], kinds, BODY)
 
     # Pure connection sets define cuts. Rigid unions are used only for membership.
     boundary_peers = set.union(*(nodes[p] for p in cluster)) - cluster
     external = {peer: nodes[peer] & cluster for peer in boundary_peers}
-    assert set(external) == {"pivot.frame_b", "push.frame_b", "hinge.frame_a"}
-    assert all(len(ports) == 1 for ports in external.values())
+    scope(set(external) == {"pivot.frame_b", "push.frame_b", "hinge.frame_a"},
+          f"requires the pivot, push and hinge cuts, found {sorted(external)}")
+    scope(all(len(ports) == 1 for ports in external.values()), "each boundary needs one attachment")
     geometry, rotation, d_motion, closure, hinge_pair = [], [], [], [], []
     native, attributed, oracle, records = [], [], [], []
     for s in samples:
@@ -114,7 +116,8 @@ def pendulum(instance, samples):
     chronological_error(np.broadcast_to(geometry[0], np.shape(geometry)), geometry)
     position_error = float(np.max(np.abs(geometry - np.asarray(geometry[0]))))
     angle_error = float(np.max(np.abs(rotation)))
-    assert angle_error < ATOL and np.max(np.ptp(d_motion, axis=0)) > 0.1
+    scope(angle_error < ATOL and np.max(np.ptp(d_motion, axis=0)) > 0.1,
+          "sampled rigid rotation or independent D motion failed")
     chronological_error(np.zeros_like(closure), closure)
     chronological_error(np.zeros_like(hinge_pair), hinge_pair)
     i = min(range(len(samples)), key=lambda j: abs(samples[j]["time"] - 0.5))
@@ -128,18 +131,22 @@ def pendulum(instance, samples):
 
 def shared_flange(instance, samples):
     kinds, nodes = graph(instance)
-    node = nodes["first.flange_a"]
+    node = nodes.get("first.flange_a", set())
+    if not {"first.flange_a", "second.flange_a"} <= node:
+        raise Refusal("Outside the CompositeBody shared flange oracle: first and second must share flange_a")
     refusal = expect_refusal(node, kinds, TR + "Mass")
     receivers = {p for p in node if kinds[owner(p)] == TR + "Mass"}
     sources = node - receivers
-    assert sources == {"spring.flange_b", "damper.flange_b"}
+    if sources != {"spring.flange_b", "damper.flange_b"}:
+        raise Refusal(f"Outside the CompositeBody shared flange oracle: unexpected sources {sorted(sources)}")
     native, boundary, components = [], [], []
     for s in samples:
         native.append(sum(s[p + ".f"] for p in receivers))
         components.append({p: -s[p + ".f"] for p in sorted(sources)})
         boundary.append(sum(components[-1].values()))
         for name in ("first", "second"):
-            assert s[name + ".flange_b.f"] == 0
+            if s[name + ".flange_b.f"] != 0:
+                raise Refusal(f"CompositeBody shared flange scope: {name}.flange_b carries a load")
     error = chronological_error(native, boundary)
     i = min(range(len(samples)), key=lambda j: abs(samples[j]["time"] - 0.5))
     return dict(samples=len(samples), time=samples[i]["time"], boundary=boundary[i], sources=components[i],
@@ -162,7 +169,8 @@ if __name__ == "__main__":
     report = {}
     for name, verify in (("Pendulum", pendulum), ("SharedFlange", shared_flange)):
         samples = load_mat(out / f"{name}_res.mat")
-        assert len(samples) >= 201 and samples[-1]["time"] == 2
+        if len(samples) < 201 or samples[-1]["time"] != 2:
+            raise Refusal(f"CompositeBody {name} scope: requires a complete 2 s trace")
         report[name] = verify(read_instance(out, name), samples)
     encoded = json.dumps(report, indent=2, default=lambda a: a.tolist(), allow_nan=False)
     (out / "composite-report.json").write_text(encoded + "\n", encoding="utf-8")

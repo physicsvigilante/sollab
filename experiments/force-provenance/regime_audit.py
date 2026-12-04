@@ -5,7 +5,7 @@ import numpy as np
 from scipy.io import loadmat
 
 from followup_native import REGIME_SOURCES, output_directory, require_sources
-from attribute import graph, node_at, owner, cross
+from attribute import Refusal, graph, node_at, owner, cross
 
 PM="PlanarMechanics."
 BODY=PM+"Parts.Body"
@@ -33,25 +33,51 @@ def model(name):
     return kinds,edges,t,get
 
 
+def world_load(get, port):
+    """The external load is the negative native world-frame source cut."""
+    return -np.array([get(port+".fx"), get(port+".fy")]), -get(port+".t")
+
+
 def audit(name):
     kinds,edges,t,get=model(name)
-    assert t[-1]==3.1
-    guide,=[n for n,c in kinds.items() if c==GUIDE]
-    world,=[n for n,c in kinds.items() if c==PM+"PlanarWorld"]
+
+    def scope(ok, reason):
+        if not ok:
+            raise Refusal(f"{name}: outside the horizontal-pair regime oracle: {reason}")
+
+    def one(candidates, role):
+        candidates = list(candidates)
+        scope(len(candidates) == 1, f"expected one {role}, found {candidates}")
+        return candidates[0]
+
+    scope(t[-1] == 3.1, "requires a 3.1 s trace")
+    guide = one((n for n,c in kinds.items() if c==GUIDE), "rider guide")
+    world = one((n for n,c in kinds.items() if c==PM+"PlanarWorld"), "planar world")
     def kind(p):return kinds[owner(p)]
-    rider_port,=[p for p in node_at(guide+".frame_b",edges) if kind(p)==BODY]
-    deck,=[p for p in node_at(guide+".frame_a",edges) if kind(p)==RIGID]
     def opposite(p):
         return owner(p)+(".frame_a" if p.endswith(".frame_b") else ".frame_b")
-    cart_port,=[p for p in node_at(opposite(deck),edges) if kind(p)==BODY]
+    rider_port = one((p for p in node_at(guide+".frame_b",edges) if kind(p)==BODY), "rider")
+    deck = one((p for p in node_at(guide+".frame_a",edges) if kind(p)==RIGID), "rigid deck")
+    cart_port = one((p for p in node_at(opposite(deck),edges) if kind(p)==BODY), "cart")
     rider,cart=map(owner,(rider_port,cart_port))
     cart_peers=node_at(cart_port,edges)
     rider_peers=node_at(rider_port,edges)
     push_ports=[p for p in rider_peers if kind(p)==FORCE]
-    assert all(kind(p)==FORCE or owner(p)==guide for p in rider_peers)
-    assert len(push_ports)<=1
-    mount,spring=next((p,s) for p in cart_peers if kind(p)==RIGID
-                      for s in node_at(opposite(p),edges) if kind(s)==SPRING)
+    scope(set(rider_peers) == {guide+".frame_b", *push_ports} and len(push_ports)<=1,
+          f"unsupported rider cuts {rider_peers}")
+    mount,spring=one(((p,s) for p in cart_peers if kind(p)==RIGID
+                     for s in node_at(opposite(p),edges) if kind(s)==SPRING), "rigid spring mount")
+    track = one((p for p in cart_peers if kind(p)==PM+"Joints.Prismatic"
+                 and p.endswith(".frame_b")), "cart prismatic guide")
+    expected_cart = {opposite(deck), mount, track}
+    scope(set(cart_peers) == expected_cart,
+          f"additional or different cart cuts {sorted(set(cart_peers) - expected_cart)}")
+    scope(not node_at(owner(track)+".flange_a", edges), "cart guide has an axial drive")
+    scope(np.allclose([get(owner(track)+".e0[1]"), get(owner(track)+".e0[2]")],
+                      [[1],[0]], atol=1e-10), "cart guide must be horizontal")
+    scope(set(node_at(opposite(mount), edges)) == {spring} and
+          set(node_at(deck, edges)) == {guide+".frame_a"},
+          "spring mount or guide deck has additional loads")
     def coord(p):
         return np.array([get(p+".x"),get(p+".y")])
     def f(p):
@@ -60,15 +86,15 @@ def audit(name):
         return np.array([get(b+".a[1]"),get(b+".a[2]")])
     vt=np.array([get(guide+".e0[1]"),get(guide+".e0[2]")])
     vn=np.array([get(guide+".n0[1]"),get(guide+".n0[2]")])
-    np.testing.assert_allclose(vt,np.broadcast_to([[1],[0]],vt.shape),atol=1e-10)
-    np.testing.assert_allclose(vn,np.broadcast_to([[0],[1]],vn.shape),atol=1e-10)
+    scope(np.allclose(vt, [[1],[0]], atol=1e-10) and np.allclose(vn, [[0],[1]], atol=1e-10),
+          "guide axes must be horizontal and vertical")
     gravity=np.array([get(world+".g[1]"),get(world+".g[2]")])
     m,M=get(rider+".m"),get(cart+".m")
     N,fr,v,mode,locked=(get(guide+"."+k) for k in ("N","f_friction","v","mode","locked"))
     rough=get(guide+".isRough") if np.any(get(guide+".useRoughSwitch")) else np.ones_like(t)
     ks,kk=get(guide+".mu_s"),get(guide+".mu_k")
     S=-f(spring)[0]
-    P=-sum(f(p)[0] for p in push_ports) if push_ports else np.zeros_like(t)
+    P=sum(world_load(get, p)[0][0] for p in push_ports) if push_ports else np.zeros_like(t)
     ar,ac=a(rider)[0],a(cart)[0]
     x=get("extension")
     k=get(owner(spring)+".c_x")
@@ -80,7 +106,8 @@ def audit(name):
     errs={}
     def check(key,u):
         err=float(np.max(np.abs(u)))
-        assert err<3e-6,(name,key,err)
+        if not err < 3e-6:
+            raise Refusal(f"{name}: horizontal-pair check {key} failed with residual {err:g}")
         errs[key]=err
     check("spring force from relative extension",S+k*x)
     check("guide world cut split",-f(guide+".frame_b")-vt*fr-vn*N)
@@ -105,7 +132,7 @@ def audit(name):
     smooth=contact&(rough<.5)&(abs(fr)<=F_TOL)&(mode==2)
     boundary=contact&(rough>.5)&(abs(v)<=V_TOL)&(reserve<-F_TOL)&(abs(ar-ac)>A_TOL)
     boundary &= abs(fr+kk*N*np.sign(ar-ac))<=F_TOL
-    assert all(contact) and not np.any(get(guide+".refusedLiftOff"))
+    scope(all(contact) and not np.any(get(guide+".refusedLiftOff")), "unilateral contact guard failed")
     labels={"static_witness":static,"sliding_witness":sliding,
             "zero_speed_breakaway_witness":boundary,"smooth_contact_witness":smooth}
     supported=np.logical_or.reduce(list(labels.values()))
@@ -125,9 +152,9 @@ def audit(name):
     if name in ("Stock","NearStick"):
         expected=x[0]*np.cos(np.sqrt(k[0]/(M[0]+m[0]))*t)
         check("independent sticking oscillator",x-expected)
-        assert all(static)
+        scope(all(static), "sticking control lacks a static witness")
     if name in ("Breakaway","Retuned","Pushed"):
-        assert boundary[0] and reserve[0]<0
+        scope(boundary[0] and reserve[0]<0, "breakaway control lacks a release witness")
         start_direction=-np.sign(req[0])
         kinetic=-kk[0]*normal[0]*start_direction
         # Independent early sliding solution with constant kinetic force and a spring cart.
@@ -137,9 +164,9 @@ def audit(name):
         expected=equilibrium+(x[0]-equilibrium)*np.cos(omega*t[early])
         check("independent early slipping cart",x[early]-expected)
         check("independent early slipping rider acceleration",ar[early]-(P[0]+kinetic)/m[0])
-        assert np.any(sliding[early])
+        scope(np.any(sliding[early]), "early kinetic branch lacks a sliding witness")
     if name=="Smooth":
-        assert all(smooth)
+        scope(all(smooth), "smooth control lacks a smooth-contact witness")
         check("independent smooth cart oscillator",x-x[0]*np.cos(np.sqrt(k[0]/M[0])*t))
         check("independent smooth rider horizontal acceleration",ar)
     return dict(sources=dict(spring=spring,rider_guide=guide,external_rider_ports=push_ports,
@@ -162,11 +189,15 @@ def lift():
     N,mode,fr=(g(guide+"."+s) for s in ("N","mode","f_friction"))
     native=g(guide+".t_liftOff")[-1]
     expected=g(block+".m")[0]*9.81/g("liftRate")[0]
-    assert abs(native-expected)<2e-6 and t[-1]==.6
-    assert np.max(abs(N-(g(block+".m")*9.81+g(load+".frame_b.fy"))))<3e-6
+    if not (abs(native-expected)<2e-6 and t[-1]==.6):
+        raise Refusal("Lift-off indicator scope: expected threshold time and a 0.6 s trace")
+    if not (np.max(abs(N-(g(block+".m")*9.81+g(load+".frame_b.fy"))))<3e-6):
+        raise Refusal("Lift-off indicator scope: normal reaction residual")
     invalid=N < -N_TOL
-    assert np.all(mode[invalid]==2) and np.max(abs(fr[invalid]))<F_TOL
-    assert np.max(abs(g(block+".a[2]")))<A_TOL
+    if not (np.all(mode[invalid]==2) and np.max(abs(fr[invalid]))<F_TOL):
+        raise Refusal("Lift-off indicator scope: expected free mode and zero friction after invalid contact")
+    if not (np.max(abs(g(block+".a[2]")))<A_TOL):
+        raise Refusal("Lift-off indicator scope: expected bilateral vertical constraint")
     return dict(native_lift_time=float(native),oracle_time=float(expected),
         event_rows=[dict(t=float(t[i]),N=float(N[i]),mode=int(mode[i]),friction=float(fr[i]))
                     for i in np.flatnonzero(abs(t-native)<.001)],

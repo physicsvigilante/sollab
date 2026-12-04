@@ -16,6 +16,9 @@ from sollab_analysis import (
 )
 
 
+RIGID = {"PlanarMechanics.Parts.FixedTranslation", "PlanarMechanics.Parts.FixedRotation"}
+
+
 class ConnectionSets:
     def __init__(self, edges=()):
         self.parent = {}
@@ -88,6 +91,15 @@ def graph(instance):
                 raise ValueError(f"Unresolved component endpoint: {pair}")
             edges.append(tuple(pair))
     return kinds, ConnectionSets(edges).groups()
+
+
+def rigid_groups(kinds, nodes):
+    """Collapse only the two qualified rigid planar transfers."""
+    sets = ConnectionSets((p, peer) for p, group in nodes.items() for peer in group)
+    for name, kind in kinds.items():
+        if kind in RIGID:
+            sets.union(name + ".frame_a", name + ".frame_b")
+    return sets.groups()
 
 
 def simulate_cases(out, cases):

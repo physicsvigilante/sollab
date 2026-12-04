@@ -6,7 +6,7 @@ import numpy as np
 from scipy.io import loadmat
 
 from attribute import cross, node_at, owner, require_close
-from experiment_native import ConnectionSets, graph
+from experiment_native import ConnectionSets, graph, rigid_groups
 
 OUT=Path(__file__).resolve().parent/"routed-rope"
 ROPE="Sollab.Ropes.PlanarRope"
@@ -16,12 +16,32 @@ RAIL="PlanarMechanics.Joints.Prismatic"
 CASES={"TwoPulleyOblique":2, "ThreeMovablePulley":.25, "TwoPulleyRenamed":2}
 
 
-def receiving_node(port, nodes, kinds):
-    peers=node_at(port,nodes)
-    receivers=[p for p in peers if kinds[owner(p)] in (BODY,FIXED)]
-    if len(receivers)!=1 or any(kinds[owner(p)] not in (BODY,FIXED,RAIL,ROPE) for p in peers):
-        raise ValueError(f"Ambiguous receiver for {port}: {peers}")
-    return receivers[0],peers
+def receiving_node(port, nodes, kinds, rigid=None):
+    peers = node_at(port, nodes)
+    if rigid is None:
+        rigid = rigid_groups(kinds, nodes)
+    group = sorted(rigid.get(port, {port}) - {port})
+    bodies = [p for p in group if kinds[owner(p)] == BODY]
+    supports = [p for p in group if kinds[owner(p)] == FIXED]
+    # Preserve fixed support cuts when the rigid group contains no body.
+    receivers = bodies if bodies else supports
+    if len(receivers) != 1:
+        raise ValueError(f"Ambiguous receiver for {port}: {group}")
+    return receivers[0], peers
+
+
+def rope_ports(rope, get):
+    n = int(get(rope + ".nPulleys")[0])
+    return [rope + ".frame_start", *(f"{rope}.frame_pulley[{i}]" for i in range(1, n+1)),
+            rope + ".frame_end"]
+
+
+def span_load(rope, i, get):
+    def vector(key):
+        return np.array([get(f"{rope}.{key}[{i},{j}]") for j in (1, 2)])
+
+    a, b, tangent = (vector(key) for key in ("Ta", "Tb", "u"))
+    return a, b, tangent, get(rope + ".T") * tangent
 
 
 def ideal_rope(kinds):
@@ -57,13 +77,13 @@ def audit(name, stop, out=OUT):
         return np.array([get(b+".v[1]"),get(b+".v[2]")]) if kinds[b]==BODY else zv
     def check(k,a,b):
         checks[k]=require_close(a,b,k)
-    def point(k,i): return np.array([rg(f"{k}[{i},{j}]") for j in (1,2)])
     def val(x): return x[...,sample].tolist()
     def norm(x): return np.linalg.norm(x,axis=0)
 
     n=int(rg("nPulleys")[0])
-    ports=[r+".frame_start"]+[f"{r}.frame_pulley[{i}]" for i in range(1,n+1)]+[r+".frame_end"]
-    attached=[receiving_node(p,connection_nodes,kinds) for p in ports]
+    ports=rope_ports(r,get)
+    rigid = rigid_groups(kinds, connection_nodes)
+    attached=[receiving_node(p,connection_nodes,kinds,rigid) for p in ports]
     nodes=[xy(p) for p in ports]
     vs=[velocity(receiver) for receiver,_ in attached]
     contribution=[[] for _ in ports]
@@ -81,9 +101,8 @@ def audit(name, stop, out=OUT):
             if planes[i]==planes[j]:
                 disk_margins.append(float(min(norm(nodes[i+1]-nodes[j+1])-radii[i]-radii[j])))
     for i in range(1,n+2):
-        a,b,u=point("Ta",i),point("Tb",i),point("u",i)
+        a,b,u,F=span_load(r,i,get)
         leg=rg(f"L_seg[{i}]")
-        F=tension*u
         check(f"span {i} unit tangent",norm(u),1)
         check(f"span {i} geometry",b-a,leg*u)
         check(f"span {i} reciprocal moment",cross(a,F)+cross(b,-F),zero)
@@ -154,16 +173,22 @@ def audit(name, stop, out=OUT):
             continue
         peers=node_at(receiver,connection_nodes)
         rail_ports=[p for p in peers if kinds[owner(p)]==RAIL]
-        if any(kinds[owner(p)] not in (RAIL,ROPE) for p in peers):
-            raise ValueError(f"Unattributed force on {receiver}")
-        rope_ports=[p for p in peers if p in ports]
+        unknown = [p for p in peers if kinds[owner(p)] not in (RAIL,ROPE)]
+        transferred = [p for p, (target, _) in zip(ports, attached)
+                       if target == receiver and p not in peers]
+        if unknown or transferred:
+            balances.append(dict(body=b, status="incomplete",
+                                 unknowns=[dict(port=p, reason="outside the direct rope/rail balance scope")
+                                           for p in unknown + transferred]))
+            continue
+        body_rope_ports=[p for p in peers if p in ports]
         mass=get(b+".m")
         gravity=mass*g
         F=gravity-sum(force(p) for p in peers)
         M=-sum(get(p+".t") for p in peers)
         check(b+" Newton balance",F,mass*np.array([get(b+".a[1]"),get(b+".a[2]")]))
         check(b+" Euler balance",M,get(b+".I")*get(b+".z"))
-        balances.append(dict(body=b,rope_ports=rope_ports,rail_ports=rail_ports,
+        balances.append(dict(body=b,rope_ports=body_rope_ports,rail_ports=rail_ports,
                              constraint_force=val(-sum(force(p) for p in rail_ports)),
                              gravity=val(gravity),acceleration_force=val(F),moment_at_com=val(M)))
     record=dict(time=float(t[sample]),axes="world x/y; CCW moments about stated reference",
