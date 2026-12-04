@@ -28,11 +28,11 @@
     }
   },
   "code": {
-    "examples.py": "c05ca629885eea0d69a13c709f58a66fb8590fc4899018a37d904cbb3f427d82",
+    "examples.py": "4a08c9e827f21b17324358853fe673e0c8a3a0416a262e499c471b3e9eedb747",
     "overlay.py": "ee96ce797fce6dbb90c29a0820aca05c5a32c6f92e0bc5c2edd6a9e7c54f649f",
-    "native_shapes.py": "e000c75ebe2f7ed35e2f174d9446b01eac9c76dcf22def3410b1d5cf04874782",
-    "assemble_playback.py": "07e85afbd66521df07a513f355088b7bfd0c0d0f437c3fefda5afc1a74494382",
-    "native_query_core.py": "af87dc13135fef3d4d35ec7109cc02d9b8ddbc5ae7fc7963de860b9e61caf3ef"
+    "native_shapes.py": "d833d6b595f790b5889a00ad740e2252e3c51ff3296b1e277661ab347fae70ab",
+    "assemble_playback.py": "2487f523e099d86c84268a40fb0f453cbbbf69903fac037a9766bd1a848b90c8",
+    "native_query_core.py": "838e8c5a2f8359f1be8128a9140aa8f8fd6cfbfb089c5002fdc7f4e1b9f9b241"
   },
   "added_channels": {
     "contactFriction.shaft.r[1]": "Display only, not a physical quantity: overlay glyph contactFriction.shaft r[1] [m]",
@@ -112,5 +112,20 @@
     "qc.resultant.head.length[1]": "Display only, not a physical quantity: overlay glyph qc.resultant.head length[1] [m]",
     "qc.resultant.head.width[1]": "Display only, not a physical quantity: overlay glyph qc.resultant.head width[1] [m]",
     "qc.resultant.head.height[1]": "Display only, not a physical quantity: overlay glyph qc.resultant.head height[1] [m]"
+  },
+  "pairing": {
+    "channel_compatibility": {
+      "status": "all_scene_channels_present",
+      "scene_channels": 240,
+      "note": "Names only; does not show that result and scene come from one export."
+    },
+    "input_pairing": {
+      "status": "verified_recorded_pair",
+      "record": "inputs-provenance.json",
+      "record_sha256": "9e307feeddff56f4f32eff7d7948c19b5686293ae8542ffb21689c118ebc9d75",
+      "case": "CS2Native",
+      "result_sha256": "5ada72caf4877565c25ee192235325680b5231089ffeece463eedcd2ea57153b",
+      "scene_sha256": "9355e1553c29ab785da224f45e8f1ea350c4dc638f74155020e6b0e4aa126a42"
+    }
   }
 }
