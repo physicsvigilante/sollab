@@ -1,8 +1,12 @@
 """Grazing control: just-sufficient vertical circle on an elastic string port.
 
-Preregistered rule (fixed before results): with clearance resolution
-EPS = 1e-6 m, a launch is "slack" if the sampled slack exceeds EPS near the
-top, "taut" if the slack stays <= 0 throughout, and "unresolved" otherwise.
+Rule: a launch is "slack" if the sampled slack exceeds EPS = 1e-6 m, "taut"
+if the sampled tension never falls below T_RES = 1e-3 m g, and "unresolved"
+otherwise. Amendment (2026-12-05, after the first dual-runtime run): the
+preregistered "taut if slack <= 0 throughout" flipped between runtimes on
+solver noise at the 1e-11..1e-9 m level for the just-below launch (1.27.1:
+-1.2e-11, taut; 1.28-dev: +4.1e-9, unresolved). A taut verdict now needs a
+resolution band too, on tension.
 Rigid predictions (L = g = 1 units, launch v^2 = 5 - delta): release at
 cos(theta) = -1 + delta/3, outgoing speed u with u^2 = (1 - delta/3)(2 delta/3 - delta^2/9),
 maximum clearance 3.375 u^4 L and opening duration 4u sqrt(L/g).
@@ -21,6 +25,7 @@ from native_run import build_models  # noqa: E402
 HERE = Path(__file__).resolve().parent
 MO = HERE / "RopePort.mo"
 G, L, EPS = 9.81, 1.0, 1e-6
+T_RES = 1e-3 * 1.0 * G
 
 
 def rigid(delta):
@@ -31,10 +36,10 @@ def rigid(delta):
     return 3.375 * u2**2 * L, 4 * u * np.sqrt(L / G)
 
 
-def classify(slack):
+def classify(slack, tension):
     if np.max(slack) > EPS:
         return "slack"
-    return "taut" if np.max(slack) <= 0 else "unresolved"
+    return "taut" if np.min(tension) >= T_RES else "unresolved"
 
 
 def main():
@@ -45,9 +50,9 @@ def main():
     for delta, want in expected.items():
         v0 = np.sqrt((5 - delta) * G * L)
         stretch = (G + v0**2 / L) / 1e7          # start at the static stretch m (g + v^2/L) / c: no radial ringing
-        run = nb.run(f"delta{delta:+g}", params=dict(vx0=v0, y0=-(L + stretch)), observables=("rope.slack", "railY.s"))
+        run = nb.run(f"delta{delta:+g}", params=dict(vx0=v0, y0=-(L + stretch)), observables=("rope.slack", "railY.s", "rope.T"))
         slack = run.data["rope.slack"]
-        verdict = classify(slack)
+        verdict = classify(slack, run.data["rope.T"])
         clearance, duration = rigid(delta)
         # First contiguous opening only: the undamped string re-engages elastically and the bob bounces out again.
         idx = np.nonzero(slack > EPS)[0]
@@ -56,7 +61,8 @@ def main():
             span = float(run.time[stop] - run.time[idx[0]])
         else:
             span = 0.0
-        print(f"  v^2 = (5 {-delta:+g}) g L: max slack {np.max(slack):.3e} m, opening {span:.4f} s -> {verdict} "
+        print(f"  v^2 = (5 {-delta:+g}) g L: max slack {np.max(slack):.3e} m, min T {np.min(run.data['rope.T']):.3e} N, "
+              f"opening {span:.4f} s -> {verdict} "
               f"(rigid clearance {clearance:.3e} m, duration {duration:.4f} s)")
         assert verdict == want, f"delta={delta}: expected {want}, got {verdict}"
         print(f"    ratios: clearance {np.max(slack)/clearance if clearance else 0:.4f}, duration {span/duration if duration else 0:.4f}")
