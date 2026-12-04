@@ -18,7 +18,9 @@ class NativeSymbolicTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.info, self.init = (Path(tmp.name) / name for name in ("info.json", "init.xml"))
+        self.info, self.init, self.flat = (Path(tmp.name) / name
+                                           for name in ("info.json", "init.xml", "flat.mo"))
+        self.flat_text = None
         self.document = dict(format="Transformational debugger info", version=1,
                              info={"name": "Fixture"}, functions=[],
                              equations=[assignment(1, "der(q)", "-k * q")])
@@ -40,7 +42,10 @@ class NativeSymbolicTest(unittest.TestCase):
     def extract(self, symbolic=("k",)):
         self.info.write_text(json.dumps(self.document))
         self.init.write_text(self.metadata)
-        return extract(self.info, self.init, symbolic=symbolic)
+        if self.flat_text is None:
+            return extract(self.info, self.init, symbolic=symbolic)
+        self.flat.write_text(self.flat_text)
+        return extract(self.info, self.init, symbolic=symbolic, flat_path=self.flat)
 
     def test_assignment_alias_and_linearization(self):
         system = self.extract()
@@ -190,6 +195,10 @@ class NativeSymbolicTest(unittest.TestCase):
         efforts = {"k": "drive.flange"}
         system = self.extract()
         q, v = system.states
+        with self.assertRaisesRegex(SymbolicRefusal, "needs the flattened model"):
+            system.mechanical_reduction((q,), (v,), efforts)
+        self.flat_text = FLAT
+        system = self.extract()
         self.assertEqual(system.mechanical_reduction((q,), (v,), efforts).mass, sp.eye(1))
         for position in ("2*q", "-q", "0"):
             with self.subTest(position=position):
@@ -202,6 +211,63 @@ class NativeSymbolicTest(unittest.TestCase):
                 self.document["equations"][2]["equation"] = [binding]
                 with self.assertRaisesRegex(SymbolicRefusal, "No verified unit effort source"):
                     self.extract().mechanical_reduction((q,), (v,), efforts)
+
+    def test_flat_model_isolation_refuses_every_other_use_of_the_probe(self):
+        # The compiled export merges a second source into the flange sum (Echo: 2*drive.f_constant
+        # with echo.f an alias), so isolation is decided on the flattened model.
+        self.test_export_verifies_probe_binding_and_flange_velocity()
+        self.document["equations"][2]["equation"] = ["k"]
+        self.flat_text = FLAT
+        efforts = {"k": "drive.flange"}
+        q, v = self.extract().states
+        self.extract().mechanical_reduction((q,), (v,), efforts)
+        uses = {
+            "second source via the source parameter": "  echo.f = drive.f_constant;\n",
+            "second source via the flange flow": "  extra.f = 0.5 * drive.flange.f;\n",
+            "second source via the source force": "  extra.f = drive.f;\n",
+            "second source via the independent parameter": "  extra.f = k;\n",
+            "flange flow in a second sum": "  drive.flange.f + other.flange_a.f = 0.0;\n",
+            "scaled flow sum": "  2.0 * drive.flange.f + body.flange_a.f = 0.0;\n",
+            "mixed equation": "  body.flange_a.f = drive.flange.f;\n",
+            "initial equation": "initial equation\n  body.v = drive.f_constant;\n",
+            "algorithm": "algorithm\n  extra.f := drive.f_constant;\n",
+        }
+        for label, use in uses.items():
+            with self.subTest(label):
+                self.flat_text = FLAT.replace("end Fixture;", use + "end Fixture;")
+                with self.assertRaisesRegex(SymbolicRefusal, "outside its source|flow sum"):
+                    self.extract().mechanical_reduction((q,), (v,), efforts)
+        declarations = {
+            "calculated parameter": "  final parameter Real copy = 3.0 * drive.f_constant;\n",
+            "start value": "  Real w(start = k);\n",
+        }
+        for label, use in declarations.items():
+            with self.subTest(label):
+                self.flat_text = FLAT.replace("equation", use + "equation", 1)
+                with self.assertRaisesRegex(SymbolicRefusal, "in the declaration"):
+                    self.extract().mechanical_reduction((q,), (v,), efforts)
+        for label, text in {"other class": FLAT.replace("Fixture", "Other"),
+                            "unbound source": FLAT.replace(" = k ", " = 2.0 * k ")}.items():
+            with self.subTest(label):
+                self.flat_text = text
+                with self.assertRaisesRegex(SymbolicRefusal, "not class Fixture|in the declaration"):
+                    self.extract().mechanical_reduction((q,), (v,), efforts)
+
+
+# A flattened single-source model in instantiateModel layout; strings hold no structure.
+FLAT = """class Fixture
+  parameter Real k(unit = "N") = 2.0 "probe; = drive.f_constant + x";
+  parameter Real drive.f_constant(quantity = "Force", unit = "N") = k "Nominal force";
+  Real drive.f "Driving force";
+  Real drive.flange.f "Cut force";
+  Real body.flange_a.f;
+  Real spring.flange_b.f;
+equation
+  drive.flange.f + body.flange_a.f + spring.flange_b.f = 0.0;
+  drive.f = -drive.f_constant;
+  drive.f = drive.flange.f;
+end Fixture;
+"""
 
 
 if __name__ == "__main__":

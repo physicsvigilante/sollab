@@ -134,6 +134,7 @@ class SymbolicSystem:
     nonzero: tuple
     effort_sources: dict = field(default_factory=dict)
     velocity_units: dict = field(default_factory=dict)
+    effort_refusals: dict = field(default_factory=dict)
 
     def relation(self, name):
         """A scalar assignment or signed native alias in state coordinates."""
@@ -174,7 +175,9 @@ class SymbolicSystem:
         for (name, flange), speed in zip(efforts.items(), v):
             source = self.effort_sources.get(name)
             if source is None or source[0] != flange:
-                raise SymbolicRefusal(f"No verified unit effort source at {flange!r} for {name}")
+                reason = self.effort_refusals.get(name)
+                raise SymbolicRefusal(f"No verified unit effort source at {flange!r} for {name}"
+                                      + (f": {reason}" if reason else ""))
             _, position, unit = source
             flange_speed = sum(position.diff(state) * rate for state, rate in rates.items())
             if self.velocity_units.get(speed) != unit or _simplify(flange_speed - speed) != 0:
@@ -213,9 +216,73 @@ def _rhs(eq):
     return values[0]
 
 
-def _effort_sources(info, variables, symbolic, parameter, binding, relation):
-    """Qualify MSL sources from typed bindings and resolved flange variables."""
-    sources = {}
+_STRING = re.compile(r'"(?:[^"\\]|\\.)*"')
+_SECTION = re.compile(r"^\s*(?:(initial\s+)?(equation|algorithm)|protected|public)\b", re.S)
+_PREFIXES = {"protected", "public", "final", "parameter", "constant", "discrete", "input",
+             "output", "flow", "stream", "inner", "outer"}
+_FLOW_SUM = re.compile(r"\s*(" + _NAME.pattern + r")(\s*\+\s*" + _NAME.pattern + r")*\s*=\s*0(?:\.0*)?\s*")
+
+
+def _flat_isolation(flat, model, name, key, instance, flow):
+    """Return None if the probe acts only through one source's flange flow, else a reason.
+
+    Reads the flattened model (instantiateModel) of the same build, where OMC has not yet
+    merged aliases. The independent parameter, the source parameter and the source's force
+    variables may appear only in: the declarations of name and key (key bound to exactly
+    name), the source's own equations, and a single connection flow sum containing the
+    source flange flow once. Any other use, such as a second source reading the probe, a
+    calculated parameter or a start value, is refused.
+    """
+    if flat is None:
+        return "isolation needs the flattened model (instantiateModel) of the same build"
+    text = _STRING.sub("", flat)
+    body = re.search(r"^class " + re.escape(model) + r"\b(.*?)^end " + re.escape(model) + r";",
+                     text, re.M | re.S)
+    if body is None:
+        return f"the flattened model is not class {model}"
+    flange_flow = f"{instance}.flange.{flow}"
+    family = {name, key, f"{instance}.{flow}", flange_flow}
+    section, sums, declared = "declaration", 0, set()
+    for statement in body[1].split(";"):
+        while (match := _SECTION.match(statement)):
+            if match[2]:
+                section = "initial " + match[2] if match[1] else match[2]
+            statement = statement[match.end():]
+        names = [t for t in _TOKEN.findall(statement) if _NAME.fullmatch(t)]
+        hits = [t for t in names if t in family]
+        if section == "declaration":
+            rest = [t for t in names if t not in _PREFIXES]
+            if len(rest) >= 2:
+                declared.add(rest[1])
+        if not hits:
+            continue
+        if section == "declaration":
+            target = rest[1] if len(rest) >= 2 else None
+            if hits == [target]:
+                continue
+            if (target == key and hits == [key, name]
+                    and re.search(r"=\s*" + re.escape(name) + r"\s*$", statement)):
+                continue
+            return f"the probe family is used in the declaration {statement.strip()[:120]!r}"
+        if section == "equation" and all(t.startswith(instance + ".") for t in names):
+            continue
+        if (section == "equation" and hits == [flange_flow] and _FLOW_SUM.fullmatch(statement)):
+            sums += 1
+            continue
+        return f"the probe family is used outside its source in {statement.strip()[:120]!r}"
+    if not {name, key} <= declared:
+        return f"the flattened model does not declare {name} and {key}"
+    if sums != 1:
+        return f"expected one connection flow sum for {flange_flow}, found {sums}"
+    return None
+
+
+def _effort_sources(info, variables, symbolic, parameter, binding, relation, flat=None, model=None):
+    """Qualify MSL sources from typed bindings, resolved flange variables and flat-model isolation.
+
+    Returns the admitted sources and, per probe name, the reason a typed source was refused.
+    """
+    sources, refused = {}, {}
     for kind, flow, position, speed_unit in _SOURCES:
         parameter_suffix = "." + flow + "_constant"
         for key, metadata in info.get("variables", {}).items():
@@ -234,13 +301,17 @@ def _effort_sources(info, variables, symbolic, parameter, binding, relation):
                 continue
             # The independent knob must enter the dynamic model only through
             # this source binding, including when the compiler preserves aliases.
+            # The compiled export can hide reuse through merged aliases, so these checks are
+            # necessary but not sufficient; _flat_isolation below completes them.
             if any(var.get("aliasVariable") == name for var in variables.values()):
+                refused[name] = "the compiled export aliases the independent parameter"
                 continue
             if any(other is not eq and other.get("section") in ("regular", "parameter")
                    and any(({name, key} if other["section"] == "parameter" else {name})
                            .intersection(_TOKEN.findall(rhs)) for rhs in other.get("equation", ())
                            if isinstance(rhs, str))
                    for other in info["equations"]):
+                refused[name] = "the compiled export reuses the probe in another equation"
                 continue
             real = variables[name].find("Real")
             if real.get("unit") not in (None, "", metadata.get("unit")):
@@ -255,23 +326,32 @@ def _effort_sources(info, variables, symbolic, parameter, binding, relation):
                     continue
             except SymbolicRefusal:
                 continue
+            reason = _flat_isolation(flat, model, name, key, instance, flow)
+            if reason is not None:
+                refused[name] = reason
+                continue
             sources[name] = (flange, port, speed_unit)
-    return sources
+    return sources, refused
 
 
-def extract(info_path, init_path, *, symbolic=()):
-    """Expand complete supported regular equations in OMC's selected states."""
+def extract(info_path, init_path, *, symbolic=(), flat_path=None):
+    """Expand complete supported regular equations in OMC's selected states.
+
+    flat_path names the instantiateModel output of the same build. It is needed only to
+    qualify effort probes for mechanical_reduction; without it every probe is refused.
+    """
     try:
         info = json.loads(info_path.read_text(encoding="utf8"))
         init = ET.parse(init_path).getroot()
-        return _extract(info, init, tuple(symbolic))
+        flat = None if flat_path is None else flat_path.read_text(encoding="utf8")
+        return _extract(info, init, tuple(symbolic), flat)
     except SymbolicRefusal:
         raise
     except (KeyError, TypeError, ValueError, ArithmeticError, ET.ParseError) as exc:
         raise SymbolicRefusal(f"Unsupported compiler export: {exc}") from exc
 
 
-def _extract(info, init, symbolic):
+def _extract(info, init, symbolic, flat=None):
     if (info["format"], info["version"], info["info"]["name"]) != (
         "Transformational debugger info", 1, init.get("modelName")
     ):
@@ -516,7 +596,8 @@ def _extract(info, init, symbolic):
     for name, var in variables.items():
         if var.get("classType") == "rAlg" and _symbol(name) not in bindings:
             bindings[_symbol(name)] = constant(name)
-    effort_sources = _effort_sources(info, variables, symbolic, parameter, constant, resolve_alias)
+    effort_sources, effort_refusals = _effort_sources(info, variables, symbolic, parameter, constant,
+                                                      resolve_alias, flat, init.get("modelName"))
     expressions = [*bindings.values(), *denominators]
     if any(e.free_symbols - allowed or e.has(sp.nan, sp.zoo, sp.oo, -sp.oo) for e in expressions):
         raise SymbolicRefusal("Unresolved symbols or undefined expressions")
@@ -526,4 +607,5 @@ def _extract(info, init, symbolic):
     if any(d.is_zero is True for d in conditions):
         raise SymbolicRefusal("Zero denominator")
     units = {state: variables[state.name].find("Real").get("unit") for state in states}
-    return SymbolicSystem(states, parameters, rates, bindings, conditions, effort_sources, units)
+    return SymbolicSystem(states, parameters, rates, bindings, conditions, effort_sources, units,
+                          effort_refusals)
