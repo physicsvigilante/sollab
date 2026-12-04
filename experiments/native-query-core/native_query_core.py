@@ -11,6 +11,9 @@ for exactly the six defects in historical/review/REVIEW.md:
   R   every planar load record carries the same fields (gravity records: port=None);
   D   no new parser: subscript/loop resolution reuses sollab_analysis helpers;
   P   helper modules are imported from this repository's tools/ and pinned by SHA-256.
+Second pass (independent review of 92d530a, 2026-12-04): inertia ownership by class ancestry
+and mass/inertia declarations (Body subclasses, empty inventories), the requested event side
+inside a duplicate-timestamp block, and finite reference points.
 
 Reuses existing Sollab helpers (sollab_analysis._assembly_elements,
 _assembly_connections, _resolve_condition, _bool_param, _expand_array_names;
@@ -89,6 +92,7 @@ from sollab_analysis import (  # noqa: E402
 
 PLANAR_WORLD_CLASS = "PlanarMechanics.PlanarWorld"
 PLANAR_BODY_CLASS = "PlanarMechanics.Parts.Body"
+INERTIAL_TYPES = {"Modelica.Units.SI.Mass", "Modelica.Units.SI.Inertia", "Modelica.Units.SI.MomentOfInertia"}
 
 CONNECTOR_DOMAINS = {
     "PlanarMechanics.Interfaces.Frame": ("planar_frame", "m,rad,N,N*m"),
@@ -184,8 +188,41 @@ def _disabled_elements(node: Mapping):
             yield element
 
 
+def _class_ancestry(typ: Mapping) -> list[str]:
+    """The class name followed by every base class name reached through OMC's extends/baseClass tree."""
+    names = [typ.get("name")]
+    for element in typ.get("elements") or []:
+        if element.get("$kind") == "extends" and isinstance(element.get("baseClass"), Mapping):
+            names += _class_ancestry(element["baseClass"])
+    return names
+
+
+def _inertial_declarations(typ: Mapping, prefix: str = "") -> list[str]:
+    """Paths of mass or inertia declarations anywhere in a class tree, including inherited ones.
+
+    A declaration counts when its type descends from an SI mass or inertia type, or when it is
+    a Real with unit kg or kg.m2. This is native evidence from getModelInstance, not a registry.
+    """
+    found = []
+    for sub in _assembly_elements(typ):
+        st = sub.get("type")
+        path = f"{prefix}{sub['name']}"
+        if isinstance(st, Mapping) and st.get("restriction") == "type":
+            if set(_class_ancestry(st)) & INERTIAL_TYPES:
+                found.append(path)
+        elif st == "Real":
+            modifiers = sub.get("modifiers")
+            unit = modifiers.get("unit") if isinstance(modifiers, Mapping) else None
+            unit = unit.get("$value") if isinstance(unit, Mapping) else unit
+            if unit in ('"kg"', '"kg.m2"'):
+                found.append(path)
+        elif isinstance(st, Mapping) and st.get("restriction") in {"model", "block", "class"}:
+            found += _inertial_declarations(st, path + ".")
+    return found
+
+
 def _nested_planar_bodies(typ: Mapping, prefix: str = "") -> tuple[list[str], list[str]]:
-    """Find PlanarMechanics.Parts.Body instances inside a component's class tree (and unresolved conditions)."""
+    """Find PlanarMechanics.Parts.Body instances, including subclasses, inside a component's class tree (and unresolved conditions)."""
     bodies, unresolved = [], []
     for sub in _assembly_elements(typ):
         st = sub.get("type")
@@ -198,7 +235,7 @@ def _nested_planar_bodies(typ: Mapping, prefix: str = "") -> tuple[list[str], li
         if cond is not True:
             unresolved.append(path)
             continue
-        if st.get("name") == PLANAR_BODY_CLASS:
+        if PLANAR_BODY_CLASS in _class_ancestry(st):
             bodies.append(path)
         else:
             b, u = _nested_planar_bodies(st, path + ".")
@@ -220,6 +257,7 @@ def extract_connection_sets(instance: Path | str | Mapping) -> dict:
     disabled_components: set[str] = set()
     disabled_ports: set[tuple[str, str]] = set()
     nested_bodies: dict[str, dict] = {}
+    unaccounted_inertia: dict[str, dict] = {}
 
     for el in _disabled_elements(data):
         disabled_components.update(_expand_array_names(el["name"], el["dims"]) if el.get("dims") else [el["name"]])
@@ -257,6 +295,17 @@ def extract_connection_sets(instance: Path | str | Mapping) -> dict:
             if inner or unresolved:
                 for comp in names:
                     nested_bodies[comp] = {"class": cls, "planar_bodies": inner, "unresolved_conditions": unresolved}
+            # Only the exact Body class is accounted. A subclass or any other member that declares
+            # mass or inertia owns inertia this core cannot account for.
+            ancestry = _class_ancestry(typ)
+            declarations = _inertial_declarations(typ)
+            if PLANAR_BODY_CLASS in ancestry or declarations:
+                for comp in names:
+                    unaccounted_inertia[comp] = {
+                        "class": cls,
+                        "planar_body_subclass": PLANAR_BODY_CLASS in ancestry,
+                        "inertial_declarations": declarations,
+                    }
 
     env = _integer_parameter_env(data)
     loop_map = _loop_ranges_for_ports(data, env)
@@ -308,6 +357,7 @@ def extract_connection_sets(instance: Path | str | Mapping) -> dict:
         "planar_worlds": sorted(planar_worlds),
         "planar_bodies": planar_bodies,
         "nested_planar_bodies": nested_bodies,
+        "unaccounted_inertia": unaccounted_inertia,
         "dropped_connections": dropped_connections,
         "loop_connections_resolved": bool(loop_map),
         "nodes": nodes,
@@ -368,8 +418,13 @@ def snapshot_index(time: np.ndarray, target_t: float, *, side: str = "nearest", 
         idx = int(matches[0] if side in {"left", "nearest"} else matches[-1])
         return {"index": idx, "time": float(t[idx]), "at_event": True, "matching_rows": [int(m) for m in matches], "side_used": side}
     idx = int(np.argmin(np.abs(t - float(target_t))))
-    is_event = (idx > 0 and t[idx] == t[idx - 1]) or (idx + 1 < t.size and t[idx] == t[idx + 1])
-    return {"index": idx, "time": float(t[idx]), "at_event": bool(is_event), "matching_rows": [idx], "side_used": side}
+    # The nearest sample may sit in a duplicate-timestamp event block; apply the requested side there too.
+    block = np.flatnonzero(t == t[idx])
+    if block.size > 1:
+        if side != "nearest":
+            idx = int(block[0] if side == "left" else block[-1])
+        return {"index": idx, "time": float(t[idx]), "at_event": True, "matching_rows": [int(m) for m in block], "side_used": side}
+    return {"index": idx, "time": float(t[idx]), "at_event": False, "matching_rows": [idx], "side_used": side}
 
 
 def cross2(r: np.ndarray, f: np.ndarray) -> np.ndarray:
@@ -501,6 +556,8 @@ def subsystem_cut(
         ref = np.broadcast_to(ref[:, None], (2, traj.n)).copy()
     if ref.shape != (2, traj.n):
         raise ValueError(f"reference_point must have shape (2,) or (2, {traj.n}), got {ref.shape}")
+    if not np.all(np.isfinite(ref)):
+        raise ValueError("reference_point must be finite")
 
     planar_cuts = []
     non_planar_cuts = []
@@ -645,7 +702,14 @@ def subsystem_cut(
     hidden = {c: v for c, v in hidden.items() if v}
     if hidden:
         reasons.append({"reason": "nested_planar_body_or_unresolved_condition_not_accounted", "members": hidden})
-    if diff_f > closure_rtol * scale_f or diff_m > closure_rtol * scale_m:
+    unaccounted = {c: topology.get("unaccounted_inertia", {}).get(c) for c in sorted(sel)}
+    unaccounted = {c: v for c, v in unaccounted.items() if v}
+    if unaccounted:
+        reasons.append({"reason": "member_inertia_not_accounted", "members": unaccounted})
+    if not selected_bodies:
+        # Closure against an empty inertia inventory only shows that the accounted loads cancel.
+        reasons.append({"reason": "no_accounted_body_inertia"})
+    if not (np.isfinite(diff_f) and np.isfinite(diff_m)) or diff_f > closure_rtol * scale_f or diff_m > closure_rtol * scale_m:
         reasons.append({"reason": "same_solve_closure_failed", "max_force_diff_N": diff_f, "max_moment_diff_Nm": diff_m})
     complete = not reasons
     completeness = {
@@ -653,9 +717,11 @@ def subsystem_cut(
         "reasons": reasons,
         "closure_rtol": closure_rtol,
         "scope_note": (
-            "Planar force/moment accounting at the sampled rows only. 'complete' means no nested "
-            "PlanarMechanics.Parts.Body was found inside selected non-Body members and the accounted "
-            "loads close against selected-Body inertia (same-solve evidence, not independent physics). "
+            "Planar force/moment accounting at the sampled rows only. 'complete' means at least one "
+            "exact PlanarMechanics.Parts.Body is selected; no other selected member is a Body subclass, "
+            "contains a Body or an unresolved condition, or declares mass or inertia anywhere in its native "
+            "class tree; and the accounted loads close against selected-Body inertia (same-solve evidence, "
+            "not independent physics). Inertia written only into custom equations is caught by closure alone. "
             "non_planar_cuts are never added to planar balances."
         ),
     }

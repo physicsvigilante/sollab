@@ -158,6 +158,54 @@ def counterexamples(ex: Path, results):
     results["counterexamples"] = out
 
 
+def inventory_and_event_sides(ex: Path, results):
+    """Native qualification of the 2026-12-04 corrections (independent review of 92d530a).
+
+    Inertia inventory: free fall of an exact Body, a Body subclass and a wrapped subclass.
+    Event sides: every duplicate-timestamp friction transition of the native CS2 result.
+    """
+    out = {}
+    topo = nqc.extract_connection_sets(ex / "FreeFall.instance.json")
+    traj = nqc.TrajectoryView(ex / "FreeFall_res.mat")
+    g = 9.81  # PlanarWorld default gravity magnitude; parameters only
+    for name, prefix, mass in (("plain", "plain", 1.0), ("faller", "faller", 1.0), ("holder", "holder.body", 0.5)):
+        cut = nqc.subsystem_cut(topo, traj, {name})
+        native_ma = traj.read(f"{prefix}.m") * traj.vec2(prefix, ("a[1]", "a[2]"))
+        oracle = np.array([[0.0], [-mass * g]])  # independent: free fall, parameters only
+        out[name] = {"class": topo["components"][name], "status": cut["completeness"]["status"],
+                     "reasons": [r["reason"] for r in cut["completeness"]["reasons"]],
+                     "resultant_reported": cut["planar_resultant_force"] is not None,
+                     "native_m_a_minus_oracle_max_N": float(np.max(np.abs(native_ma - oracle))),
+                     "accounted_force_max_abs_N": float(np.max(np.abs(cut["accounted_planar_force"])))}
+        assert out[name]["native_m_a_minus_oracle_max_N"] < 1e-9
+    assert out["plain"]["status"] == "complete_same_solve_closed"
+    assert float(np.max(np.abs(nqc.subsystem_cut(topo, traj, {"plain"})["planar_resultant_force"]
+                               - np.array([[0.0], [-g]])))) < 1e-9
+    for name in ("faller", "holder"):
+        assert out[name]["status"] == "incomplete" and not out[name]["resultant_reported"], out[name]
+        assert "member_inertia_not_accounted" in out[name]["reasons"]
+    assert topo["unaccounted_inertia"]["faller"]["planar_body_subclass"]
+    assert topo["nested_planar_bodies"]["holder"]["planar_bodies"] == ["body"]
+    out["non_finite_reference"] = expect_refusal(
+        lambda: nqc.subsystem_cut(topo, traj, {"plain"}, reference_point=np.array([np.nan, 0.0])), "finite")
+    # Event sides on native duplicate-timestamp rows (CS2 friction transitions)
+    traj = nqc.TrajectoryView(ex / "CS2_res.mat")
+    mode = traj.read("frictionMode")
+    pairs = [i for i in np.flatnonzero(np.diff(traj.time) == 0) if mode[i] != mode[i + 1]]
+    assert pairs
+    sides = []
+    for i in pairs:
+        t = float(traj.time[i])
+        for offset in (0.0, 2e-12, -2e-12, 1e-9):
+            for side, row in (("left", i), ("right", i + 1)):
+                snap = nqc.snapshot_index(traj.time, t + offset, side=side)
+                assert snap["index"] == row and snap["at_event"] and snap["side_used"] == side, (t, offset, side, snap)
+                assert mode[snap["index"]] == mode[row]
+        sides.append({"time": t, "left_mode": float(mode[i]), "right_mode": float(mode[i + 1])})
+    out["event_sides"] = {"transitions": sides, "offsets_checked_s": [0.0, 2e-12, -2e-12, 1e-9]}
+    results["inventory_and_event_sides"] = out
+
+
 def baseline(ex: Path, work: Path, results):
     hist = json.loads((NEON / "baseline_heldout.json").read_bytes())
     core = work / "baseline/core"
@@ -218,6 +266,7 @@ def main(ex: Path, work: Path) -> dict:
     results = {"core_sha256": __import__("hashlib").sha256((HERE / "native_query_core.py").read_bytes().replace(b"\r\n", b"\n")).hexdigest()}
     pins(results)
     counterexamples(ex, results)
+    inventory_and_event_sides(ex, results)
     baseline(ex, work, results)
     cs2(ex, work, results)
     prov = ex / "export-provenance.json"

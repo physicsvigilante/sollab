@@ -1,4 +1,4 @@
-# Native query core (exploratory, one bounded correction pass)
+# Native query core (exploratory, two bounded correction passes)
 
 This folder is an exploratory record, not a production tool. Nothing under `tools/` was changed. The owner approved preserving this research and one bounded correction pass, scoped to the six defects found by the independent review. Merging into `main` is not authorised.
 
@@ -60,7 +60,29 @@ python experiments/native-query-core/qualify.py <exports> <work>
 **Same-solve versus independent checks.**
 - `completeness` and `same_solve_body_inertia` are **same-solve consistency** evidence. They show that the accounting closes against the selected bodies' inertia in the same simulation; they are not independent physics.
 - The only independent check here is the historical **CS2 closed-form oracle**, which takes parameters only and covers two phases. It validates the simulation, not the core's attributions.
-- The completeness rule is conservative. A non-Body member could carry inertia of a type other than `PlanarMechanics.Parts.Body`; that is caught only through the closure check.
+- The completeness rule is conservative. Since the second pass (below) it also refuses Body subclasses and members that declare mass or inertia. Inertia written only into custom equations is still caught only through the closure check.
+
+## Second correction pass (independent review of 2026-12-04)
+
+An independent review of `92d530a` found three defects in this core. All three are confirmed and corrected here, with native witnesses in place of the review's synthetic ones.
+
+| Finding (review evidence level) | Correction | Native qualification (`fixtures/QueryContract.mo`, `qualify.py: inventory_and_event_sides`) |
+|---|---|---|
+| A class that **extends** `PlanarMechanics.Parts.Body` was not recognised, at top level or nested. A falling subclass alone was certified `complete_same_solve_closed` with a zero resultant (synthetic instance and analytical trace in the review) | Inertia ownership is read from the native class ancestry and declarations. A Body subclass, a member containing any Body or Body subclass, or a member that declares a mass or inertia (an SI `Mass`/`Inertia` type, or a Real in kg or kg.m2) is listed in `unaccounted_inertia` and makes the cut `incomplete` (`member_inertia_not_accounted`). Only the exact Body class is accounted | `FreeFall`: an exact Body is complete, with resultant (0, −9.81) N equal to the parameters-only oracle; the subclass `faller` and the wrapped subclass `holder.body` are `incomplete`, with no resultant. Native m·a matches the free-fall oracle exactly for all three |
+| An empty inertia inventory closed trivially, so a zero was presented as a physical total | A selection with no accounted Body is `incomplete` (`no_accounted_body_inertia`). The accounted sums stay available under their explicit names | Same fixture |
+| `snapshot_index(..., side="right")` near, but not exactly at, an event returned the **left** row while reporting `side_used: "right"` (exact function excerpt in the review) | After nearest-time selection the whole duplicate-timestamp block is identified and the requested side applied | Every friction transition of the native CS2 result, at offsets 0, ±2e-12 and 1e-9 s: left and right return the rows on their own side of the mode change |
+| A non-finite reference point passed completeness (Sol's earlier review) | A non-finite `reference_point` is refused, and a non-finite closure difference fails closure | `FreeFall` |
+
+**Before and after, on the same native exports.** Recorded once with the `92d530a` core, from a temporary copy that was not committed:
+- `faller` and `holder` were `complete_same_solve_closed` with a zero resultant;
+- `plain` with a NaN reference point was `complete_same_solve_closed`;
+- a right-side request 2e-12 s after CS2's start-time event block returned its first row.
+
+The corrected core refuses all four, as listed above.
+
+**Unchanged historical evidence.** HeldOutIncline is 32/32 identical, CS2 transfer is 276/276 identical, and the three follow-up questions are identical. C1, C2 and C4 are unchanged. C3 is still `incomplete`, now with the additional reason `member_inertia_not_accounted` for `arm`.
+
+The overlay branch pins this core by hash and must be re-pinned to use it.
 
 ## Consolidation boundary (D), deliberately deferred
 
@@ -80,6 +102,6 @@ The smallest safe common boundary would be one `resolve_connection_pairs(instanc
   - top-level components with two-part endpoints;
   - nested (more than two-part) endpoints are refused;
   - no 3-D, rope-span or inertial-sheave semantics.
-- The completeness rule detects nested `PlanarMechanics.Parts.Body` and closure failures. It does not certify mass-free status by class.
+- The completeness rule detects Body subclasses, nested Bodies, mass or inertia declarations and closure failures. It does not certify mass-free status by class: a member whose inertia appears only in custom equations, with no mass-typed declaration, is caught only if closure fails.
 - Results are sampled rows only. There is no proof between samples.
 - Qualified on OMC 1.28-dev only. The historical evidence is 1.28-dev, so a 1.27.1 run would need its own baseline.

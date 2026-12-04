@@ -32,6 +32,7 @@ CASES = [
     ("ReviewCX.ForChain", HERE / "historical/review/cx/ReviewCX.mo", "ForChain", "stopTime=1.0, numberOfIntervals=200, tolerance=1e-10"),
     ("ReviewCX.HiddenMass", HERE / "historical/review/cx/ReviewCX.mo", "HiddenMass", "stopTime=1.0, numberOfIntervals=200, tolerance=1e-10"),
     ("ReviewCX.FlangeInside", HERE / "historical/review/cx/ReviewCX.mo", "FlangeInside", "stopTime=1.0, numberOfIntervals=200, tolerance=1e-10"),
+    ("QueryContract.FreeFall", HERE / "fixtures/QueryContract.mo", "FreeFall", "stopTime=1.0, numberOfIntervals=200, tolerance=1e-10"),
 ]
 
 
