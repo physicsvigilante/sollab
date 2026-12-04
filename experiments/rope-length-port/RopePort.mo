@@ -32,7 +32,7 @@ package RopePort "Rope length port development problems (2026-12-05 milestone)"
     parameter Real beta_floor = 50 "Floor damping ratio d/sqrt(c*m2)";
     PM.Joints.Prismatic rail1(r = {0, 1}, s(start = y1_0, fixed = true), v(start = v1_0, fixed = true), animate = false);
     PM.Joints.Prismatic rail2(r = {0, 1}, useFlange = true, s(start = y2_0, fixed = true), v(start = v2_0, fixed = true), animate = false);
-    Sollab.Ropes.PlanarRope rope(nPulleys = 1, s = {-1}, R = {R}, useLengthPort = true, slack_start = h, animate = false);
+    Sollab.Ropes.PlanarRope rope(nPulleys = 1, s = {-1}, R = {R}, useLengthPort = true, useInitialSlack = true, slack_start = h, animate = false);
     TC.Fixed ground;
     TC.ElastoGap ropeLaw(c = c_rope, d = beta_rope*sqrt(c_rope*m1*m2/(m1 + m2)), s_rel0 = 0);
     TC.ElastoGap floorLaw(c = c_floor, d = beta_floor*sqrt(c_floor*m2), s_rel0 = 0);
@@ -60,7 +60,7 @@ package RopePort "Rope length port development problems (2026-12-05 milestone)"
     parameter SI.Length h = 1.0 "Initial slack";
     PM.Joints.Prismatic rail1(r = {0, 1}, s(start = y1_0, fixed = true), v(start = v1_0, fixed = true), animate = false);
     PM.Joints.Prismatic rail2(r = {0, 1}, useFlange = true, animate = false);
-    Sollab.Ropes.PlanarRope rope(nPulleys = 1, s = {-1}, R = {R}, useLengthPort = true, slack_start = h, animate = false);
+    Sollab.Ropes.PlanarRope rope(nPulleys = 1, s = {-1}, R = {R}, useLengthPort = true, useInitialSlack = true, slack_start = h, animate = false);
     TC.Fixed ground;
     TC.Fixed floor(s0 = y2_0);
   equation
@@ -86,7 +86,7 @@ package RopePort "Rope length port development problems (2026-12-05 milestone)"
     output SI.Velocity gFloor = rail2.v "Floor gap rate";
     PM.Joints.Prismatic rail1(r = {0, 1}, s(start = y1_0, fixed = true), v(start = v1_0, fixed = true), animate = false);
     PM.Joints.Prismatic rail2(r = {0, 1}, useFlange = true, s(start = y2_0, fixed = true), v(start = v2_0, fixed = true), animate = false);
-    Sollab.Ropes.PlanarRope rope(nPulleys = 1, s = {-1}, R = {R}, useLengthPort = true, slack_start = 0, animate = false);
+    Sollab.Ropes.PlanarRope rope(nPulleys = 1, s = {-1}, R = {R}, useLengthPort = true, useInitialSlack = true, slack_start = 0, animate = false);
     TC.Fixed ground;
     TS.Force ropeEffort;
     TS.Force floorEffort;
@@ -420,4 +420,120 @@ package RopePort "Rope length port development problems (2026-12-05 milestone)"
     connect(payout.flangeT, rope.datum);
     connect(gapReference.flange, rope.slackPort);
   end DrumTaut;
+  partial model FrameBase
+    "D4 geometry: a frame of mass M pushed by F on a smooth floor; a block m hangs from two equal strings to
+     points P (above) and Q (below) on one vertical line of the frame, each at angle theta to the vertical"
+    import Modelica.Constants.pi;
+    parameter SI.Mass M = 2.0 "Frame";
+    parameter SI.Mass m = 1.0 "Block";
+    parameter SI.Acceleration g = 9.81;
+    parameter SI.Length h = 0.5 "Half-distance PQ";
+    parameter SI.Angle theta = pi/6 "String angle to the vertical";
+    parameter SI.Force F = 20 "Push on the frame";
+    inner PM.PlanarWorld planarWorld(constantGravity = {0, -g}, enableAnimation = false);
+    PM.Parts.Fixed ground;
+    PM.Joints.Prismatic slide(r = {1, 0}, useFlange = true, s(start = 0, fixed = true), v(start = 0, fixed = true), animate = false);
+    PM.Parts.Body frame(m = M, I = 1, animate = false) "Frame (translation only on its slide)";
+    PM.Parts.FixedTranslation toP(r = {0, h}, animate = false);
+    PM.Parts.FixedTranslation toQ(r = {0, -h}, animate = false);
+    PM.Joints.Prismatic blockX(r = {1, 0}, s(start = -h*tan(theta)), animate = false);
+    PM.Joints.Prismatic blockY(r = {0, 1}, s(start = 0), animate = false);
+    PM.Parts.Body payload(m = m, I = 0, animate = false) "Point block: orientation held by its rails";
+    Modelica.Mechanics.Translational.Sources.ConstantForce push(f_constant = F);
+  end FrameBase;
+
+  model D4Ideal "D4 exact: both strings ideal and fixed in length; the lower one may report compression"
+    extends FrameBase;
+    Sollab.Ropes.PlanarRope upper(nPulleys = 0, useInitialLength = false, L_fixed = h/cos(theta), animate = false);
+    Sollab.Ropes.PlanarRope lower(nPulleys = 0, useInitialLength = false, L_fixed = h/cos(theta),
+      checkTaut = false, animate = false) "Signed multiplier: negative means the string would need to push";
+  equation
+    connect(ground.frame, slide.frame_a);
+    connect(slide.frame_b, frame.frame_a);
+    connect(push.flange, slide.flange_a);
+    connect(frame.frame_a, toP.frame_a);
+    connect(frame.frame_a, toQ.frame_a);
+    connect(frame.frame_a, blockX.frame_a);
+    connect(blockX.frame_b, blockY.frame_a);
+    connect(blockY.frame_b, payload.frame_a);
+    connect(toP.frame_b, upper.frame_start);
+    connect(payload.frame_a, upper.frame_end);
+    connect(toQ.frame_b, lower.frame_start);
+    connect(payload.frame_a, lower.frame_end);
+  end D4Ideal;
+
+  model D4Compliant "D4 in one run: ElastoGap on both string length ports (two-strand active set)"
+    extends FrameBase(blockX(s(fixed = true), v(start = 0, fixed = true)), blockY(s(fixed = true), v(start = 0, fixed = true)));
+    parameter SI.TranslationalSpringConstant c = 1e6;
+    parameter Real beta = 2 "Damping ratio d/sqrt(c*m)";
+    Sollab.Ropes.PlanarRope upper(nPulleys = 0, useInitialLength = false, L_fixed = h/cos(theta),
+      useLengthPort = true, animate = false);
+    Sollab.Ropes.PlanarRope lower(nPulleys = 0, useInitialLength = false, L_fixed = h/cos(theta),
+      useLengthPort = true, animate = false);
+    TC.Fixed reference;
+    TC.ElastoGap upperLaw(c = c, d = beta*sqrt(c*m), s_rel0 = 0);
+    TC.ElastoGap lowerLaw(c = c, d = beta*sqrt(c*m), s_rel0 = 0);
+  equation
+    connect(ground.frame, slide.frame_a);
+    connect(slide.frame_b, frame.frame_a);
+    connect(push.flange, slide.flange_a);
+    connect(frame.frame_a, toP.frame_a);
+    connect(frame.frame_a, toQ.frame_a);
+    connect(frame.frame_a, blockX.frame_a);
+    connect(blockX.frame_b, blockY.frame_a);
+    connect(blockY.frame_b, payload.frame_a);
+    connect(toP.frame_b, upper.frame_start);
+    connect(payload.frame_a, upper.frame_end);
+    connect(toQ.frame_b, lower.frame_start);
+    connect(payload.frame_a, lower.frame_end);
+    connect(reference.flange, upper.datum);
+    connect(reference.flange, lower.datum);
+    connect(reference.flange, upperLaw.flange_a);
+    connect(reference.flange, lowerLaw.flange_a);
+    connect(upper.slackPort, upperLaw.flange_b);
+    connect(lower.slackPort, lowerLaw.flange_b);
+  end D4Compliant;
+  model GrazingCompliant "Grazing control: vertical circle on an elastic string length port (no floor)"
+    extends PendulumBase(H = 0, L = 1.0, x0 = 0, y0 = -1.0, vx0 = 7.003570517957251);
+    parameter SI.TranslationalSpringConstant c = 1e7;
+    PM.Joints.Prismatic railY(r = {0, 1}, s(start = y0, fixed = true), v(start = vy0, fixed = true), animate = false);
+    Sollab.Ropes.PlanarRope rope(nPulleys = 0, useInitialLength = false, L_fixed = L, useLengthPort = true, animate = false);
+    TC.Fixed ground;
+    TC.ElastoGap ropeLaw(c = c, d = 0, s_rel0 = 0) "Undamped: energy is conserved through each opening";
+  equation
+    connect(origin.frame, railX.frame_a);
+    connect(railX.frame_b, railY.frame_a);
+    connect(railY.frame_b, bob.frame_a);
+    connect(pivot.frame, rope.frame_start);
+    connect(bob.frame_a, rope.frame_end);
+    connect(ground.flange, rope.datum);
+    connect(ground.flange, ropeLaw.flange_a);
+    connect(rope.slackPort, ropeLaw.flange_b);
+  end GrazingCompliant;
+  model D3LandProbe "D3 last event probe: A lands while B rests on the table, string slack; rows (table A, table B)"
+    extends PairBase(railA(useFlange = true));
+    input SI.Force fTableA "Table normal effort on A (opening sign)";
+    input SI.Force fTableB "Table normal effort on B (opening sign)";
+    output SI.Velocity gTableA = railA.v;
+    output SI.Velocity gTableB = railB.v;
+    output SI.Acceleration aFreeB = der(railB.v) "B's free normal acceleration with both table rows removed";
+    PM.Joints.Prismatic railB(r = {0, 1}, useFlange = true, s(start = yB0, fixed = true), v(start = vB0, fixed = true), animate = false);
+    Sollab.Ropes.PlanarRope rope(nPulleys = 0, useInitialLength = false, L_fixed = l,
+      useLengthPort = true, animate = false);
+    TC.Fixed ground;
+    TS.Force effortA;
+    TS.Force effortB;
+  equation
+    effortA.f = fTableA;
+    effortB.f = fTableB;
+    connect(baseA.frame, railA.frame_a);
+    connect(railA.frame_b, bodyA.frame_a);
+    connect(baseB.frame, railB.frame_a);
+    connect(railB.frame_b, bodyB.frame_a);
+    connect(bodyB.frame_a, rope.frame_start);
+    connect(bodyA.frame_a, rope.frame_end);
+    connect(ground.flange, rope.datum);
+    connect(effortA.flange, railA.flange_a);
+    connect(effortB.flange, railB.flange_a);
+  end D3LandProbe;
 end RopePort;

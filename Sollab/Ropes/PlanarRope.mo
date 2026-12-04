@@ -58,11 +58,11 @@ model PlanarRope
     "Groove centerline radius per pulley";
   parameter SI.Length L_fixed(min = 1e-4) = 1.0
     "Prescribed total rope length when useInitialLength = false";
-  parameter Boolean initSlack = true
-    "Length port with useInitialLength: infer L0 from slack = slack_start at t=0 (false when the attached flanges already fix the initial slack)"
+  parameter Boolean useInitialSlack = false
+    "Length port with useInitialLength: infer L0 from slack = slack_start at t=0 (needed when the attached law leaves slackPort free, e.g. ElastoGap or an effort; leave false when grounded or geared flanges fix the slack)"
     annotation(Evaluate = true);
   parameter SI.Length slack_start = 0
-    "Initial slack L0 - L_total used to infer L0 when useLengthPort, useInitialLength and initSlack";
+    "Initial slack L0 - L_total used to infer L0 when useLengthPort, useInitialLength and useInitialSlack";
   parameter SI.Length minLegLength(min = 1e-9) = 1e-4
     "Minimum straight tangent leg length before geometric degeneracy refusal";
   parameter SI.Angle minWrap(min = 1e-9, max = 1.5) = 1e-3
@@ -100,7 +100,7 @@ model PlanarRope
   SI.Length L_total "Total geometric rope length (straight spans + exact circular arcs)";
   SI.Length slack "L0 - L_total (identically 0 without the length port; positive when slack)";
   SI.Velocity L_rate "Kinematic rope length rate from node velocities (~0 without the length port)";
-  SI.Power totalPower "Total mechanical power delivered by rope to all frames (must be ~0)";
+  SI.Power totalPower "Total mechanical power delivered by rope to all frames and length-port flanges (must be ~0)";
   SI.Length L_seg[nPulleys + 1] "Straight tangent span lengths";
   Real u[nPulleys + 1, 2] "Unit tangent vectors along spans in route direction";
   SI.Position Ta[nPulleys + 1, 2] "Span start tangent contact points in world frame";
@@ -215,9 +215,10 @@ initial equation
   if not useInitialLength then
     assert(L_fixed > 0, "PlanarRope: L_fixed must be positive");
     L0 = L_fixed;
-  elseif useLengthPort and initSlack then
+  elseif useLengthPort and useInitialSlack then
     slack = slack_start;
   end if;
+  assert(L0 > 0, "PlanarRope: inferred or prescribed rope length L0 must be positive");
   if checkTaut then
     if useLengthPort then
       assert(T >= -zeroTensionTol,
@@ -411,6 +412,8 @@ equation
     slack = 0;
     datum.s = 0;
     slackPort.s = 0;
+    assert(abs(datum.f) + abs(slackPort.f) <= 0,
+      "PlanarRope: datum/slackPort carry force but useLengthPort = false (set useLengthPort = true to attach a length law)");
   end if;
 
   // The fixed-length constraint enforces a taut path and zero length rate.
@@ -477,7 +480,8 @@ equation
       frame_start.fx * nodeVel[1, 1] + frame_start.fy * nodeVel[1, 2]
     + frame_end.fx * nodeVel[nPulleys + 2, 1] + frame_end.fy * nodeVel[nPulleys + 2, 2]
     + sum(frame_pulley[k].fx * nodeVel[k + 1, 1] + frame_pulley[k].fy * nodeVel[k + 1, 2]
-          for k in 1:nPulleys));
+          for k in 1:nPulleys)
+    + (if useLengthPort then datum.f * der(datum.s) + slackPort.f * der(slackPort.s) else 0));
 
   // --- Pure one-way 3D visualization bindings (removed cleanly when animate = false) ---
   if animate then

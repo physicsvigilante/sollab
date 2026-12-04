@@ -525,6 +525,29 @@ Use absolute physical tolerances in the jump audit. Restart positions come from 
 
 For a new taut segment on an existing guide, impose the retained rows and the new length row together. Check position continuity, every old velocity row, outgoing length rate, tensile impulse and event energy. Read tension from the initialized successor over its supported interval. See the [retained-guide capture](../experiments/constrained-impacts/README.md). For a continuous time plot, add the previous phase's terminal time to the successor's relative clock in the caller.
 
+### Rope length port: slack, capture and coupled unilateral events
+
+`PlanarRope(useLengthPort = true)` replaces `L_total = L0` by a lossless 1-D port: `slackPort.s - datum.s = L0 - L_total` and `T = slackPort.f`. The attached MSL law decides tension and slack; the route, wrap and penetration guards stay fail-closed and assume the string stays **captive on its route** while slack. With the port the tension check refuses only compression. Worked problems and evidence: [rope length port](../experiments/rope-length-port/README.md).
+
+| Intent | Wiring |
+|---|---|
+| Slack phase (exact chain) | Ground `datum`, leave `slackPort` free (T = 0); stop with `when rope.slack <= 0`. Use `useInitialSlack = true` and `slack_start`, or `useInitialLength = false` with `L_fixed` |
+| Compliant slack and re-engagement in one run | Ground `datum`; MSL `ElastoGap(s_rel0 = 0)` from the ground to `slackPort` |
+| Rim-fixed winding drum | `IdealGearR2T(ratio = ±1/r)` from the drum to `datum`; fix `slackPort` (ideal) or put the gap law between a **stationary** reference and `slackPort`. The true gap is `slackPort.s`, not `rope.slack`. A law across `datum` and `slackPort` cancels the payout |
+| Effort probe for an event | Ground `datum` (or keep the drum gear), drive `slackPort` with an input `Force`; the gap-rate output is `-rope.L_rate` (fixed datum) or the true `slackPort` rate (moving datum) |
+
+**Exact event (frictionless, plastic).** At the event pose build a probe with the genuine bilaterals retained and each zero-gap unilateral row (rope ports, floor or table flanges) replaced by an input effort and a gap-rate output, oriented toward opening. Then:
+
+1. `op = operating_point(model, starts, tension_free=("rope",))` and `W, u = unilateral_impact.mobility(op, efforts, rates, feedthrough_tol=...)`, inputs and outputs **by name**.
+2. `plastic_projection(W, u, velocity_tol=..., impulse_tol=...)` solves 0 ≤ J ⟂ u + WJ ≥ 0 for at most three rows. It reports the active, released and **undecided** rows (J = 0 and zero outgoing rate; settle these by the successor's free normal acceleration), merges index sets that give the same jump, checks non-penetration on every row and withholds impulses when the loaded rows are dependent.
+3. Map `x0 + B J` to the successor's starts with `phase_transfer`, cross-check the declared active set against mech_sb's `solve_constraint_activation_impulse`, and audit with `check_event_balance`. A taut zero-tension coast uses `allowZeroTension`.
+
+Restitution, friction, tangential impulses and driven brakes are refused or out of scope. The port energy change is the kinetic change only for stationary references; with a moving datum add the source's work.
+
+**Compliant accuracy is per observable.** Claim a compliant result only for a named quantity in a stated window, refined in every contact stiffness and in the output grid, after settling, with no intervening event that changes the answer. A loaded capture (positive tension afterwards) converges on the plastic trajectory; an **unloaded** capture does not: a near-plastic `ElastoGap` still rebounds and the string reopens, so use the exact chain. The instant just after a jolt, pulse impulse and timing need their own refinement.
+
+Point masses held only by strings need their orientation fixed (rails) or their real spin inertia; never invent inertia for an eccentric mount. Two string ports anchored on one moving body currently fail OMC index reduction; see the experiment README.
+
 ## 15. Circular-track friction and corner contact
 
 See the [component assemblies](../experiments/transitions-b/CurvedTrack.mo) and the [native checks](../experiments/transitions-b/verify_c.py).

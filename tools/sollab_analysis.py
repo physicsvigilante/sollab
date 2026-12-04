@@ -121,7 +121,7 @@ def operating_point(model, params, observables=(), must_be_zero=(), log_check=Tr
     """Run serially per model, resetting overrides to the open_model baseline before applying params.
 
     tension_free names ropes (instance paths) whose length port is a probe row: their geometric
-    reserves are still required, but zero tension is expected and not refused.
+    reserves are still required and tension may be zero, but compression below -1e-9 N is refused.
     """
     mat = model.getWorkDirectory() / f"point-{uuid4().hex}.mat"
     baseline = getattr(model, "_sollab_baseline", None)
@@ -192,7 +192,9 @@ def operating_point(model, params, observables=(), must_be_zero=(), log_check=Tr
     margins = {}
     for prefix, (spans, wraps) in ropes.items():
         span = min(row[n] for n in spans) - row[prefix+"minLegLength"]
-        reserve = dict(span=span) if prefix[:-1] in tension_free else dict(span=span, tension=row[prefix+"T"])
+        # A probe rope's length port carries the effort input: zero tension is expected, compression is not.
+        tension = row[prefix+"T"] + 1e-9 if prefix[:-1] in tension_free else row[prefix+"T"]
+        reserve = dict(span=span, tension=tension)
         if len(spans) != len(wraps) + 1:
             raise ValueError(f"Incomplete rope geometry: {prefix}")
         if wraps:

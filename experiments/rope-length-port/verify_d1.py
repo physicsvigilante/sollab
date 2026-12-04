@@ -110,7 +110,10 @@ def compliant(out, ref):
     for c in (1e6, 1e7, 1e8):
         run = nb.run(f"c{c:.0e}", params=dict(c_rope=c, c_floor=c),
                      observables=("rail2.s", "rail2.v", "rope.slack", "rope.T", "E_store", "E_lost",
-                                  "ropeLaw.d", "floorLaw.d"))
+                                  "ropeLaw.d", "floorLaw.d", "rope.totalPower", "rope.L_rate"))
+        peak = float(np.max(np.abs(run.data["rope.T"] * run.data["rope.L_rate"])))
+        close(f"  rope power including the length port closes (peak T*L_rate {peak:.1e} W)",
+              run.data["rope.totalPower"], 0, 1e-9 * max(1.0, peak))
         close(f"  dependent dampers follow c={c:.0e}",
               [run.data["ropeLaw.d"][0], run.data["floorLaw.d"][0]],
               [50 * np.sqrt(c * M1 * M2 / (M1 + M2)), 50 * np.sqrt(c * M2)], 1e-6 * np.sqrt(c))

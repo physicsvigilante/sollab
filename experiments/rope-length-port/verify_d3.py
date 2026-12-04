@@ -93,6 +93,19 @@ def exact_chain(out, ref):
     last = phase_transfer(fall, dict(yA0=("railA.s", pre["yA"]), vA0=("railA.v", v_land[0])), atol=1e-9)
     land = -last["railA.v"][-1]
     close("A landing speed", land, ref["land"], 1e-6)
+
+    # Last event: A lands while B rests on the table and the string is slack. Rows (table A, table B):
+    # W = I and both {A} and {A, B} give the same jump, so table B must be reported undecided and is
+    # settled by B's free normal acceleration (-g < 0: B stays on the table).
+    with open_model("RopePort.D3LandProbe", [MO], out / "probe-A-landing") as model:
+        op = operating_point(model, dict(yA0=0.0, vA0=-land, yB0=0.0, vB0=0.0),
+                             observables=("gTableA", "gTableB", "aFreeB"), tension_free=("rope",))
+    W3, u3 = mobility(op, ["fTableA", "fTableB"], ["gTableA", "gTableB"], feedthrough_tol=1e-12)
+    close("A landing mobility W", W3, np.eye(2) / MA, 1e-9)
+    p3 = plastic_projection(W3, u3, labels=["table A", "table B"], **TOL)
+    assert p3.active == ["table A"] and p3.undecided == ["table B"] and p3.identifiable, p3
+    assert sorted(map(tuple, p3.supports)) == [("table A",), ("table A", "table B")], p3.supports
+    close("B's free normal acceleration settles the undecided row", op.row["aFreeB"], -G, 1e-9)
     print(f"  textbook x = v^2/(g l) = {land**2 / (G * L):.6f} with delta = {DELTA} m (4 for delta -> 0)")
     return land
 
