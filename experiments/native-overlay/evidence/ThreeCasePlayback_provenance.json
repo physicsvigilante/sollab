@@ -1,0 +1,172 @@
+{
+  "inputs": {
+    "CompareOne_result": {
+      "file": "CompareOne_res.mat",
+      "sha256": "752b61dff00c146df8b29b56a78058daece649529e5c80938669fa3c985ee7de"
+    },
+    "CompareOne_scene": {
+      "file": "CompareOne_visual.xml",
+      "sha256": "96d72848f247b3ef7f33aa51b0022f6a0f02302176149404eed392aa62ee5930"
+    },
+    "CompareTwo_result": {
+      "file": "CompareTwo_res.mat",
+      "sha256": "899db10590df3d1aea51fc186bfe27238c1465fea6bd3b4c16d8f8a6e96829ce"
+    },
+    "CompareTwo_scene": {
+      "file": "CompareTwo_visual.xml",
+      "sha256": "d45f8a5d7a8d0798b2a42cff22b387ffaed310b8b32d55156607de8645596994"
+    },
+    "CompareThree_result": {
+      "file": "CompareThree_res.mat",
+      "sha256": "ab46ff9828e6f58e2ea2f23128e2a77b7a68533bedebea7e6be4d8a6bd54e04b"
+    },
+    "CompareThree_scene": {
+      "file": "CompareThree_visual.xml",
+      "sha256": "35762bdf71f64802d5a2f288e3939d45d3c3ff1cd4b2abebf8effff4d1b74415"
+    }
+  },
+  "outputs": {
+    "result": {
+      "file": "ThreeCasePlayback_res.mat",
+      "sha256": "e0ac1fed547f15a513c919c3f36c20d73f325fb03dfd2b67b1ffe5de7cc4c53d"
+    },
+    "scene": {
+      "file": "ThreeCasePlayback_visual.xml",
+      "sha256": "03a9df64aba67177504b75b265b4b202863bbb4335ef11182c301399799753c4"
+    }
+  },
+  "code": {
+    "assemble_playback.py": "2487f523e099d86c84268a40fb0f453cbbbf69903fac037a9766bd1a848b90c8",
+    "examples.py": "4a08c9e827f21b17324358853fe673e0c8a3a0416a262e499c471b3e9eedb747",
+    "overlay.py": "ee96ce797fce6dbb90c29a0820aca05c5a32c6f92e0bc5c2edd6a9e7c54f649f",
+    "native_shapes.py": "d833d6b595f790b5889a00ad740e2252e3c51ff3296b1e277661ab347fae70ab",
+    "native_query_core.py": "838e8c5a2f8359f1be8128a9140aa8f8fd6cfbfb089c5002fdc7f4e1b9f9b241"
+  },
+  "added_channels": {
+    "time": "Derived playback clock, not native time: case k local time + 10*(k-1) s; the last sample of cases 1-2 is moved 1e-7 s earlier [s]",
+    "caseNumber": "Derived playback case index (1, 2, 3) [1]",
+    "caseLocalTime": "Native simulation time within the active case (Simulation time [s])",
+    "scene.rail.box.length[1]": "Display only: native scene shape rail.box length[1] stitched across cases [m]",
+    "scene.cart.sphere.r[1]": "Display only: native scene shape cart.sphere r[1] stitched across cases [m]",
+    "scene.hinge.cylinder.T[1]": "Display only: native scene shape hinge.cylinder T[1] stitched across cases [1]",
+    "scene.hinge.cylinder.T[2]": "Display only: native scene shape hinge.cylinder T[2] stitched across cases [1]",
+    "scene.hinge.cylinder.T[4]": "Display only: native scene shape hinge.cylinder T[4] stitched across cases [1]",
+    "scene.hinge.cylinder.T[5]": "Display only: native scene shape hinge.cylinder T[5] stitched across cases [1]",
+    "scene.hinge.cylinder.r[1]": "Display only: native scene shape hinge.cylinder r[1] stitched across cases [m]",
+    "scene.rod.cylinder.r[1]": "Display only: native scene shape rod.cylinder r[1] stitched across cases [m]",
+    "scene.rod.cylinder.lengthDir[1]": "Display only: native scene shape rod.cylinder lengthDir[1] stitched across cases [1]",
+    "scene.rod.cylinder.lengthDir[2]": "Display only: native scene shape rod.cylinder lengthDir[2] stitched across cases [1]",
+    "scene.bob.sphere.T[1]": "Display only: native scene shape bob.sphere T[1] stitched across cases [1]",
+    "scene.bob.sphere.T[2]": "Display only: native scene shape bob.sphere T[2] stitched across cases [1]",
+    "scene.bob.sphere.T[4]": "Display only: native scene shape bob.sphere T[4] stitched across cases [1]",
+    "scene.bob.sphere.T[5]": "Display only: native scene shape bob.sphere T[5] stitched across cases [1]",
+    "scene.bob.sphere.r[1]": "Display only: native scene shape bob.sphere r[1] stitched across cases [m]",
+    "scene.bob.sphere.r[2]": "Display only: native scene shape bob.sphere r[2] stitched across cases [m]",
+    "scene.spring.contactB.r_shape[1]": "Display only: native scene shape spring.contactB r_shape[1] stitched across cases [m]",
+    "scene.spring.shapeCoil.length[1]": "Display only: native scene shape spring.shapeCoil length[1] stitched across cases [m]",
+    "scene.secondPivot.cylinder.r[1]": "Display only: native scene shape secondPivot.cylinder r[1] stitched across cases, collapsed at the world origin in cases [1] [m]",
+    "scene.secondPivot.cylinder.widthDir[2]": "Display only: native scene shape secondPivot.cylinder widthDir[2] stitched across cases, collapsed at the world origin in cases [1] [1]",
+    "scene.secondPivot.cylinder.widthDir[3]": "Display only: native scene shape secondPivot.cylinder widthDir[3] stitched across cases, collapsed at the world origin in cases [1] [1]",
+    "scene.secondPivot.cylinder.length[1]": "Display only: native scene shape secondPivot.cylinder length[1] stitched across cases, collapsed at the world origin in cases [1] [m]",
+    "scene.secondPivot.cylinder.width[1]": "Display only: native scene shape secondPivot.cylinder width[1] stitched across cases, collapsed at the world origin in cases [1] [m]",
+    "scene.secondPivot.cylinder.height[1]": "Display only: native scene shape secondPivot.cylinder height[1] stitched across cases, collapsed at the world origin in cases [1] [m]",
+    "scene.secondPivot.cylinder.color[1]": "Display only: native scene shape secondPivot.cylinder color[1] stitched across cases, collapsed at the world origin in cases [1] [1]",
+    "scene.secondPivot.cylinder.color[2]": "Display only: native scene shape secondPivot.cylinder color[2] stitched across cases, collapsed at the world origin in cases [1] [1]",
+    "scene.secondPivot.cylinder.color[3]": "Display only: native scene shape secondPivot.cylinder color[3] stitched across cases, collapsed at the world origin in cases [1] [1]",
+    "scene.secondPivot.cylinder.specCoeff[1]": "Display only: native scene shape secondPivot.cylinder specCoeff[1] stitched across cases, collapsed at the world origin in cases [1] [1]",
+    "scene.rod2.cylinder.r[1]": "Display only: native scene shape rod2.cylinder r[1] stitched across cases, collapsed at the world origin in cases [1] [m]",
+    "scene.rod2.cylinder.lengthDir[1]": "Display only: native scene shape rod2.cylinder lengthDir[1] stitched across cases, collapsed at the world origin in cases [1] [1]",
+    "scene.rod2.cylinder.lengthDir[2]": "Display only: native scene shape rod2.cylinder lengthDir[2] stitched across cases, collapsed at the world origin in cases [1] [1]",
+    "scene.rod2.cylinder.widthDir[2]": "Display only: native scene shape rod2.cylinder widthDir[2] stitched across cases, collapsed at the world origin in cases [1] [1]",
+    "scene.rod2.cylinder.widthDir[3]": "Display only: native scene shape rod2.cylinder widthDir[3] stitched across cases, collapsed at the world origin in cases [1] [1]",
+    "scene.rod2.cylinder.length[1]": "Display only: native scene shape rod2.cylinder length[1] stitched across cases, collapsed at the world origin in cases [1] [m]",
+    "scene.rod2.cylinder.width[1]": "Display only: native scene shape rod2.cylinder width[1] stitched across cases, collapsed at the world origin in cases [1] [m]",
+    "scene.rod2.cylinder.height[1]": "Display only: native scene shape rod2.cylinder height[1] stitched across cases, collapsed at the world origin in cases [1] [m]",
+    "scene.rod2.cylinder.color[1]": "Display only: native scene shape rod2.cylinder color[1] stitched across cases, collapsed at the world origin in cases [1] [1]",
+    "scene.rod2.cylinder.color[2]": "Display only: native scene shape rod2.cylinder color[2] stitched across cases, collapsed at the world origin in cases [1] [1]",
+    "scene.rod2.cylinder.color[3]": "Display only: native scene shape rod2.cylinder color[3] stitched across cases, collapsed at the world origin in cases [1] [1]",
+    "scene.rod2.cylinder.specCoeff[1]": "Display only: native scene shape rod2.cylinder specCoeff[1] stitched across cases, collapsed at the world origin in cases [1] [1]",
+    "scene.hinge2.cylinder.T[1]": "Display only: native scene shape hinge2.cylinder T[1] stitched across cases, collapsed at the world origin in cases [1] [1]",
+    "scene.hinge2.cylinder.T[2]": "Display only: native scene shape hinge2.cylinder T[2] stitched across cases, collapsed at the world origin in cases [1] [1]",
+    "scene.hinge2.cylinder.T[4]": "Display only: native scene shape hinge2.cylinder T[4] stitched across cases, collapsed at the world origin in cases [1] [1]",
+    "scene.hinge2.cylinder.T[5]": "Display only: native scene shape hinge2.cylinder T[5] stitched across cases, collapsed at the world origin in cases [1] [1]",
+    "scene.hinge2.cylinder.r[1]": "Display only: native scene shape hinge2.cylinder r[1] stitched across cases, collapsed at the world origin in cases [1] [m]",
+    "scene.hinge2.cylinder.r_shape[3]": "Display only: native scene shape hinge2.cylinder r_shape[3] stitched across cases, collapsed at the world origin in cases [1] [m]",
+    "scene.hinge2.cylinder.lengthDir[1]": "Display only: native scene shape hinge2.cylinder lengthDir[1] stitched across cases, collapsed at the world origin in cases [1] [1]",
+    "scene.hinge2.cylinder.lengthDir[3]": "Display only: native scene shape hinge2.cylinder lengthDir[3] stitched across cases, collapsed at the world origin in cases [1] [1]",
+    "scene.hinge2.cylinder.widthDir[1]": "Display only: native scene shape hinge2.cylinder widthDir[1] stitched across cases, collapsed at the world origin in cases [1] [1]",
+    "scene.hinge2.cylinder.widthDir[2]": "Display only: native scene shape hinge2.cylinder widthDir[2] stitched across cases, collapsed at the world origin in cases [1] [1]",
+    "scene.hinge2.cylinder.length[1]": "Display only: native scene shape hinge2.cylinder length[1] stitched across cases, collapsed at the world origin in cases [1] [m]",
+    "scene.hinge2.cylinder.width[1]": "Display only: native scene shape hinge2.cylinder width[1] stitched across cases, collapsed at the world origin in cases [1] [m]",
+    "scene.hinge2.cylinder.height[1]": "Display only: native scene shape hinge2.cylinder height[1] stitched across cases, collapsed at the world origin in cases [1] [m]",
+    "scene.hinge2.cylinder.color[1]": "Display only: native scene shape hinge2.cylinder color[1] stitched across cases, collapsed at the world origin in cases [1] [1]",
+    "scene.hinge2.cylinder.specCoeff[1]": "Display only: native scene shape hinge2.cylinder specCoeff[1] stitched across cases, collapsed at the world origin in cases [1] [1]",
+    "scene.bob2.sphere.T[1]": "Display only: native scene shape bob2.sphere T[1] stitched across cases, collapsed at the world origin in cases [1] [1]",
+    "scene.bob2.sphere.T[2]": "Display only: native scene shape bob2.sphere T[2] stitched across cases, collapsed at the world origin in cases [1] [1]",
+    "scene.bob2.sphere.T[4]": "Display only: native scene shape bob2.sphere T[4] stitched across cases, collapsed at the world origin in cases [1] [1]",
+    "scene.bob2.sphere.T[5]": "Display only: native scene shape bob2.sphere T[5] stitched across cases, collapsed at the world origin in cases [1] [1]",
+    "scene.bob2.sphere.r[1]": "Display only: native scene shape bob2.sphere r[1] stitched across cases, collapsed at the world origin in cases [1] [m]",
+    "scene.bob2.sphere.r[2]": "Display only: native scene shape bob2.sphere r[2] stitched across cases, collapsed at the world origin in cases [1] [m]",
+    "scene.bob2.sphere.r_shape[3]": "Display only: native scene shape bob2.sphere r_shape[3] stitched across cases, collapsed at the world origin in cases [1] [m]",
+    "scene.bob2.sphere.lengthDir[1]": "Display only: native scene shape bob2.sphere lengthDir[1] stitched across cases, collapsed at the world origin in cases [1] [1]",
+    "scene.bob2.sphere.lengthDir[3]": "Display only: native scene shape bob2.sphere lengthDir[3] stitched across cases, collapsed at the world origin in cases [1] [1]",
+    "scene.bob2.sphere.widthDir[1]": "Display only: native scene shape bob2.sphere widthDir[1] stitched across cases, collapsed at the world origin in cases [1] [1]",
+    "scene.bob2.sphere.widthDir[2]": "Display only: native scene shape bob2.sphere widthDir[2] stitched across cases, collapsed at the world origin in cases [1] [1]",
+    "scene.bob2.sphere.length[1]": "Display only: native scene shape bob2.sphere length[1] stitched across cases, collapsed at the world origin in cases [1] [m]",
+    "scene.bob2.sphere.width[1]": "Display only: native scene shape bob2.sphere width[1] stitched across cases, collapsed at the world origin in cases [1] [m]",
+    "scene.bob2.sphere.height[1]": "Display only: native scene shape bob2.sphere height[1] stitched across cases, collapsed at the world origin in cases [1] [m]",
+    "scene.bob2.sphere.color[1]": "Display only: native scene shape bob2.sphere color[1] stitched across cases, collapsed at the world origin in cases [1] [1]",
+    "scene.bob2.sphere.color[2]": "Display only: native scene shape bob2.sphere color[2] stitched across cases, collapsed at the world origin in cases [1] [1]",
+    "scene.bob2.sphere.color[3]": "Display only: native scene shape bob2.sphere color[3] stitched across cases, collapsed at the world origin in cases [1] [1]",
+    "scene.bob2.sphere.specCoeff[1]": "Display only: native scene shape bob2.sphere specCoeff[1] stitched across cases, collapsed at the world origin in cases [1] [1]",
+    "scene.bobLink.line.lineForce.lineShape.r[1]": "Display only: native scene shape bobLink.line.lineForce.lineShape r[1] stitched across cases, collapsed at the world origin in cases [1, 2] [m]",
+    "scene.bobLink.line.lineForce.lineShape.r[2]": "Display only: native scene shape bobLink.line.lineForce.lineShape r[2] stitched across cases, collapsed at the world origin in cases [1, 2] [m]",
+    "scene.bobLink.line.lineForce.lineShape.lengthDir[1]": "Display only: native scene shape bobLink.line.lineForce.lineShape lengthDir[1] stitched across cases, collapsed at the world origin in cases [1, 2] [1]",
+    "scene.bobLink.line.lineForce.lineShape.lengthDir[2]": "Display only: native scene shape bobLink.line.lineForce.lineShape lengthDir[2] stitched across cases, collapsed at the world origin in cases [1, 2] [1]",
+    "scene.bobLink.line.lineForce.lineShape.length[1]": "Display only: native scene shape bobLink.line.lineForce.lineShape length[1] stitched across cases, collapsed at the world origin in cases [1, 2] [m]",
+    "scene.bobLink.line.lineForce.lineShape.width[1]": "Display only: native scene shape bobLink.line.lineForce.lineShape width[1] stitched across cases, collapsed at the world origin in cases [1, 2] [m]",
+    "scene.bobLink.line.lineForce.lineShape.height[1]": "Display only: native scene shape bobLink.line.lineForce.lineShape height[1] stitched across cases, collapsed at the world origin in cases [1, 2] [m]",
+    "scene.bobLink.line.lineForce.lineShape.extra[1]": "Display only: native scene shape bobLink.line.lineForce.lineShape extra[1] stitched across cases, collapsed at the world origin in cases [1, 2] [1]",
+    "scene.bobLink.line.lineForce.lineShape.color[1]": "Display only: native scene shape bobLink.line.lineForce.lineShape color[1] stitched across cases, collapsed at the world origin in cases [1, 2] [1]",
+    "scene.bobLink.line.lineForce.lineShape.color[2]": "Display only: native scene shape bobLink.line.lineForce.lineShape color[2] stitched across cases, collapsed at the world origin in cases [1, 2] [1]",
+    "scene.bobLink.line.lineForce.lineShape.color[3]": "Display only: native scene shape bobLink.line.lineForce.lineShape color[3] stitched across cases, collapsed at the world origin in cases [1, 2] [1]",
+    "scene.bobLink.line.lineForce.lineShape.specCoeff[1]": "Display only: native scene shape bobLink.line.lineForce.lineShape specCoeff[1] stitched across cases, collapsed at the world origin in cases [1, 2] [1]",
+    "scene.caseMarker2.length": "Display only: case-marker box 2 length, nonzero from case 2 on [m]",
+    "scene.caseMarker2.width": "Display only: case-marker box 2 width, nonzero from case 2 on [m]",
+    "scene.caseMarker2.height": "Display only: case-marker box 2 height, nonzero from case 2 on [m]",
+    "scene.caseMarker3.length": "Display only: case-marker box 3 length, nonzero from case 3 on [m]",
+    "scene.caseMarker3.width": "Display only: case-marker box 3 width, nonzero from case 3 on [m]",
+    "scene.caseMarker3.height": "Display only: case-marker box 3 height, nonzero from case 3 on [m]"
+  },
+  "pairing": {
+    "channel_compatibility": {
+      "status": "every native scene cref read from its own case result"
+    },
+    "input_pairing": {
+      "CompareOne": {
+        "status": "verified_recorded_pair",
+        "record": "inputs-provenance.json",
+        "record_sha256": "9e307feeddff56f4f32eff7d7948c19b5686293ae8542ffb21689c118ebc9d75",
+        "case": "CompareOne",
+        "result_sha256": "752b61dff00c146df8b29b56a78058daece649529e5c80938669fa3c985ee7de",
+        "scene_sha256": "96d72848f247b3ef7f33aa51b0022f6a0f02302176149404eed392aa62ee5930"
+      },
+      "CompareTwo": {
+        "status": "verified_recorded_pair",
+        "record": "inputs-provenance.json",
+        "record_sha256": "9e307feeddff56f4f32eff7d7948c19b5686293ae8542ffb21689c118ebc9d75",
+        "case": "CompareTwo",
+        "result_sha256": "899db10590df3d1aea51fc186bfe27238c1465fea6bd3b4c16d8f8a6e96829ce",
+        "scene_sha256": "d45f8a5d7a8d0798b2a42cff22b387ffaed310b8b32d55156607de8645596994"
+      },
+      "CompareThree": {
+        "status": "verified_recorded_pair",
+        "record": "inputs-provenance.json",
+        "record_sha256": "9e307feeddff56f4f32eff7d7948c19b5686293ae8542ffb21689c118ebc9d75",
+        "case": "CompareThree",
+        "result_sha256": "ab46ff9828e6f58e2ea2f23128e2a77b7a68533bedebea7e6be4d8a6bd54e04b",
+        "scene_sha256": "35762bdf71f64802d5a2f288e3939d45d3c3ff1cd4b2abebf8effff4d1b74415"
+      }
+    }
+  }
+}

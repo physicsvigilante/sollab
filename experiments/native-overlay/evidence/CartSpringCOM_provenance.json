@@ -1,0 +1,97 @@
+{
+  "inputs": {
+    "result": {
+      "file": "ThreeCasePlayback_res.mat",
+      "sha256": "e0ac1fed547f15a513c919c3f36c20d73f325fb03dfd2b67b1ffe5de7cc4c53d"
+    },
+    "scene": {
+      "file": "ThreeCasePlayback_visual.xml",
+      "sha256": "03a9df64aba67177504b75b265b4b202863bbb4335ef11182c301399799753c4"
+    },
+    "template": {
+      "file": "CompareOne_visual.xml",
+      "sha256": "96d72848f247b3ef7f33aa51b0022f6a0f02302176149404eed392aa62ee5930"
+    },
+    "CompareOne_result": {
+      "file": "CompareOne_res.mat",
+      "sha256": "752b61dff00c146df8b29b56a78058daece649529e5c80938669fa3c985ee7de"
+    },
+    "CompareTwo_result": {
+      "file": "CompareTwo_res.mat",
+      "sha256": "899db10590df3d1aea51fc186bfe27238c1465fea6bd3b4c16d8f8a6e96829ce"
+    },
+    "CompareThree_result": {
+      "file": "CompareThree_res.mat",
+      "sha256": "ab46ff9828e6f58e2ea2f23128e2a77b7a68533bedebea7e6be4d8a6bd54e04b"
+    }
+  },
+  "outputs": {
+    "result": {
+      "file": "CartSpringCOM_res.mat",
+      "sha256": "af4d1ebbb01a3ce61df7658142386a50bca942e5e071743a6307f6e75d695b4b"
+    },
+    "scene": {
+      "file": "CartSpringCOM_visual.xml",
+      "sha256": "18f20c8ba997ae7f63ce8f28276e139ac1c09946bd80a29c6eb76779178f1e79"
+    }
+  },
+  "code": {
+    "examples.py": "4a08c9e827f21b17324358853fe673e0c8a3a0416a262e499c471b3e9eedb747",
+    "overlay.py": "ee96ce797fce6dbb90c29a0820aca05c5a32c6f92e0bc5c2edd6a9e7c54f649f",
+    "native_shapes.py": "d833d6b595f790b5889a00ad740e2252e3c51ff3296b1e277661ab347fae70ab",
+    "assemble_playback.py": "2487f523e099d86c84268a40fb0f453cbbbf69903fac037a9766bd1a848b90c8",
+    "native_query_core.py": "838e8c5a2f8359f1be8128a9140aa8f8fd6cfbfb089c5002fdc7f4e1b9f9b241"
+  },
+  "added_channels": {
+    "cartSpringForce.shaft.r[1]": "Display only, not a physical quantity: overlay glyph cartSpringForce.shaft r[1] [m]",
+    "cartSpringForce.shaft.r[2]": "Display only, not a physical quantity: overlay glyph cartSpringForce.shaft r[2] [m]",
+    "cartSpringForce.shaft.lengthDir[1]": "Display only, not a physical quantity: overlay glyph cartSpringForce.shaft lengthDir[1] [1]",
+    "cartSpringForce.shaft.lengthDir[2]": "Display only, not a physical quantity: overlay glyph cartSpringForce.shaft lengthDir[2] [1]",
+    "cartSpringForce.shaft.length[1]": "Display only, not a physical quantity: overlay glyph cartSpringForce.shaft length[1] [m]",
+    "cartSpringForce.shaft.width[1]": "Display only, not a physical quantity: overlay glyph cartSpringForce.shaft width[1] [m]",
+    "cartSpringForce.shaft.height[1]": "Display only, not a physical quantity: overlay glyph cartSpringForce.shaft height[1] [m]",
+    "cartSpringForce.head.r[1]": "Display only, not a physical quantity: overlay glyph cartSpringForce.head r[1] [m]",
+    "cartSpringForce.head.r[2]": "Display only, not a physical quantity: overlay glyph cartSpringForce.head r[2] [m]",
+    "cartSpringForce.head.lengthDir[1]": "Display only, not a physical quantity: overlay glyph cartSpringForce.head lengthDir[1] [1]",
+    "cartSpringForce.head.lengthDir[2]": "Display only, not a physical quantity: overlay glyph cartSpringForce.head lengthDir[2] [1]",
+    "cartSpringForce.head.length[1]": "Display only, not a physical quantity: overlay glyph cartSpringForce.head length[1] [m]",
+    "cartSpringForce.head.width[1]": "Display only, not a physical quantity: overlay glyph cartSpringForce.head width[1] [m]",
+    "cartSpringForce.head.height[1]": "Display only, not a physical quantity: overlay glyph cartSpringForce.head height[1] [m]",
+    "movingCOM.r[1]": "Display only, not a physical quantity: overlay glyph movingCOM r[1] [m]",
+    "movingCOM.r[2]": "Display only, not a physical quantity: overlay glyph movingCOM r[2] [m]",
+    "movingCOM.length[1]": "Display only, not a physical quantity: overlay glyph movingCOM length[1] [m]",
+    "movingCOM.width[1]": "Display only, not a physical quantity: overlay glyph movingCOM width[1] [m]",
+    "movingCOM.height[1]": "Display only, not a physical quantity: overlay glyph movingCOM height[1] [m]",
+    "comHistory.1.r[1]": "Display only, not a physical quantity: overlay glyph comHistory.1 r[1] [m]",
+    "comHistory.1.r[2]": "Display only, not a physical quantity: overlay glyph comHistory.1 r[2] [m]",
+    "comHistory.1.length[1]": "Display only, not a physical quantity: overlay glyph comHistory.1 length[1] [m]",
+    "comHistory.1.width[1]": "Display only, not a physical quantity: overlay glyph comHistory.1 width[1] [m]",
+    "comHistory.1.height[1]": "Display only, not a physical quantity: overlay glyph comHistory.1 height[1] [m]",
+    "comHistory.2.r[1]": "Display only, not a physical quantity: overlay glyph comHistory.2 r[1] [m]",
+    "comHistory.2.r[2]": "Display only, not a physical quantity: overlay glyph comHistory.2 r[2] [m]",
+    "comHistory.2.length[1]": "Display only, not a physical quantity: overlay glyph comHistory.2 length[1] [m]",
+    "comHistory.2.width[1]": "Display only, not a physical quantity: overlay glyph comHistory.2 width[1] [m]",
+    "comHistory.2.height[1]": "Display only, not a physical quantity: overlay glyph comHistory.2 height[1] [m]",
+    "comHistory.3.r[1]": "Display only, not a physical quantity: overlay glyph comHistory.3 r[1] [m]",
+    "comHistory.3.r[2]": "Display only, not a physical quantity: overlay glyph comHistory.3 r[2] [m]",
+    "comHistory.3.length[1]": "Display only, not a physical quantity: overlay glyph comHistory.3 length[1] [m]",
+    "comHistory.3.width[1]": "Display only, not a physical quantity: overlay glyph comHistory.3 width[1] [m]",
+    "comHistory.3.height[1]": "Display only, not a physical quantity: overlay glyph comHistory.3 height[1] [m]",
+    "plot.springPowerOnCart_W": "Derived after simulation (not a native variable): Spring force on the cart (x) times cart velocity; signed exchange, not the subsystem energy change [W]"
+  },
+  "pairing": {
+    "channel_compatibility": {
+      "status": "all_scene_channels_present",
+      "scene_channels": 91,
+      "note": "Names only; does not show that result and scene come from one export."
+    },
+    "input_pairing": {
+      "status": "verified_recorded_pair",
+      "record": "ThreeCasePlayback_provenance.json",
+      "record_sha256": "6094c8c2f2f9feb8079b32a81917436782fe6f0e1f33b5f27b6333913bdc4687",
+      "case": null,
+      "result_sha256": "e0ac1fed547f15a513c919c3f36c20d73f325fb03dfd2b67b1ffe5de7cc4c53d",
+      "scene_sha256": "03a9df64aba67177504b75b265b4b202863bbb4335ef11182c301399799753c4"
+    }
+  }
+}

@@ -1,0 +1,76 @@
+SCRATCH POST-SIMULATION OVERLAY CONSOLIDATION
+
+Review scope
+The existing 79-line native_shapes.py supplies the cylinder-and-cone
+arrow, sphere marker, MAT append, scene and exact readback. Both examples
+import it directly. overlay.py adds checks, scalar plot channels, trail
+sampling, explicit body COM and alignment to existing case clocks.
+No generic stitcher was added. The original assemble-playback.py keeps
+ownership of its editorial cuts. Their already-verified MAT/XML serves
+as input. build-view.py and build-glyphs.py informed sign/format choices;
+their duplicate MAT write paths were not copied. No native tool edits.
+
+Routine usage
+Copy overlay.py and examples.py into a fresh sibling scratch folder
+beside this one, then from the viewer workspace run:
+  assessments/m3-2026-12-02/tool-env/Scripts/python.exe -B <fresh-sibling>/examples.py
+The pair writer refuses existing outputs. Change the physical selection
+inside cart() or cylinder() to ask another question. The call pattern is
+arrow(name, point, vector, scale, color), dot(name, point, diameter,
+color), trail(name, point, lags, diameter, color, case=case_labels),
+and plot(name, per_row_values). World XY SI values stay in the selection.
+The scene renderer knows only declared positions, vectors and scale.
+Use the saved MAT and matching scene via OMEdit Animation File. To plot
+the derived channels, import the same MAT using File > Open Result
+File(s), then select the plot group. The two new animations were opened
+and played in separate native windows. Derived channels were verified
+by MAT readback; new GUI plot windows were not opened in this pass.
+
+Cart example (same original three native cases)
+Blue is force by the exterior spring port on the cart in world XY,
+arrow length 0.075 model m per N. Purple centre and beads are the COM
+of cart plus present bobs, with history from 0.1, 0.2 and 0.3 seconds.
+The three-case clock and exact local rows were verified, and the trail
+has zero visible history at both editorial cuts. Spring power on the
+cart is Fx times the cart horizontal velocity. It is signed exchange,
+not the change of energy in the entire cart-and-pendulums subsystem.
+
+Contrasting question on saved CS2
+Red is the friction force on the cylinder at its instantaneous bottom
+contact point, arrow length 0.024 model m per N. Purple is cylinder
+plus plank COM. The dissipation channel is -f_friction*u, checked
+against the native contact.lossPower to 1e-12 W at all rows. At 0.100 s
+slip dissipates 2.499098 W. At t=0.203873598369 s the two native sides
+carry friction -4.905 and -1.962 N, with dissipation zero to roundoff
+on both sides. The friction glyph is disabled at the edge stop.
+The geometry and sign rely on this qualified class's planar contact
+bridge and bilateral axle-height constraint. The renderer cannot
+infer ownership, application point, force sign, a valid domain, or
+unilateral-contact semantics. Playback seek does not select event
+sides; exact side values remain in MAT.
+
+Measured effort
+No fresh simulations or physical model edits. Existing 79 exporter
+lines reused unchanged; 89 new shared wrapper/helper lines. Examples
+file is 65 lines total including path setup, timing, execution and
+checks. Cart uses 8 selection/overlay lines plus 3 cut checks. CS2 uses
+11 selection/overlay/physics-check lines plus 4 snapshot/event report
+lines (one timed print reports the snapshot). The study definitions
+are different, so these counts and timings do not estimate a speedup
+over the previous full motion demonstrations.
+One-time work was inspection, the 89 shared lines, refusal checks
+and native window verification. Its authoring time was not timed.
+Measured routine sample on this machine, seconds:
+  Cart selection+glyphs+cut checks 0.007; open/check/select 0.091;
+    export plus exact readback 0.060.
+  CS2 selection+glyphs+power checks 0.001; open/check/select 0.017;
+    export plus exact readback 0.108.
+The shell step that first wrote the scripts and ran both took 1.691 s
+reported wall time; it excludes human editing, approvals, and OMEdit.
+
+Exact readback verified 97 old + 35 new cart channels and 1461 old +
+21 new CS2 channels. Missing channel, conflicting duplicate-time
+case data, nonfinite vector, negative scale, duplicate plot name and
+existing output all refused in manual probes. Original experiment
+hashes matched. OMEdit playback clock readings are in playback.txt.
+Pinned core 92d530aeef963c0e4130d68a44342e47c7c4ae3e was read-only.

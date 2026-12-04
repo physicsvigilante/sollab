@@ -1,0 +1,73 @@
+{
+  "helper_pins": {
+    "sollab_analysis.py": "c44505431a27ac2187cbd7ad09bdb58186222cd8aa6912c6820f19e156cd3f86",
+    "native_run.py": "f4844c2c0af4ea2d4c493c510664fe0f4568c259766f9e02bab2a6b4ced2a4ae",
+    "event_balance.py": "ec0ec9ef68d3d117cd8e0e368b9424dd1544b8c50f7b94590d705081dc0cfa45",
+    "native_toolchain.py": "4a21e30c1e16c39daa29e40d1b6d47d7a8967b149baf4879c88f67f847840614"
+  },
+  "cases": {
+    "CompareOne": {
+      "class": "CompareOne",
+      "settings": "stopTime=10, numberOfIntervals=5000, tolerance=1e-10",
+      "source": "experiments/native-overlay/fixtures/CompareOne.mo",
+      "pair": {
+        "result": {
+          "file": "CompareOne_res.mat",
+          "sha256": "752b61dff00c146df8b29b56a78058daece649529e5c80938669fa3c985ee7de"
+        },
+        "scene": {
+          "file": "CompareOne_visual.xml",
+          "sha256": "96d72848f247b3ef7f33aa51b0022f6a0f02302176149404eed392aa62ee5930"
+        }
+      }
+    },
+    "CompareTwo": {
+      "class": "CompareTwo",
+      "settings": "stopTime=10, numberOfIntervals=5000, tolerance=1e-10",
+      "source": "experiments/native-overlay/fixtures/CompareTwo.mo",
+      "pair": {
+        "result": {
+          "file": "CompareTwo_res.mat",
+          "sha256": "899db10590df3d1aea51fc186bfe27238c1465fea6bd3b4c16d8f8a6e96829ce"
+        },
+        "scene": {
+          "file": "CompareTwo_visual.xml",
+          "sha256": "d45f8a5d7a8d0798b2a42cff22b387ffaed310b8b32d55156607de8645596994"
+        }
+      }
+    },
+    "CompareThree": {
+      "class": "CompareThree",
+      "settings": "stopTime=10, numberOfIntervals=5000, tolerance=1e-10",
+      "source": "experiments/native-overlay/fixtures/CompareThree.mo",
+      "pair": {
+        "result": {
+          "file": "CompareThree_res.mat",
+          "sha256": "ab46ff9828e6f58e2ea2f23128e2a77b7a68533bedebea7e6be4d8a6bd54e04b"
+        },
+        "scene": {
+          "file": "CompareThree_visual.xml",
+          "sha256": "35762bdf71f64802d5a2f288e3939d45d3c3ff1cd4b2abebf8effff4d1b74415"
+        }
+      }
+    },
+    "CS2Native": {
+      "class": "Sollab.Examples.RopePulledCylinderOnPlank",
+      "settings": "stopTime=2, numberOfIntervals=2000, tolerance=1e-11",
+      "source": null,
+      "pair": {
+        "result": {
+          "file": "CS2Native_res.mat",
+          "sha256": "5ada72caf4877565c25ee192235325680b5231089ffeece463eedcd2ea57153b"
+        },
+        "scene": {
+          "file": "CS2Native_visual.xml",
+          "sha256": "9355e1553c29ab785da224f45e8f1ea350c4dc638f74155020e6b0e4aa126a42"
+        }
+      }
+    }
+  },
+  "omc": "v1.28.0-dev.2213+gc3316fef06.cmake",
+  "modelica": "4.1.0",
+  "planarmechanics": "1.7.0"
+}

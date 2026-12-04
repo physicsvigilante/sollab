@@ -1,0 +1,62 @@
+{
+  "metadata": {
+    "cs2_native_descriptions_preserved": "1461/1461",
+    "cs2_native_with_units": 899,
+    "cs2_added_labelled": 77,
+    "playback_rail_s": "Elongation of the joint [m]",
+    "playback_hinge2_phi": "Angular position [rad|deg]; zero-filled where the variable does not exist (cases [1])",
+    "playback_time": "Derived playback clock, not native time: case k local time + 10*(k-1) s; the last sample of cases 1-2 is moved 1e-7 s earlier [s]",
+    "plot_without_description": "ValueError: Plot channel 'x' needs an explicit description and unit"
+  },
+  "pairing": {
+    "scene_vs_result": "KeyError: \"Missing or unexported MAT channel 'scene.rail.box.length[1]' in CS2Native_res.mat\"",
+    "instance_vs_result": "KeyError: \"Missing or unexported MAT channel 'cylBody.frame_a.x' in CompareOne_res.mat\"",
+    "template_without_arrow_shapes": "ValueError: Native arrow template shapes not found: ['planarWorld.gravityArrow.arrowLine', 'planarWorld.gravityArrow.arrowHead']"
+  },
+  "pairing_provenance": {
+    "altered_shape": "rope.segVis[1].cyl",
+    "r_shape_x_original_m": 0.0,
+    "r_shape_x_altered_m": 2.4,
+    "without_record_accepted_as": "caller_supplied_unverified",
+    "without_record_channel_compatibility": "all_scene_channels_present",
+    "with_record_refused": "ValueError: CS2Native_visual.xml is not the scene recorded with this pair in inputs-provenance.json",
+    "other_case_record_refused": "ValueError: CS2Native_res.mat is not the result recorded with this pair in inputs-provenance.json",
+    "native_pair_verified": "verified_recorded_pair",
+    "cs2_overlay_input_pairing": "verified_recorded_pair",
+    "cart_overlay_input_pairing": "verified_recorded_pair",
+    "playback_input_pairing": [
+      "verified_recorded_pair"
+    ]
+  },
+  "events": {
+    "duplicate_time_rows": 4,
+    "trail": "ValueError: Trail requires contiguous cases and unambiguous local times",
+    "on_playback": "ValueError: Missing, unordered or distinct duplicate-timestamp samples in case 1"
+  },
+  "provenance": {
+    "verified_files": 11,
+    "tampered_output": "ValueError: Provenance mismatch for CS2FrictionPower_res.mat: file differs from CS2FrictionPower_provenance.json",
+    "unrecorded_file": "ValueError: controls.py is not recorded in CS2FrictionPower_provenance.json",
+    "empty_list": "ValueError: Recorded files not supplied for verification: ['CS2.instance.json', 'CS2FrictionPower_res.mat', 'CS2FrictionPower_visual.xml', 'CS2Native_res.mat', 'CS2Native_v",
+    "outputs_only": "ValueError: Recorded files not supplied for verification: ['CS2.instance.json', 'CS2Native_res.mat', 'CS2Native_visual.xml', 'CompareOne_visual.xml', 'assemble_playback.py'",
+    "playback_verified_files": 13,
+    "playback_added_channels_described": 94
+  },
+  "force_signs": {
+    "hooke_correct_sign_max_dFx_N": 0.0,
+    "hooke_flipped_sign_max_dFx_N": 12.0,
+    "cs2_rope_record_vs_oracle": [
+      [
+        8.175,
+        3.37648678243073e-17
+      ],
+      8.175
+    ]
+  },
+  "refusals": {
+    "missing_channel": "KeyError: \"Missing or unexported MAT channel 'noSuch.x' in CS2Native_res.mat\"",
+    "nonfinite_vector": "ValueError: Expected a finite world-XY vector per sample",
+    "negative_scale": "ValueError: Glyph scale or diameter must be positive and finite",
+    "existing_outputs": "FileExistsError: Output pair already exists: <out>\\CS2FrictionPower"
+  }
+}
