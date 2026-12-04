@@ -1,5 +1,5 @@
 {
-  "core_sha256": "af87dc13135fef3d4d35ec7109cc02d9b8ddbc5ae7fc7963de860b9e61caf3ef",
+  "core_sha256": "838e8c5a2f8359f1be8128a9140aa8f8fd6cfbfb089c5002fdc7f4e1b9f9b241",
   "helper_pins": {
     "sollab_analysis.py": "c44505431a27ac2187cbd7ad09bdb58186222cd8aa6912c6820f19e156cd3f86",
     "native_run.py": "f4844c2c0af4ea2d4c493c510664fe0f4568c259766f9e02bab2a6b4ced2a4ae",
@@ -66,6 +66,19 @@
           }
         },
         {
+          "reason": "member_inertia_not_accounted",
+          "members": {
+            "arm": {
+              "class": "ReviewCX.MassyArm",
+              "planar_body_subclass": false,
+              "inertial_declarations": [
+                "body.m",
+                "body.I"
+              ]
+            }
+          }
+        },
+        {
           "reason": "same_solve_closure_failed",
           "max_force_diff_N": 35.286558936451264,
           "max_moment_diff_Nm": 2.9317205619932842
@@ -112,6 +125,55 @@
       "unknown_selection": "ValueError: Unknown component(s) in selection: ['noSuchBody']",
       "non_unit_axis": "ValueError: Projection axis is not unit length within tol=1e-09 (max |norm-1|=1.000e+00)",
       "missing_channel": "KeyError: \"Missing or unexported MAT channel 'noSuchComponent.x' in CS2_res.mat\""
+    }
+  },
+  "inventory_and_event_sides": {
+    "plain": {
+      "class": "PlanarMechanics.Parts.Body",
+      "status": "complete_same_solve_closed",
+      "reasons": [],
+      "resultant_reported": true,
+      "native_m_a_minus_oracle_max_N": 0.0,
+      "accounted_force_max_abs_N": 9.81
+    },
+    "faller": {
+      "class": "QueryContract.FallingBody",
+      "status": "incomplete",
+      "reasons": [
+        "member_inertia_not_accounted",
+        "no_accounted_body_inertia"
+      ],
+      "resultant_reported": false,
+      "native_m_a_minus_oracle_max_N": 0.0,
+      "accounted_force_max_abs_N": 0.0
+    },
+    "holder": {
+      "class": "QueryContract.Holder",
+      "status": "incomplete",
+      "reasons": [
+        "nested_planar_body_or_unresolved_condition_not_accounted",
+        "member_inertia_not_accounted",
+        "no_accounted_body_inertia"
+      ],
+      "resultant_reported": false,
+      "native_m_a_minus_oracle_max_N": 0.0,
+      "accounted_force_max_abs_N": 0.0
+    },
+    "non_finite_reference": "ValueError: reference_point must be finite",
+    "event_sides": {
+      "transitions": [
+        {
+          "time": 0.20387359836901342,
+          "left_mode": 1.0,
+          "right_mode": 0.0
+        }
+      ],
+      "offsets_checked_s": [
+        0.0,
+        2e-12,
+        -2e-12,
+        1e-09
+      ]
     }
   },
   "baseline_heldout": {
@@ -163,7 +225,7 @@
     "identical_to_review": true
   },
   "export_provenance": {
-    "repo_head": "3c636a1b694c76ebb88cec0fd871c789b3656549",
+    "repo_head": "04916b4429d7b560cb3a5f64820a65b296daf9bd",
     "repo_dirty_paths": [],
     "helper_pins": {
       "sollab_analysis.py": "c44505431a27ac2187cbd7ad09bdb58186222cd8aa6912c6820f19e156cd3f86",
@@ -209,6 +271,11 @@
         "class": "ReviewCX.FlangeInside",
         "settings": "stopTime=1.0, numberOfIntervals=200, tolerance=1e-10",
         "source": "experiments/native-query-core/historical/review/cx/ReviewCX.mo"
+      },
+      "FreeFall": {
+        "class": "QueryContract.FreeFall",
+        "settings": "stopTime=1.0, numberOfIntervals=200, tolerance=1e-10",
+        "source": "experiments/native-query-core/fixtures/QueryContract.mo"
       }
     }
   }

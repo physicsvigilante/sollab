@@ -1,5 +1,5 @@
 {
-  "repo_head": "3c636a1b694c76ebb88cec0fd871c789b3656549",
+  "repo_head": "04916b4429d7b560cb3a5f64820a65b296daf9bd",
   "repo_dirty_paths": [],
   "helper_pins": {
     "sollab_analysis.py": "c44505431a27ac2187cbd7ad09bdb58186222cd8aa6912c6820f19e156cd3f86",
@@ -45,6 +45,11 @@
       "class": "ReviewCX.FlangeInside",
       "settings": "stopTime=1.0, numberOfIntervals=200, tolerance=1e-10",
       "source": "experiments/native-query-core/historical/review/cx/ReviewCX.mo"
+    },
+    "FreeFall": {
+      "class": "QueryContract.FreeFall",
+      "settings": "stopTime=1.0, numberOfIntervals=200, tolerance=1e-10",
+      "source": "experiments/native-query-core/fixtures/QueryContract.mo"
     }
   }
 }
