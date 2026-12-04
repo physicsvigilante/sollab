@@ -346,4 +346,78 @@ package RopePort "Rope length port development problems (2026-12-05 milestone)"
     connect(ground.flange, tableB.flange_a);
     connect(railB.flange_a, tableB.flange_b);
   end D3Compliant;
+  partial model DrumBase
+    "Payout control: string fixed to the rim of a free disc (inertia I, radius r) carries a particle m;
+     the disc's payout r*phi enters the length port through IdealGearR2T on datum"
+    import RC = Modelica.Mechanics.Rotational.Components;
+    parameter SI.Mass m = 1.0;
+    parameter SI.Radius r = 0.5;
+    parameter SI.Inertia I = 0.25 "Uniform disc of mass 2m: I = m r^2";
+    parameter Real windSign = 1 "+1: unwinding turns the disc positively; -1: reversed winding";
+    parameter SI.Acceleration g = 9.81;
+    parameter SI.Position y0 = -4.0 "Particle height (the rim tangent point is at y = 0)";
+    parameter SI.Velocity v0 = 0;
+    parameter SI.AngularVelocity w0 = 0;
+    inner PM.PlanarWorld planarWorld(constantGravity = {0, -g}, enableAnimation = false);
+    PM.Parts.Fixed tangentPoint(r = {r, 0}) "Where the string leaves the rim (disc centre fixed at the origin)";
+    PM.Parts.Fixed base(r = {r, 0});
+    PM.Joints.Prismatic rail(r = {0, 1}, s(start = y0, fixed = true), v(start = v0, fixed = true), animate = false);
+    PM.Parts.Body particle(m = m, I = 0, animate = false);
+    parameter Boolean fixDisc = true "false when the taut port determines the disc state from the particle"
+      annotation(Evaluate = true);
+    RC.Inertia disc(J = I, phi(start = 0, fixed = fixDisc), w(start = w0, fixed = fixDisc));
+    Modelica.Mechanics.Rotational.Components.IdealGearR2T payout(ratio = windSign/r) "datum.s = windSign*r*phi";
+    Sollab.Ropes.PlanarRope rope(nPulleys = 0, useInitialLength = false, L_fixed = -y0,
+      useLengthPort = true, animate = false);
+  end DrumBase;
+
+  model DrumProbe "Payout control probe: port impulse at the gap, the disc geared to datum (correct wiring)"
+    extends DrumBase;
+    input SI.Force fRope "Port effort (tension; opening sign)";
+    output SI.Velocity gRope = disc.w*r*windSign - rope.L_rate "True gap rate d(slackPort.s)/dt";
+    output SI.Velocity vParticle = rail.v;
+    output SI.AngularVelocity wDisc = disc.w;
+    Modelica.Mechanics.Translational.Sources.Force ropeEffort;
+  equation
+    ropeEffort.f = fRope;
+    connect(base.frame, rail.frame_a);
+    connect(rail.frame_b, particle.frame_a);
+    connect(tangentPoint.frame, rope.frame_start);
+    connect(particle.frame_a, rope.frame_end);
+    connect(disc.flange_b, payout.flangeR);
+    connect(payout.flangeT, rope.datum);
+    connect(ropeEffort.flange, rope.slackPort);
+  end DrumProbe;
+
+  model DrumProbeMiswired "Payout control probe, miswired: the effort acts across datum and slackPort"
+    extends DrumBase;
+    input SI.Force fRope "Effort between datum and slackPort (cancels the payout reaction)";
+    output SI.Velocity gRope = disc.w*r*windSign - rope.L_rate;
+    Modelica.Mechanics.Translational.Sources.Force2 ropeEffort;
+  equation
+    ropeEffort.f = fRope;
+    connect(base.frame, rail.frame_a);
+    connect(rail.frame_b, particle.frame_a);
+    connect(tangentPoint.frame, rope.frame_start);
+    connect(particle.frame_a, rope.frame_end);
+    connect(disc.flange_b, payout.flangeR);
+    connect(payout.flangeT, rope.datum);
+    connect(ropeEffort.flange_a, rope.datum);
+    connect(ropeEffort.flange_b, rope.slackPort);
+  end DrumProbeMiswired;
+
+  model DrumTaut "Payout control, taut winding after capture: slackPort fixed, the disc unwinds"
+    extends DrumBase(fixDisc = false);
+    Modelica.Mechanics.Translational.Components.Fixed gapReference;
+    SI.Power P_particle = -rope.T*rope.L_rate "String power into the particle side (route)";
+    SI.Power P_disc = disc.flange_b.tau*disc.w "Power the payout delivers to the disc (reaction torque)";
+  equation
+    connect(base.frame, rail.frame_a);
+    connect(rail.frame_b, particle.frame_a);
+    connect(tangentPoint.frame, rope.frame_start);
+    connect(particle.frame_a, rope.frame_end);
+    connect(disc.flange_b, payout.flangeR);
+    connect(payout.flangeT, rope.datum);
+    connect(gapReference.flange, rope.slackPort);
+  end DrumTaut;
 end RopePort;
