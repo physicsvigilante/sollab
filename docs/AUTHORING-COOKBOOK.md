@@ -6,6 +6,9 @@ Quick-reference index of recurring authoring pitfalls, the one-line rule, and th
 
 | Symptom / Pitfall | One-Line Rule | Section / Tool |
 |---|---|---|
+| Contact, release, bounce, friction, rolling or rough impact | Use the contact library: a geometry port + `UnilateralStop1D` (+ MSL `Brake` on the port's `tangent`). No hand-written contact equations, latches or restart phases. | §12.1 |
+| Knobs the investigator will vary | Declare `parameter Real x(min=…, max=…, unit="…") = … "description"` at top level; `tools/param_panel.py` turns them into sliders. | §1 |
+| Build fails with "No viable alternative near token: <Type>" | A reserved word is used as a name (most often a component called `block`); rename it. `native_run` prints this hint. | §2 |
 | Guessed connector or parameter name (`Fixed.frame`, `Body.v`, `Revolute.z`, `constantGravity`, reserved `block`) | Query `getComponents`/`list` before connecting; modify `PlanarWorld.constantGravity`, never `g`, and never name a component `block`. | §2 |
 | `-override` silently ignored (dependent parameter or `stopTime`) | Keep swept parameters on literal defaults; pass `-stopTime`/`-stepSize` as CLI flags; enforce `require_overrides_applied` + `require_effective_overrides` via [`native_run.py`](../tools/native_run.py). | §1, §5, §12 |
 | `when`-equation conditional `terminate` or `assert` fails/ignored on OMC 1.27.1 | Use an `algorithm` `when` block for conditional `terminate`; latch a `discrete Boolean` inside `when` and place `assert` outside `when`. | §2, §7.1 |
@@ -13,7 +16,7 @@ Quick-reference index of recurring authoring pitfalls, the one-line rule, and th
 | Brief grazing or shelf crossing missed between steps | Repeat with halved `stepSize` (e.g., `0.52 ms` apex window straddled at `1e-3 s`, caught at `1e-4 s`). | §7.2, §12 |
 | `Brake` enters `mode == Free` at `N <= 0` while `Prismatic` holds tension | Use [`Sollab.Mechanics.GuideFriction`](../Sollab/Mechanics/GuideFriction.mo) for planar guides (live normal + fail-closed `N <= 0` refusal by default); if wiring `Brake` manually, guard `N > 0` at init and runtime. Always derive and guard Painlevé `D > 0` when friction feeds back into `N`. | §7.1 |
 | `Brake` mode reads `stuck` at zero-speed slipping release | Check signed acceleration and friction on the first resolved post-release samples rather than `mode` at `t = 0`. | §7.1 |
-| One-way radial `Prismatic`+`Brake` latch used on a tether | One-shot support release only; use `not pre(released)` and a fail-closed `r <= L` guard, or use `ElastoGap`/§14 phases for re-tensioning strings. | §12, §14 |
+| One-way radial `Prismatic`+`Brake` latch used on a tether (fallback) | Prefer `PointCirclePort`/`PlanarRope` length port + `UnilateralStop1D`. The latch is one-shot support release only; use `not pre(released)` and a fail-closed `r <= L` guard, or use `ElastoGap`/§14 phases for re-tensioning strings. | §12, §14 |
 | Rigid capture omits intrinsic attachment inertias | Compute composite $I_{\mathrm{CM}} = \sum[I_i + m_i\|\mathbf{r}_i - \mathbf{r}_{\mathrm{CM}}\|^2]$ with [`composite_body`](../tools/event_balance.py) from the declared `Body` list. | §12, §14 |
 | Wrong per-body power despite closed total energy | Dot force with material-point velocity $\mathbf{v}_{\mathrm{CM}} + \boldsymbol{\omega}\times\mathbf{r}$ plus $\tau\omega$ for couples. | §10 |
 | `PlanarMechanics.Parts.Spring` gives wrong rotated force | It is world-Cartesian (`c_x`, `c_y`); compose `Revolute`+`Prismatic`+MSL `Spring` for a rotating radial spring. | §2 |
@@ -65,6 +68,8 @@ With the model simulated once in OMEdit, `python tools/param_panel.py [Model]` o
 
 ## 2. Proven `PlanarMechanics 1.7.0` + MSL 4.1.0 Idioms & Gotchas
 
+**Never name anything `block`** (or `model`, `class`, `type`, `record`, `connector`, `function`, `package`, `end`). OMC reports it as "No viable alternative near token: <the type before it>" and never says "reserved"; this caused most first-build failures in the pilots. Call the body `box` or `payload`.
+
 **Inspect before connecting.** Before you use a library class you have not used in this session, query its interface in omc: `getComponents(PlanarMechanics.Parts.Fixed)` lists the connectors and parameters declared in that class. For `Fixed` these are `r`, `phi` and `frame`. `list(PlanarMechanics.Parts.Fixed)` prints its source, including any `extends` clauses, and inherited components come from those base classes. Connect only connector names that appear there, and modify only parameters that appear there. In the [authoring pilot](AUTHORING-PILOT.md), every first-attempt failure was a guessed connector name or modifier, and no first-attempt failure was a physics error.
 
 **Running a built model directly on Windows.** A generated simulation executable needs the OpenModelica runtime DLLs. Without them it exits before initialization, for example with code `-1073741515` (`0xC0000135`). Either run the `.bat` launcher that OMC generates next to the executable, or prepend `%OPENMODELICAHOME%\bin`, `lib\omc`, `tools\msys\ucrt64\bin` and `tools\msys\mingw64\bin` to `PATH`, which is what `tools/native_toolchain.environment()` does.
@@ -73,9 +78,8 @@ With the model simulated once in OMEdit, `python tools/param_panel.py [Model]` o
 |---|---|
 | **`PlanarWorld` instance name & gravity** | Name the inner world **`planarWorld`** (`inner PlanarMechanics.PlanarWorld planarWorld;`), never `world` (otherwise OMC auto-generates a default `planarWorld` that silently ignores gravity overrides; `native_run.build_models` refuses auto-generated inner declarations). `PlanarWorld.g` is a variable bound to `constantGravity`: modify **`constantGravity = {0, -9.81}`**, never `g = ...`. |
 | **Open rigid frames (`PartialTwoFrames`)** | `PlanarMechanics.Interfaces.PartialTwoFrames` asserts `cardinality(frame_b) > 0`. To draw rigid triangles/wedges/spokes without closing an overconstrained kinematic loop, build an open tree of `FixedTranslation` rods and terminate free `frame_b` ends with `PlanarMechanics.Parts.Body(m = 0, I = 0)`. |
-| **Modelica identifiers** | `block` is reserved. Use a component name such as `payload`. |
 | **Cartesian vs. radial springs** | `PlanarMechanics.Parts.Spring` applies world-aligned forces with `c_x` and `c_y`. Set `s_relx0` for the x-axis rest displacement. The pinned 1.7.0 class declares `c_phi` and sets both frame torques to zero. Use an MSL rotational spring when the connection needs torsional stiffness. Use this Cartesian law for horizontal springs and fixed-angle guides. For a rotating radial spring, compose a `Revolute`, a `Prismatic(useFlange = true)` and an MSL `Translational.Components.Spring`. Add a second `Revolute` at the far end if both bodies rotate independently. |
-| **Rolling without slipping on a moving surface** | `PlanarMechanics.Joints.IdealRolling` and `DryFrictionBasedRolling` roll only on the fixed world x-axis (`y = R`). For rolling on a moving plank, compose `Prismatic(useFlange = true)` + `Revolute(useFlange = true)` + `Modelica.Mechanics.Rotational.Components.IdealGearR2T(ratio = -1 / R)` (leave the dependent revolute's `phi.fixed`/`w.fixed` unset). Always add **finite-surface exit** (`when {s <= 0, s >= L_plank} then terminate(...); end when;`) and **contact admissibility** checks (`N > 0`, `mu_s * N - |f| >= 0`). |
+| **Rolling without slipping on a moving surface** | **Preferred:** `CircleLinePort` + `UnilateralStop1D` + `Brake` (stick = rolling; slip and lift-off included; §12.1). Fallback for a bilateral roller: `PlanarMechanics.Joints.IdealRolling` and `DryFrictionBasedRolling` roll only on the fixed world x-axis (`y = R`). For rolling on a moving plank, compose `Prismatic(useFlange = true)` + `Revolute(useFlange = true)` + `Modelica.Mechanics.Rotational.Components.IdealGearR2T(ratio = -1 / R)` (leave the dependent revolute's `phi.fixed`/`w.fixed` unset). Always add **finite-surface exit** (`when {s <= 0, s >= L_plank} then terminate(...); end when;`) and **contact admissibility** checks (`N > 0`, `mu_s * N - |f| >= 0`). |
 | **Closed planar loops (4-bar, crank-slider)** | Set `stateSelect = StateSelect.always` on the driven crank `Revolute` and supply consistent `phi.start` guesses on passive joints. |
 | **MSL 4.1.0 electrical drive** | Use `Modelica.Electrical.Analog.Basic.RotationalEMF` (not `Basic.EMF`) connected to a `Revolute(useFlange = true)` flange. |
 | **Auto-solving initial invariants (`L0`)** | Declare `parameter SI.Length L0(fixed = false);` and impose `L_total = L0;` in `equation` — **never** duplicate `L0 = L_total` in `initial equation` (causes a singular 2×2 init matrix), and never duplicate the geometry in a separate `computeLength(...)` function. Leave one dependent velocity `fixed = false` (and one position `fixed = false` when `L0` is prescribed explicitly). |
@@ -397,9 +401,9 @@ Worked example: [`experiments/catalogue-spool/SpoolOnPlank.mo`](../experiments/c
 
 **Validity assumptions:** taut line (`T > 0`, assert only; the gear holds in compression), contact kept (`N > 0`), spool on the finite plank and clear of the anchor (asserts end the run), constant radii with no layering, rigid bodies, point contact, frictionless plank-incline contact, one slip direction per run (traction stays up-slope on the plank, so no mid-run reversal).
 
-## 12. Impacts and contact release
+## 12. Contact, impacts and release
 
-### Contact library: geometry port + one contact law (+ native friction)
+### 12.1 Preferred: contact library (geometry port + one contact law + native friction)
 
 Most contact questions need no custom equations. Pick a **geometry port**, connect its `normal` flange to the **contact law**, and, for friction or rolling, its `tangent` flange to an MSL `Brake` driven by the law:
 
@@ -423,7 +427,19 @@ equation
 
 The law gives sustained contact without stiffness (release exactly when the contact force reaches zero), impacts with energetic (Stronge) restitution `e` over a nominal duration `tau` (check `tau`/10 when an impact result matters), plastic capture of slow arrivals, and loud refusals of inconsistent starts. `frictionInImpact = true` (with `peak = 1`) adds friction during impacts. `R`, `inside`, `e`, `mu_s`, `mu_k` and the geometry stay adjustable without rebuilding. Read contact state from `law.mode`, `law.N`, `brake.locked` and `law.work`.
 
-**Scope:** isolated contacts and non-redundant coupled contacts. Not: statically indeterminate supports (use `ElastoGap` compliance), impacts on one body that overlap in time, Painlevé cases (check D > 0 per mechanism). Where static friction exceeds kinetic, the brake's slip-zero choice is a convention, not a uniqueness result. Worked benchmarks: `experiments/contact-stage1..3`.
+**Scope:** isolated contacts and non-redundant coupled contacts. Not: statically indeterminate supports (use `ElastoGap` compliance), impacts on one body that overlap in time, Painlevé cases (check D > 0 per mechanism). Where static friction exceeds kinetic, the brake's slip-zero choice is a convention, not a uniqueness result. Worked benchmarks: `experiments/contact-stage1..3`. The ports are infinite lines and full circles: stop at a finite edge (ramp end, ledge) with `when port.tangent.s > L then terminate(...)` for now.
+
+Composition tips: a force acting along a surface (a spring pushing a block up a ramp) can act on the port's `tangent` flange, e.g. MSL `ElastoGap` from a `Fixed` to `port.tangent` as a push-only spring, and its reaction reaches the carrier automatically. A rope slackens and re-tensions in one run with `PlanarRope(useLengthPort = true)`: ground `datum`, connect `slackPort` to `UnilateralStop1D`.
+
+| Need | Route |
+|---|---|
+| Release, capture, bounce, sliding, rolling, rough impact, rope slack/re-tension | §12.1 contact library |
+| Soft bumper, or several supports on one rigid body (indeterminate split) | MSL `ElastoGap` on the port's `normal` flange (compliance chooses the split) |
+| Exact instantaneous jump to verify a result, simultaneous or overlapping impacts, rank-deficient contact sets | §12.2 exact route (`operating_point` → `plastic_projection` → `phase_transfer`; mech_sb as an independent oracle) |
+
+### 12.2 Fallbacks and exact verification (older formulations)
+
+Use these only where §12.1 does not apply or an independent exact check is wanted. They need more authoring (restarts, impulse algebra, latches).
 
 **Use the constraints active during the strike to compute the impulse.** An ideal rolling constraint can transmit a ground impulse and couple translation to spin throughout a strike. A finite spring force integrates to zero impulse over an instantaneous reset. Keep its extension continuous and let it accelerate the attached masses during the following motion.
 
@@ -435,7 +451,7 @@ The law gives sustained contact without stiffness (release exactly when the cont
 | Smooth release from a surface | Terminate at loss of compressive reaction and transfer the lab state to a flight model. For a circular support the body **leaves and does not re-enter**, a radial `Prismatic` and one-way `Brake` can hold the radius, then unlatch once at zero reaction (`when not pre(released) and N <= 0`). It is **not** a unilateral tether. | The chain needs two solves and an explicit state map. The latch is one-shot only: verify static capacity, `not pre(released)`, locking before release, and clearance afterward. For a string that can go slack and re-tension, use `ElastoGap` or §14's two-phase slack/re-tension chain, and guard `r <= L` fail-closed on any tether latch (see below). |
 | Rigid re-entry or simultaneous unilateral impacts | Refuse at the boundary or analyse and qualify the specific active set and successor motion. | These cases have no qualified general route. Ordering independent pairwise resets can change the result. |
 
-### One-way radial latch scope and grazing guards
+### Fallback: one-way radial latch scope and grazing guards
 
 The radial `Prismatic` + `Brake` latch (`Hybrid.RadialLatch`) is a **one-shot release** for a support the body permanently leaves (such as sliding off a circular dome). It is **not** a unilateral tether:
 
@@ -444,7 +460,7 @@ The radial `Prismatic` + `Brake` latch (`Hybrid.RadialLatch`) is a **one-shot re
 - **Prevent re-triggering on zero noise.** Trigger the one-shot release with `when not pre(released) and tension <= releaseTol then released = true; tRelease = time; end when;`. Without `not pre(released)`, floating-point zero noise during free flight re-triggers the `when` block and overwrites a logged release time (`1.4713 s` instead of `0.4822 s`).
 - **Step-halving check for narrow grazing windows.** Grazing excursions can be narrower than the output step: at $v_0^2 = (5 - 10^{-6})gL$, tension is negative around the apex for only `0.52 ms`. At `stepSize = 1e-3 s`, both `PlanarRope` and `RadialLatch` straddled the first apex (`0.6446 s`) and tripped only at the second (`1.9335 s`), while `stepSize = 1e-4 s` caught the first (`0.644326 s`). Repeat grazing checks after halving `stepSize` (or refining below the expected excursion width) before accepting a non-event.
 
-### Exact constrained jump from symbolic port mobility
+### Exact route: constrained jump from symbolic port mobility
 
 At zero gap, freeze the pre-impact pose and keep the existing bilateral constraints active. Expose one signed force input `push` at the strike point and one normal-rate output `rate` oriented toward increasing gap. Their product must equal the power delivered by the strike. Use OMC symbolic linearization (`--generateSymbolicLinearization`) at the measured incoming state with zero applied strike force. For rigid, force-affine dynamics with selected velocities linear in physical speed at fixed pose, the input column **W** gives the selected-state jump per unit impulse. The normal mobility **H·W = C_rate·B_push** (1/kg) also equals the strike-force feedthrough of a normal-acceleration output when exposed.
 
@@ -464,7 +480,7 @@ Require a compressive impulse (J > 0). Map `x_after` in `op.states` order to the
 
 Geometry sets W and H at the strike pose. Geometry-rate and velocity-dependent acceleration biases stay finite and contribute no instantaneous jump. Several simultaneous strike rows can give a rank-deficient mobility matrix and non-unique impulse splits even when the post-impact velocities are unique. Check admissibility of the impulses and constraints. A newly taut rope changes the active set and needs a plastic-capture law at full extension, zero outgoing length rate and tensile impulse. mech_sb covers this activation. The [native free-pair capture](../experiments/transitions-b/verify_b0.py) uses the frozen mobility for the tensile impulse, then restarts with `PlanarRope(allowZeroTension = true)` at the measured full extension. This opt-in preserves the fixed-length constraint. It admits a zero multiplier but refuses a branch that would require compression beyond the configured tolerance. A previously slack segment needs its own free phase and capture event.
 
-### Restart at a native event
+### Exact route: restart at a native event
 
 For a diagnostic at a material point, use the body's pose to transform the local offset, or connect a sensor to that point. PlanarMechanics 1.7.0 requires both frames of a `FixedTranslation` to be connected. Reading `frame_b.x` alone leaves its connector open.
 
@@ -473,7 +489,7 @@ For a diagnostic at a material point, use the body's pose to transform the local
 3. Map lab data to the receiving component's coordinates. For a `Prismatic`, project the displacement and velocity of frame B relative to frame A onto the joint's world unit axis to obtain `s,v`. For a `Revolute`, subtract frame A's angle and spin from frame B's to obtain `phi,w`, preserving the angle branch. Use the physical joint attachment points. In the geared wheel restart, initialize only wheel and projectile positions and speeds, then check that the gear reconstructs the predicted spin.
 4. Apply fresh overrides and compare **every triple** with the first native row, including pose and velocity in physical units. Check dependent constraints and the departure mode. For a smooth release verify nonpenetration through the flight. With zero-based phase clocks, global time is the accumulated duration of earlier phases plus the current local time. Apply the same offset to any time-dependent driving signal. Keep independently overridden start parameters on literal defaults. The pinned OMC executable can reject a runtime override of a parameter whose default is bound to another parameter. Check the runtime log for rejected overrides before treating the result as evidence.
 
-### Independent oracle or direct jump with mech_sb
+### Exact route: independent oracle or direct jump with mech_sb
 
 When the mass matrix and active velocity rows are known, use mech_sb at commit `8ba3886` in the phase driver. Use Python ≥3.10 and SymPy ≥1.12, with the pinned package installed or its source on `PYTHONPATH`. The author chooses independent restart coordinates, orders the generalized velocities consistently with the mass matrix and rows, and supplies the active set and row signs. The wheel example uses velocities ordered as wheel translation, spin, projectile translation, with the rolling constraint explicit.
 
@@ -490,17 +506,17 @@ Use independent rows and orient the strike row H toward increasing gap. At closu
 
 Verify a runtime jump against an independent balance or a separately derived native reset. Calling the same kernel again supplies no independent oracle. Use a whole mech_sb scene as a driver or reference when its geometry, constraints and contact law already describe the apparatus (for example, `integrate_with_impacts` for a rigid floor). Keep release localization in the native model when the available scene describes a different support.
 
-### Rough impact and sustained friction
+### Exact route: rough impact and sustained friction
 
-For a disk striking a fixed plane, first try the impulse that arrests tangential slip. Test its cone condition |J_t| ≤ μ_J J_n with compressive J_n. Otherwise use the signed sliding impulse opposing slip. **μ_J** bounds the tangential impulse during impact. At sustained-contact entry, even exact tangential arrest requires a fresh static-reserve check, μ_s N − |T_required| ≥ 0, with an admissible normal load. **μ_s** determines whether sticking can be maintained under the new loads. **μ_k** sets the friction force opposing sustained sliding. See mech_sb's `solve_planar_impact_exact` for the impulse branch and `prepare_planar_impact_contact_dynamics` and `planar_impact_contact_entry._check_entry_residuals` for entry checks.
+For routine rough impacts use §12.1 (`frictionInImpact = true`, energetic restitution). For an independent instantaneous check of a disk striking a fixed plane, first try the impulse that arrests tangential slip. Test its cone condition |J_t| ≤ μ_J J_n with compressive J_n. Otherwise use the signed sliding impulse opposing slip. **μ_J** bounds the tangential impulse during impact. At sustained-contact entry, even exact tangential arrest requires a fresh static-reserve check, μ_s N − |T_required| ≥ 0, with an admissible normal load. **μ_s** determines whether sticking can be maintained under the new loads. **μ_k** sets the friction force opposing sustained sliding. See mech_sb's `solve_planar_impact_exact` for the impulse branch and `prepare_planar_impact_contact_dynamics` and `planar_impact_contact_entry._check_entry_residuals` for entry checks.
 
-### Passivity of rough-impact candidates
+### Exact route: passivity of rough-impact candidates
 
 Newton restitution prescribes a ratio of normal separation speed to approach speed. Use it for a measured speed law on the specified mechanism. Cone membership and outgoing slip qualify a candidate branch. **Before accepting a passive strike with stationary ideal supports, require finite ΔK = K⁺ − K⁻ ≤ ε**, with ε an explicit energy tolerance (here 10⁻¹⁰ J). Compute both energies from physical body velocities at the same pose and independently check ΔK = ½(u⁻ + u⁺)·J. Refuse a candidate that gains energy beyond tolerance.
 
 The [guided-disk control](../experiments/constrained-impacts/verify_review.py) gives an example at e = 0.9, μ = 0.2. The endpoint arrest fits the cone yet gains 41/300 J. Kinematic restitution is inadmissible for this passive strike. When the material assumption concerns recovered compression work, a Stronge-type law specifies the ratio of recovered to absorbed normal work as e_E² and integrates slip and stick during the impulse. The published sliding-to-sticking calculation with e_E = 0.9 gives ΔK = −367/525 J. This represents a different law and calibration. [Matched calculation](https://github.com/physicsvigilante/mech_sb/issues/1#issuecomment-7351426011)
 
-### Energy and worked examples
+### Exact route: energy and worked examples
 
 For an instantaneous event, pass the incoming and outgoing CM states to [`check_event_balance`](../tools/event_balance.py). Select mass, linear momentum, angular momentum or kinetic energy by supplying tolerances in kg, N·s, N·m·s or J. Declare zero mass transfer, an empty impulse list or an empty energy-transfer map explicitly where the selected balance requires it. Set one angular reference and include the impulse application points and any free couple. Use negative joules for a loss and positive joules for prescribed kinetic-energy input. Check the physical event law and successor admissibility separately.
 
@@ -508,11 +524,9 @@ For compliant contact, §10's ledger counts stored `ElastoGap` energy as `f_ref*
 
 Copy the [component models](../experiments/hybrid-events/Hybrid.mo) and [native restart and checks](../experiments/hybrid-events/verify.py) for authoring. The earlier [impacts](../experiments/impacts/README.md) and [contact-release](../experiments/contact-release/README.md) studies use hand-written equations as investigation scaffolding. They document the rigid cutoff and alternative release formulations. General compliant contact between planar frames still needs a distance-to-force adapter that transmits the contact forces and moments at the application points. The worked radial and geared ports cover specific geometries.
 
----
+### Compliant option: smooth point contact on a moving straight face
 
-### Smooth point contact on a moving straight face
-
-Attach `Sollab.Mechanics.PointLinePort.line` at a point on the face, with local +x tangent and +y outward. Attach `point` directly to a body frame or use a native `FixedTranslation` to reach a material tip. Connect `datum` and `normal` to the a and b flanges of an MSL `ElastoGap(s_rel0=0)`. The gap is positive in free flight. The line extends infinitely in both directions. Each body retains its angular freedom. Two opposing ports on one carrier form the walls of a straight channel. Curved surfaces and finite edges require different geometry.
+Attach `Sollab.Mechanics.PointLinePort.line` at a point on the face, with local +x tangent and +y outward. Attach `point` directly to a body frame or use a native `FixedTranslation` to reach a material tip. Connect `datum` and `normal` to the a and b flanges of an MSL `ElastoGap(s_rel0=0)`. The gap is positive in free flight. The line extends infinitely in both directions. Each body retains its angular freedom. Two opposing ports on one carrier form the walls of a straight channel. The same compliant law fits `PointCirclePort` and `CircleLinePort` for curved surfaces.
 
 The port projects the frame separation onto the rotating normal. Its derivative therefore includes the line's angular velocity. The line receives the opposite force at the projection of the point onto the line. Translating the application point along the normal leaves its moment unchanged. Total connector power vanishes. Count elastic storage and native `lossPower` in the attached law as in §10.
 
@@ -520,7 +534,7 @@ For a linear spring (`n=1`) with constant projected inverse mass W, set `m_eff=1
 
 [Moving wedge example](../Sollab/Examples/ObliqueWedgeImpact.mo) · [Fixed wall, incline, opposite walls and rotating-face verification](../experiments/planar-impact/verify.py)
 
-### Rough strike with retained bilateral constraints
+### Exact route: rough strike with retained bilateral constraints
 
 1. At contact freeze the pose, retain the hinge, guide or other bilateral constraints, and measure incoming relative material-point speeds u=(vn,vt), with vn<0. Apply equal and opposite normal/tangential efforts at the contact. Power into the mechanism is fn·vn + ft·vt. Expose both rates as outputs.
 2. Symbolically linearize with zero applied strike force. Select columns of B by effort names and rows of C by rate names. Require zero rate feedthrough and form W=C·B in that order. Check symmetry and positive mobility. The full-rank arrest trial solves W·J=(−(1+e)vn,−vt). Require compressive Jn and |Jt|≤μ_J·Jn. If rows are dependent (e.g. a hinged rod tip against a fixed floor), check consistency and impulse indeterminacy before choosing a law.
@@ -542,6 +556,8 @@ Use `Sollab.Mechanics.OpenMass1D` whenever mass enters or leaves a 1-D translati
 - **Worked examples:** `Sollab.Examples.VerticalRocketBurn1D` (finite burn, burnout, and apogee) and `Sollab.Examples.AccretingCartSpringDamper1D` (swept accretion composed with MSL `Spring` and `Damper`, recovering the exact Galilean-invariant closed form at `c = 0, d = 0`). Both close in §10's `energy_ledger`.
 
 ## 14. Topology changes and state handoff
+
+**First check whether one run with the contact library (§12.1) covers the transition**: wall lift-off, release from a surface, slack and re-tension, capture and bounce all do. Phase handoffs below remain for changes the library does not model: separate bodies sticking together, explosions, launch from a finite edge into a different model, and exact verification.
 
 The [native B recipes](../experiments/transitions-b/verify_b.py) use ordinary component assemblies on both sides of each event. Check the native termination reason and the physical boundary, map the event state, audit the jump, then verify each independent start and the dependent states in the first native row.
 
@@ -567,8 +583,9 @@ For a new taut segment on an existing guide, impose the retained rows and the ne
 
 | Intent | Wiring |
 |---|---|
+| Slack and re-tension in one run (preferred) | Ground `datum`; `UnilateralStop1D` on `slackPort` (exact release, energetic capture, no stiffness) |
 | Slack phase (exact chain) | Ground `datum`, leave `slackPort` free (T = 0); stop with `when rope.slack <= 0`. Use `useInitialSlack = true` and `slack_start`, or `useInitialLength = false` with `L_fixed` |
-| Compliant slack and re-engagement in one run | Ground `datum`; MSL `ElastoGap(s_rel0 = 0)` from the ground to `slackPort` |
+| Compliant slack and re-engagement in one run (soft string) | Ground `datum`; MSL `ElastoGap(s_rel0 = 0)` from the ground to `slackPort` |
 | Rim-fixed winding drum | `IdealGearR2T(ratio = ±1/r)` from the drum to `datum`; fix `slackPort` (ideal) or put the gap law between a **stationary** reference and `slackPort`. The true gap is `slackPort.s`, not `rope.slack`. A law across `datum` and `slackPort` cancels the payout |
 | Effort probe for an event | Ground `datum` (or keep the drum gear), drive `slackPort` with an input `Force`; the gap-rate output is `-rope.L_rate` (fixed datum) or the true `slackPort` rate (moving datum) |
 
@@ -585,6 +602,8 @@ Restitution, friction, tangential impulses and driven brakes are refused or out 
 Point masses held only by strings need their orientation fixed (rails) or their real spin inertia; never invent inertia for an eccentric mount. When two string lengths fix a point, the configuration has two mirror-image roots: give the point's body a start position on the intended side (PlanarMechanics `Body` defaults to `r(start = {0, 0})`, which can sit between the roots; `r` is in world coordinates, so on a moving carrier include the carrier's initial position) and check the initial position on every run, because initialization otherwise picks either root without warning.
 
 ## 15. Circular-track friction and corner contact
+
+**Preferred:** a bead on a circular track, inside or outside, with friction is `PointCirclePort(inside = …)` + `UnilateralStop1D` + `Brake` (§12.1). A box on a floor is two `PointLinePort`s at its corners with one law each, so tipping and lift-off need no restart (frictionless or one rough corner; two sticking rough corners are statically indeterminate). The recipes below remain for a disk rolling on a curved track (no circle–circle port yet) and for exact threshold analysis.
 
 See the [component assemblies](../experiments/transitions-b/CurvedTrack.mo) and the [native checks](../experiments/transitions-b/verify_c.py).
 
