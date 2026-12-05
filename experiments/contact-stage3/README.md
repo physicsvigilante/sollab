@@ -18,7 +18,7 @@ equation
 ```
 
 - `UnilateralStop1D` uses Stronge's energetic termination as its single normal law (compression work `Wc` latched at `gapRate = 0`; rebound exits when rebound work `work - W0 - Wc >= -e^2 * Wc`), reducing identically to Newton's ratio when frictionless (`frictionInImpact = false` default or `mu = 0`).
-- During a rough impact (`frictionInImpact = true`), MSL `Brake` tracks stick, persistent slip, arrest-to-stick, and slip reversal along the Darboux–Keller impulse path to $O(\tau)$, with zero sensitivity to `v_small` across `1e-3..1e-6`.
+- During a rough impact (`frictionInImpact = true`), MSL `Brake` tracks stick, persistent slip, arrest-to-stick, and slip reversal along the Darboux–Keller impulse path to $O(	au)$. Slip reversal during the impulse is evidenced by `SolReversalLinkage` (the `RoughDisk` "reverse slip" case arrests from opposite-signed slip). The linkage impulses showed no measurable change between the tested `v_small` settings. `RailDisk` is a passive constrained persistent-slip benchmark (Newton and Stronge coincide on that path); the Kane rod isolates the restitution law.
 - Scope limits: single regular non-Painlevé planar rough impacts ($D > 0$). A rough pulse that loses compression (`N < -NTol`, e.g. overlapping coupled strike) halts with a named assertion (`"rough impact lost compression"`). For overlapping or statically indeterminate impacts, use MSL `ElastoGap` or offline impulse tools.
 
 ## Run
