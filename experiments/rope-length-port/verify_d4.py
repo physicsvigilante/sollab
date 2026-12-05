@@ -2,10 +2,11 @@
 
 A static active-set question solved as a force problem with the existing
 locate tool, not an impulse projection. Exact: both strings ideal; the lower
-string's signed multiplier T2 at t = 0 changes sign at the threshold. OMC
-1.28-dev's index reduction refuses two string ropes anchored on one moving
-frame (ideal or with ports); 1.27.1 builds them. The verifier reports the
-refusal and exits 2 rather than passing.
+string's signed multiplier T2 at t = 0 changes sign at the threshold. The two
+string lengths fix the block at two mirror-image roots; FrameBase gives the
+block a start position behind the push, and a mirrored initialization is
+reported and the exact route withheld. A runtime whose index reduction refuses
+the structure is reported and the verifier exits 2 rather than passing.
 Compliant: ElastoGap on both string length ports in one run; below the
 threshold the lower string opens and the block swings against it
 (the swing returns to its turning point and grazes it), above it the lower string stays shut.

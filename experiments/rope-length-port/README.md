@@ -35,7 +35,7 @@ At an event, retain the genuine bilaterals and replace each zero-gap unilateral 
 
 Each declared active set is cross-checked against mech_sb `src/physics_sandbox/impact.py::solve_constraint_activation_impulse` (unchanged since `8ba3886`), with independently written rows.
 
-## Development problems and controls (OMC 1.28-dev; 1.27.1 in the qualification record)
+## Development problems and controls (OMC 1.28-dev and 1.27.1; identical verdicts)
 
 | Problem | Exact chain (phases and projections) | Compliant single run |
 |---|---|---|
@@ -44,7 +44,7 @@ Each declared active set is cross-checked against mech_sb `src/physics_sandbox/i
 | **D3** Two 1 kg particles on a table joined by a 1 m string, one launched at v² = 10gl | Capture with the table released; **taut zero-tension coast** (`allowZeroTension`); B lands: the table is kept and the string slackens; A's landing speed (1e-9). A lands with B at rest: W = I, the table under B is **undecided** and settled by its free acceleration −g | **Unloaded-capture control:** the near-plastic rebound reopens the string by ~0.11 m during what should be a taut coast; A's landing speed stays ~0.7% low at every stiffness. Reported, not certified |
 | **Drum** String fixed to the rim of a free disc (I = m r²), slack drop of 8r | Capture mobility 1/m + r²/I exactly for both winding senses; spin sign follows the winding; textbook ω = 2√(g/r); per-attachment powers cancel (1e-14); disc moment has the unwinding sign. **Miswired** (effort across `datum` and `slackPort`): mobility 1/m, detected | — |
 | **Grazing** Vertical circle at v² = (5 ∓ δ) gL; slack above 1e-6 m clearance, taut above 1e-3 mg tension, otherwise unresolved | — | δ = 1e-6: unresolved (rigid opening 1.5e-12 m); δ = 0.05 below: slack, clearance within 0.1% and duration within 3% of the rigid flight; δ = 0.05 above: taut. **Amended after the first dual-runtime run:** the preregistered "taut if slack ≤ 0" flipped between runtimes on solver noise (1.27.1: −1.2e-11 m; 1.28-dev: +4.1e-9 m), so a taut verdict now also needs a resolution band |
-| **D4** Block held by two equal strings inside a pushed frame | See *Open issue* below | See *Open issue* below |
+| **D4** Block held by two equal strings inside a pushed frame | Static active set by force: the lower string's signed multiplier matches ½(ma/sin θ − mg/cos θ) to 1e-15 at two pushes, and its sign change gives F_min = (M + m) g tan θ to 1.2e-7. The two string lengths fix the block at two mirror-image roots; a start position on the block selects the one behind the push, and the verifier refuses the mirrored root if initialization picks it | Both string ports with `ElastoGap` in one run: below F_min the lower string opens and the block swings, returning to graze it (closest 3.7e-6 m); located threshold 4.2e-4 N from F_min at c = 1e6 |
 
 Unit tests: `tests/test_unilateral_impact.py`. They cover the Atwood projection, the duplicate-support tie (W = I), dependent rows, refusal of restitution together with the opening-row counterexample that the withdrawn test admitted, and the driven-wall energy refusal.
 
@@ -54,6 +54,8 @@ Unit tests: `tests/test_unilateral_impact.py`. They cover the Atwood projection,
 - **A compliant port answers a different question for unloaded captures.** Loaded captures converge to the plastic trajectory under stiffness refinement. An unloaded capture (D3) does not, because a near-plastic `ElastoGap` still rebounds and the string reopens. Textbook "string becomes taut" answers use the exact chain.
 - **The port contract needs its wiring.** Gearing `datum` while applying the law across both flanges silently cancels drum payout. The independent mobility check catches it, but total power alone does not.
 - **Port power must be in `totalPower`** for the energy ledger to stay usable (Neon).
+- **Two ropes on one moving frame hit an OMC 1.28-dev fault.** Neon traced it to the default linear-loop elimination acting on `PlanarRope`'s named node differences (`--removeSimpleEquations=new` avoids it; 1.27.1 is unaffected). The differences are now written inline. 1.27.1 results are bitwise unchanged and M1 stays 29/29 on both runtimes.
+- **Exact multi-rope configurations need root selection.** Two length constraints fix a point at either of two mirror-image positions; initialization chose the wrong one on both runtimes until the block was given a start position.
 
 ## Limits
 

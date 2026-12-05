@@ -546,7 +546,7 @@ Restitution, friction, tangential impulses and driven brakes are refused or out 
 
 **Compliant accuracy is per observable.** Claim a compliant result only for a named quantity in a stated window, refined in every contact stiffness and in the output grid, after settling, with no intervening event that changes the answer. A loaded capture (positive tension afterwards) converges on the plastic trajectory; an **unloaded** capture does not: a near-plastic `ElastoGap` still rebounds and the string reopens, so use the exact chain. The instant just after a jolt, pulse impulse and timing need their own refinement.
 
-Point masses held only by strings need their orientation fixed (rails) or their real spin inertia; never invent inertia for an eccentric mount. Two string ports anchored on one moving body currently fail OMC index reduction; see the experiment README.
+Point masses held only by strings need their orientation fixed (rails) or their real spin inertia; never invent inertia for an eccentric mount. When two string lengths fix a point, the configuration has two mirror-image roots: give the point's body a start position on the intended side (PlanarMechanics `Body` defaults to `r(start = {0, 0})`, which can sit between the roots) and check the initial position, because initialization otherwise picks either root without warning.
 
 ## 15. Circular-track friction and corner contact
 

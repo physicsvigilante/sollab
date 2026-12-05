@@ -137,7 +137,6 @@ protected
   SI.Velocity nodeVel[nPulleys + 2, 2];
   SI.Radius nodeR[nPulleys + 2];
   Real nodeS[nPulleys + 2];
-  SI.Position dx[nPulleys + 1], dy[nPulleys + 1];
   Real d2[nPulleys + 1], offset[nPulleys + 1], radicand[nPulleys + 1];
   SI.Velocity spanRate[nPulleys + 1];
   SI.Velocity H_feed[nPulleys];
@@ -263,9 +262,9 @@ equation
 
   // --- Pure algebraic signed-radius tangent kernel (zero trig, zero opaque algorithms) ---
   for i in 1:nPulleys + 1 loop
-    dx[i] = nodePos[i + 1, 1] - nodePos[i, 1];
-    dy[i] = nodePos[i + 1, 2] - nodePos[i, 2];
-    d2[i] = dx[i] * dx[i] + dy[i] * dy[i];
+    // Node differences are written inline: named linear intermediates trigger an OMC 1.28-dev
+    // linear-elimination fault when two ropes hang from one moving frame through FixedTranslation.
+    d2[i] = (nodePos[i + 1, 1] - nodePos[i, 1]) ^ 2 + (nodePos[i + 1, 2] - nodePos[i, 2]) ^ 2;
     offset[i] = nodeS[i + 1] * nodeR[i + 1] - nodeS[i] * nodeR[i];
     radicand[i] = d2[i] - offset[i] * offset[i];
     if stopAtDomainBoundary then
@@ -281,8 +280,10 @@ equation
         + " (d <= |offset| or L_seg <= minLegLength)");
     end if;
     L_seg[i] = sqrt(radicand[i]);
-    u[i, 1] = (L_seg[i] * dx[i] + offset[i] * dy[i]) / d2[i];
-    u[i, 2] = (L_seg[i] * dy[i] - offset[i] * dx[i]) / d2[i];
+    u[i, 1] = (L_seg[i] * (nodePos[i + 1, 1] - nodePos[i, 1])
+             + offset[i] * (nodePos[i + 1, 2] - nodePos[i, 2])) / d2[i];
+    u[i, 2] = (L_seg[i] * (nodePos[i + 1, 2] - nodePos[i, 2])
+             - offset[i] * (nodePos[i + 1, 1] - nodePos[i, 1])) / d2[i];
     Ta[i, 1] = nodePos[i, 1] + nodeS[i] * nodeR[i] * u[i, 2];
     Ta[i, 2] = nodePos[i, 2] - nodeS[i] * nodeR[i] * u[i, 1];
     Tb[i, 1] = nodePos[i + 1, 1] + nodeS[i + 1] * nodeR[i + 1] * u[i, 2];

@@ -438,7 +438,9 @@ package RopePort "Rope length port development problems (2026-12-05 milestone)"
     PM.Parts.FixedTranslation toQ(r = {0, -h}, animate = false);
     PM.Joints.Prismatic blockX(r = {1, 0}, s(start = -h*tan(theta)), animate = false);
     PM.Joints.Prismatic blockY(r = {0, 1}, s(start = 0), animate = false);
-    PM.Parts.Body payload(m = m, I = 0, animate = false) "Point block: orientation held by its rails";
+    PM.Parts.Body payload(m = m, I = 0, r(start = {-h*tan(theta), 0}), animate = false)
+      "Point block: orientation held by its rails. Body's default r(start = {0, 0}) is the symmetric point between
+       the two string-length roots; the start here agrees with blockX and selects the root behind the push";
     Modelica.Mechanics.Translational.Sources.ConstantForce push(f_constant = F);
   end FrameBase;
 
