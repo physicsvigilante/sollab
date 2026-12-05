@@ -81,12 +81,39 @@ def _solve_support(W, u_minus, S, zero, rank_rtol):
     return np.maximum(J, 0.0)
 
 
-def _impulse_unique(W, carrying, undecided, zero):
+def _equilibrated(Wsub, zero):
+    """Split rows into zero-mobility rows (W_ii <= zero) and the rest, scaled to a unit diagonal."""
+    d = np.diag(Wsub)
+    live = np.nonzero(d > zero)[0]
+    r = 1.0 / np.sqrt(d[live])
+    return live, r, Wsub[np.ix_(live, live)] * np.outer(r, r)
+
+
+def _kernel(Wsub, zero, rank_rtol):
+    """Orthonormal basis of ker(Wsub) at the declared resolution, decided on the equilibrated matrix.
+
+    A zero-mobility row of a PSD matrix has a zero row and column, so its unit vector is in the kernel;
+    on the remaining rows, Ws v_s = 0 with Ws = r W r gives W (r v_s) = 0.
+    """
+    m = Wsub.shape[0]
+    live, r, Ws = _equilibrated(Wsub, zero)
+    cols = [np.eye(m)[:, i] for i in range(m) if i not in set(live)]
+    if live.size:
+        w, V = np.linalg.eigh(Ws)
+        for v_s in V[:, w <= rank_rtol].T:
+            v = np.zeros(m)
+            v[live] = r * v_s
+            cols.append(v)
+    if not cols:
+        return np.zeros((m, 0))
+    return np.linalg.qr(np.column_stack(cols))[0]
+
+
+def _impulse_unique(W, carrying, undecided, zero, rank_rtol):
     """True when no nonzero v in ker(W_CC) keeps J + t v >= 0 (v >= 0 on the zero-impulse rows)."""
     if not carrying:
         return True
-    w, V = np.linalg.eigh(W[np.ix_(carrying, carrying)])
-    N = V[:, w <= zero]
+    N = _kernel(W[np.ix_(carrying, carrying)], zero, rank_rtol)
     k = N.shape[1]
     if k == 0:
         return True
@@ -131,18 +158,21 @@ def plastic_projection(W, u_minus, *, velocity_tol, impulse_tol, rank_rtol=1e-9,
             raise ValueError(f"{name} must be finite and positive")
     if not (np.all(np.isfinite(W)) and np.all(np.isfinite(u_minus))):
         raise ValueError("Nonfinite mobility or incoming rates")
+    if velocity_tol < 1e3 * EPS * np.max(np.abs(u_minus)):
+        raise ValueError(f"velocity_tol={velocity_tol} is below the roundoff of incoming rates of size "
+                         f"{np.max(np.abs(u_minus))}: the projection cannot resolve it")
     scale = max(np.max(np.abs(W)), np.finfo(float).tiny)
     if np.max(np.abs(W - W.T)) > 1e3 * EPS * scale + sym_rtol * scale:
         raise ValueError(f"Mobility is not symmetric: check port conjugacy (W={W.tolist()})")
     W = 0.5 * (W + W.T)
     zero = rank_rtol * scale
-    w, V = np.linalg.eigh(W)
-    if w[0] < -zero:
-        raise ValueError(f"Mobility is not positive semidefinite (eigenvalues {w.tolist()})")
+    live, _, Ws = _equilibrated(W, zero)
+    if np.min(np.diag(W)) < -zero or (live.size and np.linalg.eigvalsh(Ws)[0] < -rank_rtol):
+        raise ValueError(f"Mobility is not positive semidefinite (eigenvalues {np.linalg.eigvalsh(W).tolist()})")
     if stationary_references:
         # u_minus = G v lies in range(G) = range(W); a component in ker(W) needs a moving reference
         # or a miswired rate output.
-        K = V[:, w <= zero]
+        K = _kernel(W, zero, rank_rtol)
         leak = K @ (K.T @ u_minus)
         if K.size and np.max(np.abs(leak)) > velocity_tol:
             raise ValueError(f"Incoming rates have a component {leak.tolist()} outside range(W): "
@@ -159,7 +189,8 @@ def plastic_projection(W, u_minus, *, velocity_tol, impulse_tol, rank_rtol=1e-9,
                     continue
                 J[S] = J_S
             u_plus = u_minus + W @ J
-            if np.any(u_plus < -velocity_tol):
+            # Supported rows must close: clamping a roundoff-negative impulse may not reopen its row.
+            if np.any(u_plus < -velocity_tol) or (S and np.any(np.abs(u_plus[S]) > velocity_tol)):
                 continue
             candidates.append((S, J, u_plus))
     if not candidates:
@@ -185,7 +216,7 @@ def plastic_projection(W, u_minus, *, velocity_tol, impulse_tol, rank_rtol=1e-9,
     undecided = [i for i in range(n) if i not in loaded and abs(u_plus[i]) <= velocity_tol]
     carrying = sorted(set(loaded) | set(undecided))
     spread = max(np.max(np.abs(a - b)) for a in impulses for b in impulses)
-    identifiable = spread <= impulse_tol and _impulse_unique(W, carrying, undecided, zero)
+    identifiable = spread <= impulse_tol and _impulse_unique(W, carrying, undecided, zero, rank_rtol)
     released = [i for i in range(n) if u_plus[i] > velocity_tol]
     delta_k = None
     if stationary_references:

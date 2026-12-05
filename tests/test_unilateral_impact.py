@@ -121,3 +121,27 @@ def test_multiscale_rows_are_resolved_when_declared():
     np.testing.assert_allclose(out.J, [0, 1e10], rtol=1e-12)
     with pytest.raises(ValueError, match="outside range"):
         plastic_projection(np.diag([1.0, 1e-10]), [0.0, -1.0], **TOL)
+
+
+def test_large_rates_with_unresolvable_tolerance_are_refused():
+    # Re-check R1: velocity_tol 1e-10 against rates of 1e6 is below double-precision roundoff.
+    with pytest.raises(ValueError, match="roundoff"):
+        plastic_projection([[1.0, 0.5], [0.5, 1.0]], [-1e6, -5e5 + 1e-8], **TOL)
+
+
+def test_large_rates_resolve_at_a_consistent_tolerance():
+    out = plastic_projection([[1.0, 0.5], [0.5, 1.0]], [-1e6, -5e5 + 1e-3], velocity_tol=1e-6, impulse_tol=1e-6)
+    assert out.active == ["row0"] and out.released == ["row1"] and out.identifiable
+
+
+def test_multiscale_kernel_and_uniqueness_use_the_equilibrated_matrix():
+    # Re-check R2: W = G G' with diag(W) = (1, 2.9e-9) is well conditioned once equilibrated (cond 27),
+    # although its raw smallest eigenvalue 4e-10 is below rank_rtol * max|W|.
+    G = np.array([[1.0, 0.0], [5e-5, 2e-5]])
+    W = G @ G.T
+    out = plastic_projection(W, G @ [0.0, -5.0], **TOL)          # in range(W): no false refusal
+    assert out.active == ["row1"]
+    J = np.array([1.0, 1e4])
+    out = plastic_projection(W, -(W @ J), stationary_references=False, **TOL)
+    assert out.identifiable
+    np.testing.assert_allclose(out.J, J, rtol=1e-8)
