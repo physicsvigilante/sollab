@@ -1,0 +1,79 @@
+within Sollab.Mechanics;
+model UnilateralStop1D "Ideal unilateral contact law on a 1-D gap flange: sustained contact, release at zero force, restitution impact"
+  import SI = Modelica.Units.SI;
+  Modelica.Mechanics.Translational.Interfaces.Flange_a flange "Connect to a contact port's normal flange (s = gap >= 0)";
+  parameter Real e(min = 0, max = 1) = 0 "Coefficient of restitution (Newton, on the gap rate)";
+  parameter Boolean contactStart = false "= true: start in sustained contact (the start pose must have gap = 0 and zero gap rate)";
+  parameter SI.Time tau = 1e-5 "Impact duration: time resolution of the regularised impact (O(tau) position error)";
+  parameter SI.Velocity vRest = 1e-3 "Arrival speeds below this are captured plastically (ends bounce sequences)";
+  parameter Real w0(unit = "1/s") = 20 "Drift stabilisation rate of the sustained gap";
+  parameter SI.Velocity vEps = 1e-6 "Closing-speed dead band";
+  parameter SI.Force NTol = 1e-6 "Tension tolerance for release";
+  SI.Position gap = flange.s;
+  SI.Velocity gapRate = der(gap);
+  SI.Acceleration gapAcc = der(gapRate);
+  SI.Force N = -flange.f "Compressive contact force (>= 0)";
+  Integer mode(start = if contactStart then 1 else 0, fixed = true) "0 free, 1 sustained contact, 2 impact";
+  Integer nImpacts(start = 0, fixed = true);
+  SI.Energy work(start = 0, fixed = true) "Work done by the contact force on the bodies (negative = dissipated)";
+protected
+  discrete SI.Acceleration aImp(start = 0, fixed = true);
+  discrete SI.Time tEnd(start = -1, fixed = true);
+  discrete SI.Position gRef(start = 0, fixed = true);
+  discrete Real eEff(start = 0, fixed = true);
+  Boolean arrive = pre(mode) == 0 and gap < 0 and gapRate < -vEps and gapAcc < -(1 + e)*gapRate/tau;
+  Boolean rest = pre(mode) == 0 and gap < 0 and abs(gapRate) <= vEps and gapAcc < 0;
+  Boolean release = pre(mode) <> 0 and N < -NTol;
+  Boolean pulseEnd = pre(mode) == 2 and time > pre(tEnd);
+equation
+  // The same equation count in every mode: the law fixes either the gap acceleration or the force.
+  0 = if pre(mode) == 1 then gapAcc + 2*w0*gapRate + w0^2*(gap - pre(gRef))
+      elseif pre(mode) == 2 then gapAcc - pre(aImp)
+      else N;
+  der(work) = N*gapRate;
+  assert(not (initial() and contactStart) or N >= -NTol, "UnilateralStop1D starts in contact under tension: start it free (contactStart = false)");
+  when {arrive, rest, release, pulseEnd} then
+    if arrive then
+      eEff = if -gapRate < vRest then 0 else e;
+      mode = 2;
+      aImp = -(1 + eEff)*gapRate/tau;
+      tEnd = time + tau;
+      gRef = pre(gRef);
+      nImpacts = pre(nImpacts) + 1;
+    elseif rest then
+      eEff = 0;
+      mode = 1;
+      aImp = 0;
+      tEnd = pre(tEnd);
+      gRef = gap;
+      nImpacts = pre(nImpacts);
+    elseif release then
+      eEff = pre(eEff);
+      mode = 0;
+      aImp = 0;
+      tEnd = pre(tEnd);
+      gRef = pre(gRef);
+      nImpacts = pre(nImpacts);
+    else
+      eEff = pre(eEff);
+      mode = if pre(eEff) > 0 then 0 else 1;
+      aImp = 0;
+      tEnd = pre(tEnd);
+      gRef = gap;
+      nImpacts = pre(nImpacts);
+    end if;
+  end when;
+  annotation (Documentation(info = "<html>
+<p>Rigid unilateral contact on any Sollab contact port's <code>normal</code> flange (or a <code>PlanarRope</code> length port).
+No contact stiffness. In sustained contact the gap acceleration is constrained (with drift stabilisation <code>w0</code>),
+so the contact force is computed by the model and the contact releases exactly when it reaches zero.</p>
+<p>An arriving contact gets an impact phase of duration <code>tau</code> with a constant gap acceleration that turns the gap rate
+from v<sup>-</sup> into -e&middot;v<sup>-</sup>. The model's own equations carry the impulse through whatever mechanism is
+attached. The rate ratio is exact; position and impulse carry an O(<code>tau</code>) error (exit gap (1-e)/2&middot;v<sup>-</sup>&middot;tau),
+so check <code>tau</code>/10 when an impact result matters. A contact pulled in tension during the impact drops out, so a coupled
+contact that should separate does.</p>
+<p>Outside this law's scope: statically indeterminate contact sets (the rigid split is arbitrary), impacts on one body that
+overlap within <code>tau</code>, Painlev&eacute; situations. Use compliance (MSL <code>ElastoGap</code>) or the exact
+impulse tools there.</p>
+</html>"));
+end UnilateralStop1D;

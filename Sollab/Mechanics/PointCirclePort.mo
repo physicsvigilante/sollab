@@ -1,0 +1,44 @@
+within Sollab.Mechanics;
+model PointCirclePort "Contact geometry between a point and a circle carried by a frame (outside or inside the circle): normal gap flange and tangential slip flange"
+  import SI = Modelica.Units.SI;
+  parameter SI.Radius R = 1 "Circle radius about circle frame origin";
+  parameter Boolean inside = false "= true: point moves inside the circle (loop track, hoop); false: outside (sphere, peg)";
+  parameter SI.Length rMin = 1e-9 "Guard against the point reaching the centre";
+  PlanarMechanics.Interfaces.Frame_a circle "Circle centre; the circle turns with this frame";
+  PlanarMechanics.Interfaces.Frame_b point "Use FixedTranslation to locate an eccentric tip";
+  Modelica.Mechanics.Translational.Interfaces.Flange_b normal "s = gap; force on point = +normal.f along the normal into free space";
+  Modelica.Mechanics.Translational.Interfaces.Flange_b tangent "der(s) = slip of the point relative to the circle's material at the contact point, along t = n_radial rotated +90 deg; force on point = +tangent.f along t. Leave unconnected for frictionless contact. s is a history (quadrature) state starting at 0, not a configuration coordinate";
+  SI.Position gap "Positive on free side";
+  SI.Velocity normalSpeed = der(gap);
+  SI.Position slip(start = 0, fixed = true) "Accumulated tangential slip";
+protected
+  Real sigma = if inside then -1 else 1;
+  SI.Position dx = point.x - circle.x;
+  SI.Position dy = point.y - circle.y;
+  SI.Length r = sqrt(dx^2 + dy^2);
+  Real ex = dx/r "Radial unit vector";
+  Real ey = dy/r;
+initial equation
+  assert(gap >= -1e-10, "PointCirclePort starts penetrating: check pose, R and inside");
+equation
+  assert(r > rMin, "PointCirclePort: point reached the circle centre");
+  gap = sigma*(r - R);
+  normal.s = gap;
+  der(slip) = -ey*(der(point.x) - der(circle.x)) + ex*(der(point.y) - der(circle.y)) - R*der(circle.phi);
+  tangent.s = slip;
+  // Force on the point: normal.f along sigma*e (into free space) plus tangent.f along t = (-ey, ex)
+  point.fx = -(normal.f*sigma*ex - tangent.f*ey);
+  point.fy = -(normal.f*sigma*ey + tangent.f*ex);
+  point.t = 0;
+  // Reaction on the circle at the contact point C + R*e: the radial part has no moment; the tangential part gives -R*tangent.f
+  circle.fx = -point.fx;
+  circle.fy = -point.fy;
+  circle.t = R*tangent.f;
+  annotation (Documentation(info = "<html>
+<p>Geometry only: connect <code>normal</code> (and, for friction, <code>tangent</code>) to a 1-D contact law such as
+<code>Sollab.Mechanics.UnilateralStop1D</code> or MSL <code>ElastoGap</code>. Sign convention shared by all Sollab contact ports:
+gap &gt; 0 means separation; a connected law sees the compressive normal force N = -flange.f and the tangential force on the point
+F<sub>t</sub> = -flange.f.</p>
+<p><code>inside</code> and <code>R</code> can be changed without rebuilding.</p>
+</html>"));
+end PointCirclePort;
