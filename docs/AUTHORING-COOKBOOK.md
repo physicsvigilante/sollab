@@ -53,6 +53,16 @@ Quick-reference index of recurring authoring pitfalls, the one-line rule, and th
 
 ---
 
+### Knobs for interactive exploration
+
+Declare each top-level knob the investigator will vary with its range, unit and description, and keep geometry in PlanarMechanics so it stays adjustable without rebuilding:
+
+```modelica
+parameter Real thetaDeg(min = 35, max = 80, unit = "deg") = 60 "Ramp angle";
+```
+
+With the model simulated once in OMEdit, `python tools/param_panel.py [Model]` opens a panel with a slider for every such knob (a number field where no range is declared), re-simulates on Apply with only the changed values, and reports which were applied. Parameters folded at compile time are listed as needing a rebuild.
+
 ## 2. Proven `PlanarMechanics 1.7.0` + MSL 4.1.0 Idioms & Gotchas
 
 **Inspect before connecting.** Before you use a library class you have not used in this session, query its interface in omc: `getComponents(PlanarMechanics.Parts.Fixed)` lists the connectors and parameters declared in that class. For `Fixed` these are `r`, `phi` and `frame`. `list(PlanarMechanics.Parts.Fixed)` prints its source, including any `extends` clauses, and inherited components come from those base classes. Connect only connector names that appear there, and modify only parameters that appear there. In the [authoring pilot](AUTHORING-PILOT.md), every first-attempt failure was a guessed connector name or modifier, and no first-attempt failure was a physics error.
