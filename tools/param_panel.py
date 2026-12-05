@@ -95,7 +95,7 @@ def main():
     def build(found):
         editable, fixed, declared = found
         row = 0
-        for name in sorted(editable):
+        for name in sorted(n for n in editable if n in declared):  # parameters only, not start values
             meta = declared.get(name, {})
             unit = meta.get("unit") or editable[name].get("unit", "")
             label = meta.get("description") or name
@@ -109,7 +109,7 @@ def main():
                 ttk.Entry(frame, textvariable=value, width=14).grid(row=row, column=1, sticky="w")
             controls[name], applied[name] = value, value.get()
             row += 1
-        for name in sorted(set(fixed) - set(editable)):
+        for name in sorted((set(fixed) - set(editable)) & set(declared)):
             ttk.Label(frame, text=f"{name} = {fixed[name]['value']}  (needs rebuild: change it in OMEdit and Simulate)",
                       foreground="gray").grid(row=row, column=0, columnspan=2, sticky="w")
             row += 1
