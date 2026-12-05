@@ -40,5 +40,6 @@ equation
 gap &gt; 0 means separation; a connected law sees the compressive normal force N = -flange.f and the tangential force on the point
 F<sub>t</sub> = -flange.f.</p>
 <p><code>inside</code> and <code>R</code> can be changed without rebuilding.</p>
+<p>With <code>inside = true</code>, a free particle passing exactly through the circle centre stops the run (the radial direction is undefined there).</p>
 </html>"));
 end PointCirclePort;

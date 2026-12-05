@@ -8,38 +8,41 @@ model UnilateralStop1D "Ideal unilateral contact law on a 1-D gap flange: sustai
   parameter SI.Velocity vRest = 1e-3 "Arrival speeds below this are captured plastically (ends bounce sequences)";
   parameter Real w0(unit = "1/s") = 20 "Drift stabilisation rate of the sustained gap";
   parameter SI.Velocity vEps = 1e-6 "Closing-speed dead band";
-  parameter SI.Force NTol = 1e-6 "Tension tolerance for release";
+  parameter SI.Acceleration aEps = 1e-6 "Inward-acceleration dead band for resting closure (above drift-stabilisation residue)";
+  parameter SI.Force NTol = 1e-10 "Tension tolerance for release (keep below PlanarRope.zeroTensionTol)";
   SI.Position gap = flange.s;
   SI.Velocity gapRate = der(gap);
   SI.Acceleration gapAcc = der(gapRate);
   SI.Force N = -flange.f "Compressive contact force (>= 0)";
   Integer mode(start = if contactStart then 1 else 0, fixed = true) "0 free, 1 sustained contact, 2 impact";
-  Integer nImpacts(start = 0, fixed = true);
+  Integer nImpacts(start = 0, fixed = true) "Completed impacts";
   SI.Energy work(start = 0, fixed = true) "Work done by the contact force on the bodies (negative = dissipated)";
 protected
   discrete SI.Acceleration aImp(start = 0, fixed = true);
   discrete SI.Time tEnd(start = -1, fixed = true);
   discrete SI.Position gRef(start = 0, fixed = true);
   discrete Real eEff(start = 0, fixed = true);
-  Boolean arrive = pre(mode) == 0 and gap < 0 and gapRate < -vEps and gapAcc < -(1 + e)*gapRate/tau;
-  Boolean rest = pre(mode) == 0 and gap < 0 and abs(gapRate) <= vEps and gapAcc < 0;
+  Real eCand = if -gapRate < vRest then 0 else e "Restitution an arrival would get";
+  Boolean arrive = pre(mode) == 0 and gap < 0 and gapRate < -vEps and gapAcc < -(1 + eCand)*gapRate/tau;
+  Boolean rest = pre(mode) == 0 and gap < 0 and abs(gapRate) <= vEps and gapAcc < -aEps;
   Boolean release = pre(mode) <> 0 and N < -NTol;
   Boolean pulseEnd = pre(mode) == 2 and time > pre(tEnd);
+initial equation
+  assert(not contactStart or N >= -NTol, "UnilateralStop1D starts in contact under tension: start it free (contactStart = false)");
 equation
   // The same equation count in every mode: the law fixes either the gap acceleration or the force.
   0 = if pre(mode) == 1 then gapAcc + 2*w0*gapRate + w0^2*(gap - pre(gRef))
       elseif pre(mode) == 2 then gapAcc - pre(aImp)
       else N;
   der(work) = N*gapRate;
-  assert(not (initial() and contactStart) or N >= -NTol, "UnilateralStop1D starts in contact under tension: start it free (contactStart = false)");
   when {arrive, rest, release, pulseEnd} then
     if arrive then
-      eEff = if -gapRate < vRest then 0 else e;
+      eEff = eCand;
       mode = 2;
       aImp = -(1 + eEff)*gapRate/tau;
       tEnd = time + tau;
       gRef = pre(gRef);
-      nImpacts = pre(nImpacts) + 1;
+      nImpacts = pre(nImpacts);
     elseif rest then
       eEff = 0;
       mode = 1;
@@ -60,7 +63,7 @@ equation
       aImp = 0;
       tEnd = pre(tEnd);
       gRef = gap;
-      nImpacts = pre(nImpacts);
+      nImpacts = pre(nImpacts) + 1;
     end if;
   end when;
   annotation (Documentation(info = "<html>
