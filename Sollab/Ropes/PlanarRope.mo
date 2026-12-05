@@ -1,6 +1,6 @@
 within Sollab.Ropes;
 model PlanarRope
-  "Massless, taut, ideal, explicitly routed planar rope composable with PlanarMechanics.Interfaces.Frame_a"
+  "Massless, ideal, explicitly routed planar rope composable with PlanarMechanics.Interfaces.Frame_a; taut by default, slack-capable through the experimental length port (useLengthPort)"
   import SI = Modelica.Units.SI;
   import PM = PlanarMechanics;
   import Modelica.Constants.pi;
@@ -544,8 +544,20 @@ circular guide pulleys (<code>frame_pulley[1:nPulleys]</code>) to <code>frame_en
   Use <code>pulleyPlane</code> to declare intentional
   offset-plane / axial-groove projections and <code>startMountPulley</code> / <code>endMountPulley</code>
   to declare a terminal attached directly to a pulley carrier hub. Unlisted solid-body contacts,
-  rope-rope collisions, finite rope thickness, slack evolution, and automatic re-routing are outside
-  this fixed-topology ideal-string model.</li>
+  rope-rope collisions, finite rope thickness, the loose shape of a slack rope, and automatic
+  re-routing are outside this fixed-topology ideal-string model.</li>
+  <li><b>Experimental length port (<code>useLengthPort = true</code>):</b> replaces
+  <code>L_total = L0</code> by <code>slackPort.s - datum.s = L0 - L_total</code> with
+  <code>T = slackPort.f</code>, so an unmodified MSL law on the flanges decides tension and slack.
+  Ground <code>datum</code> and leave <code>slackPort</code> free for a slack phase;
+  <code>ElastoGap</code> from ground to <code>slackPort</code> for compliant slack and re-engagement
+  (residual restitution e &asymp; 1/(&radic;2 &beta;): refine damping as well as stiffness);
+  <code>IdealGearR2T</code> on <code>datum</code> with the law from a stationary reference to
+  <code>slackPort</code> for a rim-fixed drum; an input <code>Force</code> on <code>slackPort</code>
+  for an event mobility probe (see <code>tools/unilateral_impact.py</code>). With the port off the
+  flanges must stay unconnected. While slack, the string is assumed captive on its route.
+  Scientifically verified in the rope-port experiment; a held-out authoring pilot showed no
+  ease-of-authoring benefit (<code>experiments/rope-length-port/README.md</code>).</li>
 </ul>
 </html>"));
 end PlanarRope;
