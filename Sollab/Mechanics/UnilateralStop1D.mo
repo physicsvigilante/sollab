@@ -4,6 +4,7 @@ model UnilateralStop1D "Ideal unilateral contact law on a 1-D gap flange: sustai
   Modelica.Mechanics.Translational.Interfaces.Flange_a flange "Connect to a contact port's normal flange (s = gap >= 0)";
   parameter Real e(min = 0, max = 1) = 0 "Coefficient of restitution (energetic, Stronge: rebound work = e^2 x compression work; equals Newton's ratio on the gap rate for frictionless impacts)";
   parameter Boolean frictionInImpact = false "= true: fn carries the normal force through impacts too, so a friction element on the tangent flange acts during the impulse (rough impact)";
+  parameter Boolean useAvailable = false "= true: enable the available input (e.g. from a finite surface's onSurface)" annotation(Evaluate = true);
   parameter Boolean contactStart = false "= true: start in sustained contact (the start pose must have gap = 0 and zero gap rate)";
   parameter SI.Time tau = 1e-5 "Nominal impact duration (exact for a frictionless impact at constant mobility; a rough impact can last somewhat longer): time resolution of the regularised impact";
   parameter SI.Velocity vRest = 1e-3 "Arrival speeds below this are captured plastically (ends bounce sequences)";
@@ -12,6 +13,7 @@ model UnilateralStop1D "Ideal unilateral contact law on a 1-D gap flange: sustai
   parameter SI.Acceleration aEps = 1e-6 "Inward-acceleration dead band for resting closure (above drift-stabilisation residue)";
   parameter SI.Length gTol = 1e-9 "Gap tolerance: start-in-contact admission and the penetration budget of a slowly closing free contact";
   parameter SI.Force NTol = 1e-10 "Tension tolerance for release (keep below PlanarRope.zeroTensionTol)";
+  Modelica.Blocks.Interfaces.BooleanInput available if useAvailable "false: no contact possible here (beyond a finite surface); a sustained contact is released";
   SI.Position gap = flange.s;
   SI.Velocity gapRate = der(gap);
   SI.Acceleration gapAcc = der(gapRate);
@@ -23,21 +25,26 @@ model UnilateralStop1D "Ideal unilateral contact law on a 1-D gap flange: sustai
   discrete SI.Energy Wc(start = 0, fixed = true) "Normal work of the last impact's compression phase (<= 0)";
   discrete Boolean restitution(start = false, fixed = true) "Impact is in its restitution phase";
 protected
+  Modelica.Blocks.Interfaces.BooleanInput avail "available, or true when unused";
   discrete SI.Acceleration aImp(start = 0, fixed = true);
   discrete SI.Position gRef(start = 0, fixed = true);
   discrete Real eEff(start = 0, fixed = true);
   discrete SI.Energy W0(start = 0, fixed = true) "work at impact onset";
   discrete Boolean unresolved(start = false, fixed = true);
   Real eCand = if -gapRate < vRest then 0 else e "Restitution an arrival would get";
-  Boolean arrive = pre(mode) == 0 and gap < 0 and gapRate < -vEps and gapAcc < -(1 + eCand)*gapRate/tau;
-  Boolean rest = pre(mode) == 0 and abs(gapRate) <= vEps and (gap < 0 and gapAcc < -aEps or gap < pre(gRef) - gTol) "closing at rest, or creeping inward past the gap budget";
-  Boolean release = pre(mode) <> 0 and N < -NTol;
+  Boolean arrive = avail and pre(mode) == 0 and gap < 0 and gapRate < -vEps and gapAcc < -(1 + eCand)*gapRate/tau;
+  Boolean rest = avail and pre(mode) == 0 and abs(gapRate) <= vEps and (gap < 0 and gapAcc < -aEps or gap < pre(gRef) - gTol) "closing at rest, or creeping inward past the gap budget";
+  Boolean release = pre(mode) <> 0 and (N < -NTol or not avail);
   Boolean compEnd = pre(mode) == 2 and not pre(restitution) and gapRate >= 0;
   Boolean restEnd = pre(mode) == 2 and pre(restitution) and work - pre(W0) - pre(Wc) >= -pre(eEff)^2*pre(Wc) "rebound work reached e^2 x compression work";
 initial equation
   assert(not contactStart or abs(gap) <= gTol and abs(gapRate) <= vEps, "UnilateralStop1D: contactStart needs a closed (|gap| <= gTol), stationary (|gap rate| <= vEps) start; start it free (contactStart = false)");
   assert(not contactStart or N >= -NTol, "UnilateralStop1D starts in contact under tension: start it free (contactStart = false)");
 equation
+  connect(available, avail);
+  if not useAvailable then
+    avail = true;
+  end if;
   // The same equation count in every mode: the law fixes either the gap acceleration or the force.
   0 = if pre(mode) == 1 then gapAcc + 2*w0*gapRate + w0^2*(gap - pre(gRef))
       elseif pre(mode) == 2 then gapAcc - pre(aImp)
@@ -53,7 +60,7 @@ equation
       gRef = gap; nImpacts = pre(nImpacts); unresolved = pre(unresolved);
     elseif release then
       eEff = pre(eEff); mode = 0; aImp = 0; W0 = pre(W0); Wc = pre(Wc); restitution = false;
-      gRef = pre(gRef); nImpacts = pre(nImpacts); unresolved = pre(unresolved) or frictionInImpact and pre(mode) == 2;
+      gRef = pre(gRef); nImpacts = pre(nImpacts); unresolved = pre(unresolved) or frictionInImpact and pre(mode) == 2 and avail;
     elseif compEnd then
       // Compression ended: latch its work; plastic impacts end here, others rebound until the energetic target
       eEff = pre(eEff); W0 = pre(W0); Wc = work - pre(W0); unresolved = pre(unresolved);

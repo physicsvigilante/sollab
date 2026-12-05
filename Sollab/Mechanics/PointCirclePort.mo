@@ -1,9 +1,14 @@
 within Sollab.Mechanics;
 model PointCirclePort "Contact geometry between a point and a circle carried by a frame (outside or inside the circle): normal gap flange and tangential slip flange"
   import SI = Modelica.Units.SI;
+  import Shape = Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape;
   parameter SI.Radius R = 1 "Circle radius about circle frame origin";
   parameter Boolean inside = false "= true: point moves inside the circle (loop track, hoop); false: outside (sphere, peg)";
   parameter SI.Length rMin = 1e-9 "Guard against the point reaching the centre";
+  parameter Boolean animate = true "Draw the circle (a disc, or a ring when inside; visual only)";
+  parameter SI.Length drawRing = 0.05 "Ring width drawn outside the circle when inside = true";
+  parameter SI.Length drawDepth = 0.4 "Drawn depth out of the plane";
+  parameter Real color[3] = {155, 155, 155} "Colour";
   PlanarMechanics.Interfaces.Frame_a circle "Circle centre; the circle turns with this frame";
   PlanarMechanics.Interfaces.Frame_b point "Use FixedTranslation to locate an eccentric tip";
   Modelica.Mechanics.Translational.Interfaces.Flange_b normal "s = gap; force on point = +normal.f along the normal into free space";
@@ -18,6 +23,10 @@ protected
   SI.Length r = sqrt(dx^2 + dy^2);
   Real ex = dx/r "Radial unit vector";
   Real ey = dy/r;
+  Shape disc(shapeType = if inside then "pipecylinder" else "cylinder", r = {circle.x, circle.y, -drawDepth/2},
+    lengthDirection = {0, 0, 1}, widthDirection = {1, 0, 0}, length = drawDepth,
+    width = if inside then 2*(R + drawRing) else 2*R, height = if inside then 2*(R + drawRing) else 2*R,
+    extra = if inside then R/(R + drawRing) else 0, color = color) if animate;
 initial equation
   assert(gap >= -1e-10, "PointCirclePort starts penetrating: check pose, R and inside");
 equation
