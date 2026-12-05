@@ -276,4 +276,25 @@ package ContactStage1 "Stage 1 frictionless contact benchmarks for UnilateralSto
     connect(floorPort.point, b2.frame_a);
     connect(floorPort.normal, floorLaw.flange);
   end D1Atwood;
+  model StartCheck1D "contactStart = true must be refused unless the start is closed and stationary (Sol's admission cases)"
+    parameter SI.Position s0 = 1e-3 "start gap";
+    parameter SI.Velocity v0 = 0 "start gap rate";
+    T.Components.Mass mass(m = 1, s(start = s0, fixed = true), v(start = v0, fixed = true));
+    T.Sources.ConstantForce weight(f_constant = -9.81, useSupport = false);
+    SM.UnilateralStop1D law(contactStart = true);
+  equation
+    connect(weight.flange, mass.flange_a);
+    connect(mass.flange_b, law.flange);
+  end StartCheck1D;
+
+  model Creep1D "A free contact loaded inward too gently to count as an impact must still close within gTol (Sol's creep case)"
+    parameter SI.Force F = -0.5e-6;
+    T.Components.Mass mass(m = 1, s(start = 0, fixed = true), v(start = 0, fixed = true));
+    T.Sources.ConstantForce load(f_constant = F, useSupport = false);
+    SM.UnilateralStop1D law;
+  equation
+    connect(load.flange, mass.flange_a);
+    connect(mass.flange_b, law.flange);
+  end Creep1D;
+
 end ContactStage1;

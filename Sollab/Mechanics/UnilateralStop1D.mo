@@ -9,6 +9,7 @@ model UnilateralStop1D "Ideal unilateral contact law on a 1-D gap flange: sustai
   parameter Real w0(unit = "1/s") = 20 "Drift stabilisation rate of the sustained gap";
   parameter SI.Velocity vEps = 1e-6 "Closing-speed dead band";
   parameter SI.Acceleration aEps = 1e-6 "Inward-acceleration dead band for resting closure (above drift-stabilisation residue)";
+  parameter SI.Length gTol = 1e-9 "Gap tolerance: start-in-contact admission and the penetration budget of a slowly closing free contact";
   parameter SI.Force NTol = 1e-10 "Tension tolerance for release (keep below PlanarRope.zeroTensionTol)";
   SI.Position gap = flange.s;
   SI.Velocity gapRate = der(gap);
@@ -24,10 +25,11 @@ protected
   discrete Real eEff(start = 0, fixed = true);
   Real eCand = if -gapRate < vRest then 0 else e "Restitution an arrival would get";
   Boolean arrive = pre(mode) == 0 and gap < 0 and gapRate < -vEps and gapAcc < -(1 + eCand)*gapRate/tau;
-  Boolean rest = pre(mode) == 0 and gap < 0 and abs(gapRate) <= vEps and gapAcc < -aEps;
+  Boolean rest = pre(mode) == 0 and abs(gapRate) <= vEps and (gap < 0 and gapAcc < -aEps or gap < pre(gRef) - gTol) "closing at rest, or creeping inward past the gap budget";
   Boolean release = pre(mode) <> 0 and N < -NTol;
   Boolean pulseEnd = pre(mode) == 2 and time > pre(tEnd);
 initial equation
+  assert(not contactStart or abs(gap) <= gTol and abs(gapRate) <= vEps, "UnilateralStop1D: contactStart needs a closed (|gap| <= gTol), stationary (|gap rate| <= vEps) start; start it free (contactStart = false)");
   assert(not contactStart or N >= -NTol, "UnilateralStop1D starts in contact under tension: start it free (contactStart = false)");
 equation
   // The same equation count in every mode: the law fixes either the gap acceleration or the force.
@@ -69,12 +71,17 @@ equation
   annotation (Documentation(info = "<html>
 <p>Rigid unilateral contact on any Sollab contact port's <code>normal</code> flange (or a <code>PlanarRope</code> length port).
 No contact stiffness. In sustained contact the gap acceleration is constrained (with drift stabilisation <code>w0</code>),
-so the contact force is computed by the model and the contact releases exactly when it reaches zero.</p>
+so the contact force is computed by the model; the contact releases when it falls below -<code>NTol</code> (keep
+<code>NTol</code> below a connected rope's <code>zeroTensionTol</code>). A start in contact (<code>contactStart</code>) must be closed,
+stationary and compressive, or the run stops at initialisation. A free contact that creeps inward too slowly to count as an
+impact is closed once it penetrates <code>gTol</code>.</p>
 <p>An arriving contact gets an impact phase of duration <code>tau</code> with a constant gap acceleration that turns the gap rate
 from v<sup>-</sup> into -e&middot;v<sup>-</sup>. The model's own equations carry the impulse through whatever mechanism is
-attached. The rate ratio is exact; position and impulse carry an O(<code>tau</code>) error (exit gap (1-e)/2&middot;v<sup>-</sup>&middot;tau),
-so check <code>tau</code>/10 when an impact result matters. A contact pulled in tension during the impact drops out, so a coupled
-contact that should separate does.</p>
+attached. A completed impact meets the target rate ratio; arrivals slower than <code>vRest</code> are captured plastically.
+Position and impulse carry an O(<code>tau</code>) error (exit gap (1-e)/2&middot;v<sup>-</sup>&middot;tau relative to impact onset;
+after a plastic capture this offset is kept as the contact reference), so size <code>tau</code> on the most demanding observable and
+check <code>tau</code>/10 when an impact result matters. A contact pulled in tension during the impact drops out, so a coupled
+contact that should separate does. <code>work</code> includes the (small) drift-stabilisation work.</p>
 <p>Outside this law's scope: statically indeterminate contact sets (the rigid split is arbitrary), impacts on one body that
 overlap within <code>tau</code>, Painlev&eacute; situations. Use compliance (MSL <code>ElastoGap</code>) or the exact
 impulse tools there.</p>

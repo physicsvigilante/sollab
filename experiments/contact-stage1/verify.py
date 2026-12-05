@@ -48,6 +48,8 @@ def main(out):
             "ContactStage1.NegativeStart",
             "ContactStage1.QuinticRelease",
             "ContactStage1.CartBobCatch",
+            "ContactStage1.StartCheck1D",
+            "ContactStage1.Creep1D",
         ],
         [MO], out=out / "short", stop=1.4, intervals=2800, tol=1e-10,
     )
@@ -87,6 +89,10 @@ def main(out):
     assert int(rb.data["law.mode"][-1]) == 1, "ball did not settle into sustained rest"
     dE_total = float(rb.data["E"][-1] - rb.data["E"][0])
     close(f"e=0.6 settled in {n_imp} impacts: law.work vs dE", rb.data["law.work"][-1], dE_total, 1e-4)
+    i_rest = int(np.nonzero(rb.data["law.mode"] == 1)[0][0])
+    assert np.all(rb.data["law.mode"][i_rest:] == 1) and int(rb.data["law.nImpacts"][i_rest]) == n_imp, "new impact after capture"
+    assert float(np.min(rb.data["port.gap"][i_rest:])) >= -1e-4, "resting gap exceeded the O(tau) offset budget"
+    print(f"  at rest from t={rb.time[i_rest]:.3f}s: no further impacts, resting gap {float(rb.data['port.gap'][-1]):+.2e} m (signed)")
 
     gap_exits, dE_errs = [], []
     v_hit = math.sqrt(2.0 * 9.81 * 1.0)
@@ -139,7 +145,9 @@ def main(out):
     ip1 = int(np.searchsorted(rs1.time, 0.001))
     close("u-=(-1,-0.1): J = (1, 0)", [rs1.data["J1"][ip1], rs1.data["J2"][ip1]], [1.0, 0.0], 2e-3)
     close("u-=(-1,-0.1): u+ = (0, +0.7)", [rs1.data["c1.gapRate"][ip1], rs1.data["c2.gapRate"][ip1]], [0.0, 0.7], 2e-3)
-    print(f"  diagnostic nImpacts on dropped contact c2: c1={int(rs1.data['c1.nImpacts'][ip1])}, c2={int(rs1.data['c2.nImpacts'][ip1])}")
+    assert int(rs1.data["c2.mode"][-1]) == 0 and int(rs1.data["c2.nImpacts"][-1]) == 0, "dropped contact c2 must end free with no completed impact"
+    assert int(rs1.data["c1.nImpacts"][-1]) == 1, "c1 must complete exactly one impact"
+    print("  dropped contact c2 ends free with 0 completed impacts; c1 completes 1")
 
     rs2 = nb_short.run("sol_both", model="ContactStage1.SolCoupledPlastic",
                        params=dict(y0=9.5e-5, phi0=-0.5e-5, vy0=-0.95, w0=0.05),
@@ -156,6 +164,15 @@ def main(out):
         f"expected tension refusal, got rc={rn.returncode}, N0={rn.data.get('law.N', [float('nan')])[0]:.4f}"
     )
     print(f"  refused loudly as expected (rc={rn.returncode})")
+    for tag, params in (("open_gap", dict(s0=1e-3, v0=0.0)), ("opening_rate", dict(s0=0.0, v0=0.1))):
+        rc = nb_short.run(f"start_{tag}", model="ContactStage1.StartCheck1D", params=params,
+                          observables=("law.mode",), allow_fail=True)
+        assert rc.returncode != 0 and "contactStart needs a closed" in rc.log, f"{tag}: inadmissible contact start was accepted"
+        print(f"  {tag}: inadmissible contact start refused (rc={rc.returncode})")
+    rcp = nb_short.run("creep", model="ContactStage1.Creep1D", observables=("law.mode", "law.gap", "law.N"))
+    assert int(rcp.data["law.mode"][-1]) == 1, "gently loaded contact never closed"
+    assert float(np.min(rcp.data["law.gap"])) >= -2e-9, f"creep penetration {float(np.min(rcp.data['law.gap'])):.2e} m exceeds gTol"
+    close("creep: sustained force equals the 0.5 uN load", rcp.data["law.N"][-1], 0.5e-6, 1e-9)
 
     # 8. k=3 quintic taut-to-slack release via PlanarRope length port + UnilateralStop1D
     print("\n8. QuinticRelease (k=3 release via PlanarRope length port + UnilateralStop1D)")
