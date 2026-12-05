@@ -4,9 +4,11 @@ Exact chain: slack rise -> projection over (string, table under B): the
 string captures and B leaves the table -> taut coast at zero tension (a
 persistent attachment at zero multiplier, carried by allowZeroTension) ->
 B lands: projection keeps the table and the string slackens -> A falls slack
-and lands. The compliant run is the planted unloaded-capture control: its
-near-plastic rebound leaves the string slack during the coast, so its A
-landing speed is reported against the exact answer, not certified.
+and lands. The compliant run is the residual-restitution control: ElastoGap
+at a fixed damping ratio beta keeps a restitution e ~ 1/(sqrt(2) beta) under
+stiffness refinement; at beta = 50 the rebound leaves the string slack during
+the coast, so its A landing speed is reported against the exact answer, not
+certified (the error scales with 1/beta, not with 1/c).
 
 Usage: python verify_d3.py [out_dir]   (SOLLAB_OMHOME selects the runtime)
 """
@@ -111,7 +113,7 @@ def exact_chain(out, ref):
 
 
 def compliant(out, ref):
-    print("Compliant single run (unloaded-capture control: A landing speed reported, not certified)")
+    print("Compliant single run (residual-restitution control at beta = 50: A landing speed reported, not certified)")
     nb = build_models("RopePort.D3Compliant", [MO], out=out / "compliant", stop=3.5, intervals=35000)
     rows = []
     for c in (1e6, 1e7, 1e8):

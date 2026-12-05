@@ -121,7 +121,8 @@ def operating_point(model, params, observables=(), must_be_zero=(), log_check=Tr
     """Run serially per model, resetting overrides to the open_model baseline before applying params.
 
     tension_free names ropes (instance paths) whose length port is a probe row: their geometric
-    reserves are still required and tension may be zero, but compression below -1e-9 N is refused.
+    reserves are still required and tension may be zero, but compression beyond the rope's own
+    zeroTensionTol is refused. The reported tension margin is the true tension.
     """
     mat = model.getWorkDirectory() / f"point-{uuid4().hex}.mat"
     baseline = getattr(model, "_sollab_baseline", None)
@@ -179,6 +180,14 @@ def operating_point(model, params, observables=(), must_be_zero=(), log_check=Tr
             wraps = [n for n in available if n.startswith(prefix + "wrap[")]
             ropes[prefix] = spans, wraps
             required.extend([marker, prefix+"minWrap", prefix+"T", *spans, *wraps])
+    unknown = set(tension_free) - {p[:-1] for p in ropes}
+    if unknown:
+        raise ValueError(f"tension_free names no rope in the model: {sorted(unknown)}")
+    flags = ("useLengthPort", "allowZeroTension")
+    for prefix in ropes:
+        if prefix[:-1] in tension_free:
+            required.append(prefix + "zeroTensionTol")
+            required.extend(prefix + f for f in flags if prefix + f in available)
     names = list(dict.fromkeys(required))
     row = dict(zip(names, model.getSolutions(names, resultfile=mat)[:, 0], strict=True))
     if not np.all(np.isfinite(list(row.values()))):
@@ -186,20 +195,23 @@ def operating_point(model, params, observables=(), must_be_zero=(), log_check=Tr
     x0 = np.ravel(result.x0)
     np.testing.assert_allclose([row[n] for n in states], x0, atol=2e-7, rtol=1e-7)
     np.testing.assert_allclose([row["time"], *(row[n] for n in must_be_zero)], 0, atol=2e-7)
-    unknown = set(tension_free) - {p[:-1] for p in ropes}
-    if unknown:
-        raise ValueError(f"tension_free names no rope in the model: {sorted(unknown)}")
     margins = {}
     for prefix, (spans, wraps) in ropes.items():
         span = min(row[n] for n in spans) - row[prefix+"minLegLength"]
         # A probe rope's length port carries the effort input: zero tension is expected, compression is not.
-        tension = row[prefix+"T"] + 1e-9 if prefix[:-1] in tension_free else row[prefix+"T"]
-        reserve = dict(span=span, tension=tension)
+        free = prefix[:-1] in tension_free
+        reserve = dict(span=span, tension=row[prefix+"T"])
+        if free:
+            present = [f for f in flags if prefix + f in row]
+            if present and not any(row[prefix + f] for f in present):
+                raise ValueError(f"tension_free rope {prefix[:-1]} has neither useLengthPort nor allowZeroTension")
+            if row[prefix+"T"] < -row[prefix+"zeroTensionTol"]:
+                raise ValueError(f"{prefix} probe rope is compressive: T={row[prefix+'T']} N")
         if len(spans) != len(wraps) + 1:
             raise ValueError(f"Incomplete rope geometry: {prefix}")
         if wraps:
             reserve["wrap"] = min(min(row[n], 2*np.pi-row[n]) for n in wraps) - row[prefix+"minWrap"]
-        if min(reserve.values()) <= 0:
+        if min(v for k, v in reserve.items() if not (free and k == "tension")) <= 0:
             raise ValueError(f"{prefix} outside taut smooth domain: {reserve}")
         margins[prefix[:-1]] = reserve
     inputs, outputs = list(result.inputVars), list(result.outputVars)

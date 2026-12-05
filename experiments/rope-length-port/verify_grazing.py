@@ -6,7 +6,11 @@ otherwise. Amendment (2026-12-05, after the first dual-runtime run): the
 preregistered "taut if slack <= 0 throughout" flipped between runtimes on
 solver noise at the 1e-11..1e-9 m level for the just-below launch (1.27.1:
 -1.2e-11, taut; 1.28-dev: +4.1e-9, unresolved). A taut verdict now needs a
-resolution band too, on tension.
+resolution band too, on tension. The tension band also covers the elastic
+string's radial ringing near the top (Neon's review): about +-2.8 mN at
+c = 1e7 and tolerance 1e-10, mostly integration error (+-0.5 mN at 1e-12);
+about +-1.5 mN is physical at c = 1e6. EPS and T_RES are qualified at
+c = 1e7, tolerance 1e-10, not for other stiffnesses.
 Rigid predictions (L = g = 1 units, launch v^2 = 5 - delta): release at
 cos(theta) = -1 + delta/3, outgoing speed u with u^2 = (1 - delta/3)(2 delta/3 - delta^2/9),
 maximum clearance 3.375 u^4 L and opening duration 4u sqrt(L/g).
@@ -49,7 +53,7 @@ def main():
     expected = {1e-6: "unresolved", 0.05: "slack", -0.05: "taut"}
     for delta, want in expected.items():
         v0 = np.sqrt((5 - delta) * G * L)
-        stretch = (G + v0**2 / L) / 1e7          # start at the static stretch m (g + v^2/L) / c: no radial ringing
+        stretch = (G + v0**2 / L) / 1e7          # start at the static stretch m (g + v^2/L) / c: no large initial radial transient (small ringing remains)
         run = nb.run(f"delta{delta:+g}", params=dict(vx0=v0, y0=-(L + stretch)), observables=("rope.slack", "railY.s", "rope.T"))
         slack = run.data["rope.slack"]
         verdict = classify(slack, run.data["rope.T"])

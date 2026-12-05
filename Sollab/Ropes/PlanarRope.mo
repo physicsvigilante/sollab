@@ -70,7 +70,7 @@ model PlanarRope
   parameter SI.Length clearanceTol(min = 0) = 1e-6
     "Geometric grazing tolerance for same-plane pulley disk separation and nonincident span clearance";
   parameter SI.Force zeroTensionTol(min = 0, max = 1e-3) = 1e-9
-    "Numerical zero-tension tolerance on T >= -zeroTensionTol when allowZeroTension = true (never permits physical compression)";
+    "Numerical zero-tension tolerance on T >= -zeroTensionTol when allowZeroTension or useLengthPort is true (never permits physical compression)";
   parameter SI.Radius ropeRadius(min = 1e-4) = 0.015
     "Visual rope cylinder radius (visualization only)";
   parameter SI.Length sheaveThickness(min = 1e-4) = 0.06
@@ -219,12 +219,14 @@ initial equation
   end if;
   assert(L0 > 0, "PlanarRope: inferred or prescribed rope length L0 must be positive");
   if checkTaut then
+    if useLengthPort or allowZeroTension then
+      assert(zeroTensionTol >= 0 and zeroTensionTol <= 1e-3,
+        "PlanarRope: zeroTensionTol must lie in [0, 1e-3] N");
+    end if;
     if useLengthPort then
       assert(T >= -zeroTensionTol,
         "PlanarRope: initial length-port tension is compressive (T=" + String(T) + " N)");
     elseif allowZeroTension then
-      assert(zeroTensionTol >= 0 and zeroTensionTol <= 1e-3,
-        "PlanarRope: zeroTensionTol must lie in [0, 1e-3] N");
       assert(T >= -zeroTensionTol,
         "PlanarRope: initial rope tension is compressive (T=" + String(T)
         + " N < -zeroTensionTol=" + String(-zeroTensionTol) + " N)");
@@ -413,6 +415,9 @@ equation
     slack = 0;
     datum.s = 0;
     slackPort.s = 0;
+    // Structural guard: a law attached while the port is off would otherwise sit at zero stretch and zero force.
+    assert(cardinality(datum) == 0 and cardinality(slackPort) == 0,
+      "PlanarRope: datum/slackPort are connected but useLengthPort = false (set useLengthPort = true to attach a length law)");
     assert(abs(datum.f) + abs(slackPort.f) <= 0,
       "PlanarRope: datum/slackPort carry force but useLengthPort = false (set useLengthPort = true to attach a length law)");
   end if;

@@ -28,10 +28,12 @@ def test_duplicate_supports_are_one_jump_with_an_undecided_row():
     np.testing.assert_allclose(out.u_plus, [0, 0])
 
 
-def test_dependent_rows_give_unique_rates_but_no_impulse_split():
+def test_dependent_rows_give_unique_rates_and_energy_but_no_impulse_split():
     out = plastic_projection(np.ones((2, 2)), [-1.0, -1.0], **TOL)
     np.testing.assert_allclose(out.u_plus, [0, 0], atol=1e-12)
-    assert out.J is None and not out.identifiable and out.delta_k is None
+    assert out.J is None and not out.identifiable
+    # 1/2 u_minus.J = -1/2 J'WJ is the same for every optimal split.
+    np.testing.assert_allclose(out.delta_k, -0.5, rtol=1e-12)
 
 
 def test_restitution_is_refused_and_its_opening_row_counterexample_penetrates():
@@ -61,8 +63,61 @@ def test_moving_reference_withholds_the_energy_interpretation():
     ([[1.0, 0.2], [0.0, 1.0]], [-1, -1], "not symmetric"),
     ([[1.0, 0.0], [0.0, -1.0]], [-1, -1], "positive semidefinite"),
     (np.eye(4), [-1] * 4, "limited to"),
-    ([[0.0]], [-1.0], "No admissible"),
+    ([[0.0]], [-1.0], "outside range"),
+    ([[1.0, 1.0], [1.0, 1.0]], [-1.0, -2.0], "outside range"),
 ])
 def test_refusals(W, u, message):
     with pytest.raises(ValueError, match=message):
         plastic_projection(W, u, **TOL)
+
+
+def test_zero_mobility_row_with_moving_reference_has_no_successor():
+    with pytest.raises(ValueError, match="No admissible"):
+        plastic_projection([[0.0]], [-1.0], stationary_references=False, **TOL)
+
+
+def test_small_negative_impulse_does_not_spawn_a_second_successor():
+    # Review F1: well-conditioned SPD W with ||W|| impulse_tol > velocity_tol. The two-row support
+    # solves to J_1 = -6.7e-11; admitting it unclamped gave a spurious successor and a false refusal.
+    W = np.array([[100.0, 50.0], [50.0, 100.0]])
+    out = plastic_projection(W, [-1.0, -0.5 + 5e-9], **TOL)
+    assert out.active == ["row0"] and out.released == ["row1"] and out.identifiable
+    np.testing.assert_allclose(out.J, [0.01, 0], atol=1e-15)
+    np.testing.assert_allclose(out.u_plus, [0, 5e-9], atol=1e-15)
+
+
+@pytest.mark.parametrize("W, u, J", [
+    (np.block([[np.ones((2, 2)), np.zeros((2, 1))], [np.zeros((1, 2)), np.ones((1, 1))]]), [0, 0, -1], [0, 0, 1]),
+    (np.ones((2, 2)), [0.0, 0.0], [0, 0]),
+    (np.array([[1, 1, 1], [1, 1, 1], [1, 1, 2.0]]), [-1, -1, -2], [0, 0, 1]),
+])
+def test_dependent_zero_impulse_rows_keep_a_unique_impulse(W, u, J):
+    # Review F4(d): ker(W_CC) offers no redistribution that keeps J >= 0 at the zero-impulse rows.
+    out = plastic_projection(W, u, **TOL)
+    assert out.identifiable
+    np.testing.assert_allclose(out.J, J, atol=1e-12)
+
+
+@pytest.mark.parametrize("W, u", [
+    ([[1.0, -1.0], [-1.0, 1.0]], [-1.0, 1.0]),   # opposite stops: J = (1 + t, t)
+    ([[1.0, 0.0], [0.0, 0.0]], [-1.0, 0.0]),     # zero-mobility row at rest: any J_1 >= 0
+])
+def test_genuine_impulse_ambiguity_is_withheld(W, u):
+    out = plastic_projection(W, u, **TOL)
+    assert out.J is None and not out.identifiable
+
+
+def test_symmetry_tolerance_is_separate_from_rank_tolerance():
+    W = [[1.0, 0.501], [0.5, 1.0]]
+    with pytest.raises(ValueError, match="not symmetric"):
+        plastic_projection(W, [-1.0, -1.0], rank_rtol=1e-2, **TOL)
+
+
+def test_multiscale_rows_are_resolved_when_declared():
+    # Review F4(a): rows of very different mobility are equilibrated before the rank test; a row below
+    # rank_rtol * max|W| is zero-mobility at the declared resolution.
+    out = plastic_projection(np.diag([1.0, 1e-10]), [0.0, -1.0], rank_rtol=1e-12, velocity_tol=1e-10,
+                             impulse_tol=1e-3)
+    np.testing.assert_allclose(out.J, [0, 1e10], rtol=1e-12)
+    with pytest.raises(ValueError, match="outside range"):
+        plastic_projection(np.diag([1.0, 1e-10]), [0.0, -1.0], **TOL)

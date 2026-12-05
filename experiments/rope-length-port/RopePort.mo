@@ -430,17 +430,19 @@ package RopePort "Rope length port development problems (2026-12-05 milestone)"
     parameter SI.Length h = 0.5 "Half-distance PQ";
     parameter SI.Angle theta = pi/6 "String angle to the vertical";
     parameter SI.Force F = 20 "Push on the frame";
+    parameter SI.Position xFrame0 = 0 "Initial frame position on its slide";
     inner PM.PlanarWorld planarWorld(constantGravity = {0, -g}, enableAnimation = false);
     PM.Parts.Fixed ground;
-    PM.Joints.Prismatic slide(r = {1, 0}, useFlange = true, s(start = 0, fixed = true), v(start = 0, fixed = true), animate = false);
+    PM.Joints.Prismatic slide(r = {1, 0}, useFlange = true, s(start = xFrame0, fixed = true), v(start = 0, fixed = true), animate = false);
     PM.Parts.Body frame(m = M, I = 1, animate = false) "Frame (translation only on its slide)";
     PM.Parts.FixedTranslation toP(r = {0, h}, animate = false);
     PM.Parts.FixedTranslation toQ(r = {0, -h}, animate = false);
     PM.Joints.Prismatic blockX(r = {1, 0}, s(start = -h*tan(theta)), animate = false);
     PM.Joints.Prismatic blockY(r = {0, 1}, s(start = 0), animate = false);
-    PM.Parts.Body payload(m = m, I = 0, r(start = {-h*tan(theta), 0}), animate = false)
+    PM.Parts.Body payload(m = m, I = 0, r(start = {xFrame0 - h*tan(theta), 0}), animate = false)
       "Point block: orientation held by its rails. Body's default r(start = {0, 0}) is the symmetric point between
-       the two string-length roots; the start here agrees with blockX and selects the root behind the push";
+       the two string-length roots; r is in world coordinates, so the start follows the frame and agrees with
+       blockX, selecting the root behind the push";
     Modelica.Mechanics.Translational.Sources.ConstantForce push(f_constant = F);
   end FrameBase;
 

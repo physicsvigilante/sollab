@@ -4,8 +4,9 @@ A static active-set question solved as a force problem with the existing
 locate tool, not an impulse projection. Exact: both strings ideal; the lower
 string's signed multiplier T2 at t = 0 changes sign at the threshold. The two
 string lengths fix the block at two mirror-image roots; FrameBase gives the
-block a start position behind the push, and a mirrored initialization is
-reported and the exact route withheld. A runtime whose index reduction refuses
+block a world start position behind the push that follows the frame's
+initial position, and every exact evaluation (including two off-origin frame
+starts) refuses a mirrored initialization. A runtime whose index reduction refuses
 the structure is reported and the verifier exits 2 rather than passing.
 Compliant: ElastoGap on both string length ports in one run; below the
 threshold the lower string opens and the block swings against it
@@ -50,25 +51,25 @@ def main():
     if nb is None:
         blocked.append("D4Ideal")
     else:
-        def ideal(F):
-            run = nb.run(f"ideal-{F:.12g}", params=dict(F=F), observables=("lower.T", "upper.T", "blockX.s"))
-            return SimpleNamespace(run=run, T2=run.data["lower.T"][0], x=run.data["blockX.s"][0])
+        class MirroredRoot(Exception):
+            pass
 
-        probe = ideal(10.0)
-        if probe.x > 0:
-            # Two string lengths fix the block at either intersection of two circles; the start guess
-            # x = -h tan(theta) did not select the left root. Without a certified initial-root selector the
-            # multiplier route answers the mirrored configuration, so it is reported and not used.
-            print(f"  ideal two-string pin: initialization chose the mirrored root (block at x = {probe.x:+.6f} m); "
-                  "exact multiplier route not used")
-            blocked.append("D4Ideal (mirrored initial root)")
-        else:
-            for F in (10.0, 30.0):
-                a = F / (M + MB)
-                t2 = 0.5 * (MB * a / np.sin(THETA) - MB * G / np.cos(THETA))
-                close(f"lower-string multiplier at F={F}", ideal(F).T2, t2, 1e-9)
-            exact = locate(ideal, 10.0, 30.0, expect_low=lambda r: r.T2 < 0, expect_high=lambda r: r.T2 > 0, tol=1e-6)
-            close("exact threshold (multiplier sign)", exact.midpoint, f_min, 1e-6)
+        def ideal(F, x_frame=0.0):
+            run = nb.run(f"ideal-{F:.12g}-{x_frame:g}", params=dict(F=F, xFrame0=x_frame),
+                         observables=("lower.T", "upper.T", "blockX.s"))
+            x = run.data["blockX.s"][0]
+            if x > 0:
+                # Two string lengths fix the block at either intersection of two circles. The multiplier of
+                # the mirrored configuration answers a different problem, so every evaluation is checked.
+                raise MirroredRoot(f"initialization chose the mirrored root (block at x = {x:+.6f} m)")
+            return SimpleNamespace(run=run, T2=run.data["lower.T"][0], x=x)
+
+        for F, x_frame in ((10.0, 0.0), (30.0, 0.0), (10.0, -0.6), (30.0, 0.6)):
+            a = F / (M + MB)
+            t2 = 0.5 * (MB * a / np.sin(THETA) - MB * G / np.cos(THETA))
+            close(f"lower-string multiplier at F={F}, frame start {x_frame:+g} m", ideal(F, x_frame).T2, t2, 1e-9)
+        exact = locate(ideal, 10.0, 30.0, expect_low=lambda r: r.T2 < 0, expect_high=lambda r: r.T2 > 0, tol=1e-6)
+        close("exact threshold (multiplier sign)", exact.midpoint, f_min, 1e-6)
 
     nc = build("RopePort.D4Compliant", "compliant", stop=3.0, intervals=3000)
     if nc is None:
