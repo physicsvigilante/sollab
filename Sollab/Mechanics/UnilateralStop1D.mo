@@ -2,9 +2,10 @@ within Sollab.Mechanics;
 model UnilateralStop1D "Ideal unilateral contact law on a 1-D gap flange: sustained contact, release at zero force, restitution impact"
   import SI = Modelica.Units.SI;
   Modelica.Mechanics.Translational.Interfaces.Flange_a flange "Connect to a contact port's normal flange (s = gap >= 0)";
-  parameter Real e(min = 0, max = 1) = 0 "Coefficient of restitution (Newton, on the gap rate)";
+  parameter Real e(min = 0, max = 1) = 0 "Coefficient of restitution (energetic, Stronge: rebound work = e^2 x compression work; equals Newton's ratio on the gap rate for frictionless impacts)";
+  parameter Boolean frictionInImpact = false "= true: fn carries the normal force through impacts too, so a friction element on the tangent flange acts during the impulse (rough impact)";
   parameter Boolean contactStart = false "= true: start in sustained contact (the start pose must have gap = 0 and zero gap rate)";
-  parameter SI.Time tau = 1e-5 "Impact duration: time resolution of the regularised impact (O(tau) position error)";
+  parameter SI.Time tau = 1e-5 "Impact duration of a frictionless impact: time resolution of the regularised impact (O(tau) position error)";
   parameter SI.Velocity vRest = 1e-3 "Arrival speeds below this are captured plastically (ends bounce sequences)";
   parameter Real w0(unit = "1/s") = 20 "Drift stabilisation rate of the sustained gap";
   parameter SI.Velocity vEps = 1e-6 "Closing-speed dead band";
@@ -15,20 +16,24 @@ model UnilateralStop1D "Ideal unilateral contact law on a 1-D gap flange: sustai
   SI.Velocity gapRate = der(gap);
   SI.Acceleration gapAcc = der(gapRate);
   SI.Force N = -flange.f "Compressive contact force (>= 0)";
-  Modelica.Blocks.Interfaces.RealOutput fn(unit = "N") = if pre(mode) == 1 then N else 0 "Normal force during sustained contact, zero in flight and during impacts: drives a friction element (e.g. MSL Brake f_normalized with fn_max = 1)";
+  Modelica.Blocks.Interfaces.RealOutput fn(unit = "N") = if pre(mode) == 1 or frictionInImpact and pre(mode) == 2 then N else 0 "Normal force for a friction element (e.g. MSL Brake f_normalized with fn_max = 1): sustained contact, and impacts when frictionInImpact; zero in flight";
   Integer mode(start = if contactStart then 1 else 0, fixed = true) "0 free, 1 sustained contact, 2 impact";
   Integer nImpacts(start = 0, fixed = true) "Completed impacts";
   SI.Energy work(start = 0, fixed = true) "Work done by the contact force on the bodies (negative = dissipated)";
+  discrete SI.Energy Wc(start = 0, fixed = true) "Normal work of the last impact's compression phase (<= 0)";
+  discrete Boolean restitution(start = false, fixed = true) "Impact is in its restitution phase";
 protected
   discrete SI.Acceleration aImp(start = 0, fixed = true);
-  discrete SI.Time tEnd(start = -1, fixed = true);
   discrete SI.Position gRef(start = 0, fixed = true);
   discrete Real eEff(start = 0, fixed = true);
+  discrete SI.Energy W0(start = 0, fixed = true) "work at impact onset";
+  discrete Boolean unresolved(start = false, fixed = true);
   Real eCand = if -gapRate < vRest then 0 else e "Restitution an arrival would get";
   Boolean arrive = pre(mode) == 0 and gap < 0 and gapRate < -vEps and gapAcc < -(1 + eCand)*gapRate/tau;
   Boolean rest = pre(mode) == 0 and abs(gapRate) <= vEps and (gap < 0 and gapAcc < -aEps or gap < pre(gRef) - gTol) "closing at rest, or creeping inward past the gap budget";
   Boolean release = pre(mode) <> 0 and N < -NTol;
-  Boolean pulseEnd = pre(mode) == 2 and time > pre(tEnd);
+  Boolean compEnd = pre(mode) == 2 and not pre(restitution) and gapRate >= 0;
+  Boolean restEnd = pre(mode) == 2 and pre(restitution) and work - pre(W0) - pre(Wc) >= -pre(eEff)^2*pre(Wc) "rebound work reached e^2 x compression work";
 initial equation
   assert(not contactStart or abs(gap) <= gTol and abs(gapRate) <= vEps, "UnilateralStop1D: contactStart needs a closed (|gap| <= gTol), stationary (|gap rate| <= vEps) start; start it free (contactStart = false)");
   assert(not contactStart or N >= -NTol, "UnilateralStop1D starts in contact under tension: start it free (contactStart = false)");
@@ -38,35 +43,26 @@ equation
       elseif pre(mode) == 2 then gapAcc - pre(aImp)
       else N;
   der(work) = N*gapRate;
-  when {arrive, rest, release, pulseEnd} then
+  assert(not unresolved, "UnilateralStop1D: a rough impact lost compression (N < -NTol) during the impulse - unresolved coupled or Painleve impact, outside this law's scope");
+  when {arrive, rest, release, compEnd, restEnd} then
     if arrive then
-      eEff = eCand;
-      mode = 2;
-      aImp = -(1 + eEff)*gapRate/tau;
-      tEnd = time + tau;
-      gRef = pre(gRef);
-      nImpacts = pre(nImpacts);
+      eEff = eCand; mode = 2; aImp = -(1 + eEff)*gapRate/tau; W0 = work; Wc = 0; restitution = false;
+      gRef = pre(gRef); nImpacts = pre(nImpacts); unresolved = pre(unresolved);
     elseif rest then
-      eEff = 0;
-      mode = 1;
-      aImp = 0;
-      tEnd = pre(tEnd);
-      gRef = gap;
-      nImpacts = pre(nImpacts);
+      eEff = 0; mode = 1; aImp = 0; W0 = pre(W0); Wc = pre(Wc); restitution = false;
+      gRef = gap; nImpacts = pre(nImpacts); unresolved = pre(unresolved);
     elseif release then
-      eEff = pre(eEff);
-      mode = 0;
-      aImp = 0;
-      tEnd = pre(tEnd);
-      gRef = pre(gRef);
-      nImpacts = pre(nImpacts);
+      eEff = pre(eEff); mode = 0; aImp = 0; W0 = pre(W0); Wc = pre(Wc); restitution = false;
+      gRef = pre(gRef); nImpacts = pre(nImpacts); unresolved = pre(unresolved) or frictionInImpact and pre(mode) == 2;
+    elseif compEnd then
+      // Compression ended: latch its work; plastic impacts end here, others rebound until the energetic target
+      eEff = pre(eEff); W0 = pre(W0); Wc = work - pre(W0); unresolved = pre(unresolved);
+      mode = if pre(eEff) > 0 then 2 else 1; aImp = if pre(eEff) > 0 then pre(aImp) else 0;
+      restitution = pre(eEff) > 0; gRef = if pre(eEff) > 0 then pre(gRef) else gap;
+      nImpacts = if pre(eEff) > 0 then pre(nImpacts) else pre(nImpacts) + 1;
     else
-      eEff = pre(eEff);
-      mode = if pre(eEff) > 0 then 0 else 1;
-      aImp = 0;
-      tEnd = pre(tEnd);
-      gRef = gap;
-      nImpacts = pre(nImpacts) + 1;
+      eEff = pre(eEff); mode = 0; aImp = 0; W0 = pre(W0); Wc = pre(Wc); restitution = false;
+      gRef = gap; nImpacts = pre(nImpacts) + 1; unresolved = pre(unresolved);
     end if;
   end when;
   annotation (Icon(graphics = {
@@ -83,8 +79,10 @@ so the contact force is computed by the model; the contact releases when it fall
 <code>NTol</code> below a connected rope's <code>zeroTensionTol</code>). A start in contact (<code>contactStart</code>) must be closed,
 stationary and compressive, or the run stops at initialisation. A free contact that creeps inward too slowly to count as an
 impact is closed once it penetrates <code>gTol</code>.</p>
-<p>An arriving contact gets an impact phase of duration <code>tau</code> with a constant gap acceleration that turns the gap rate
-from v<sup>-</sup> into -e&middot;v<sup>-</sup>. The model's own equations carry the impulse through whatever mechanism is
+<p>An arriving contact gets an impact phase with a constant gap acceleration (sized so a frictionless impact lasts <code>tau</code>).
+Compression ends when the gap rate reaches zero; the rebound ends when the rebound work reaches e<sup>2</sup> times the compression
+work (Stronge's energetic restitution, which never creates energy with friction and equals Newton's v<sup>+</sup> = -e&middot;v<sup>-</sup>
+for frictionless impacts). The model's own equations carry the impulse through whatever mechanism is
 attached. A completed impact meets the target rate ratio; arrivals slower than <code>vRest</code> are captured plastically.
 Position and impulse carry an O(<code>tau</code>) error (exit gap (1-e)/2&middot;v<sup>-</sup>&middot;tau relative to impact onset;
 after a plastic capture this offset is kept as the contact reference), so size <code>tau</code> on the most demanding observable and
@@ -102,6 +100,10 @@ report it unresolved. Friction feeding back into the normal force (Painlev&eacut
 D &gt; 0 for the slip direction; this is a condition of use, checked per mechanism (analytically, or by a frozen-pose effort
 probe). The tested inconsistent rod failed initialisation; a positive-force coexistence case is accepted, so no local check
 replaces it.</p>
+<p><b>Rough impacts</b>: set <code>frictionInImpact = true</code> and use the brake with <code>peak = 1</code> (one friction
+coefficient during the impulse); the brake's stick, slip and slip reversal during the impulse then follow the Darboux-Keller
+impulse path. A rough impact that loses compression during the impulse stops the run with a named message (unresolved coupled or
+Painlev&eacute; impact).</p>
 <p>Outside this law's scope: statically indeterminate contact sets (the rigid split is arbitrary), impacts on one body that
 overlap within <code>tau</code>, Painlev&eacute; situations. Use compliance (MSL <code>ElastoGap</code>) or the exact
 impulse tools there.</p>
