@@ -179,8 +179,11 @@ def build_models(models, sources, *, out=None, prefix="sollab-", stop=1.0, inter
             + "\n".join(dict.fromkeys(auto_inners))
         )
     build_pairs = re.findall(r'\{\s*"([^"]*)"\s*,\s*"([^"]*)"\s*\}', proc.stdout)
+    hint = ("\nHint: OMC reports a reserved Modelica word used as a name (e.g. a component called `block`, "
+            "`model`, `class`, `type`, `record`, `connector`, `function`, `package`, `end`) as \"No viable "
+            "alternative near token: <the type before it>\"; rename it.") if "No viable alternative near token" in log else ""
     assert len(build_pairs) >= len(specs) and all(a and b for a, b in build_pairs[-len(specs):]), (
-        f"buildModel returned empty result(s): {build_pairs[-len(specs):]!r}\n{log}"
+        f"buildModel returned empty result(s): {build_pairs[-len(specs):]!r}\n{log}{hint}"
     )
     for p in prefixes:
         for suffix in (".exe", "_init.xml", "_info.json"):
