@@ -90,16 +90,18 @@ Position and impulse carry an O(<code>tau</code>) error (exit gap (1-e)/2&middot
 after a plastic capture this offset is kept as the contact reference), so size <code>tau</code> on the most demanding observable and
 check <code>tau</code>/10 when an impact result matters. A contact pulled in tension during the impact drops out, so a coupled
 contact that should separate does. <code>work</code> includes the (small) drift-stabilisation work.</p>
-<p><b>Friction and rolling</b> use the MSL Coulomb element on the port's tangential flange, driven by <code>fn</code>
+<p><b>Friction and rolling</b> (mu_k &gt; 0, mu_s &ge; mu_k) use the MSL Coulomb element on the port's tangential flange, driven by <code>fn</code>
 (zero in flight and impacts, so impacts stay frictionless):</p>
 <pre>  Modelica.Mechanics.Translational.Components.Brake brake(mu_pos = [0, 1; 1, 1], cgeo = mu_k, peak = mu_s/mu_k, fn_max = 1);
   connect(port.tangent, brake.flange_a);  connect(law.fn, brake.f_normalized);</pre>
 <p>Stick of the brake on a <code>CircleLinePort</code> is rolling without slip. Read breakaway from <code>brake.locked</code>
 (its <code>mode</code> reports Stuck until slip starts). Where static friction exceeds kinetic friction, a slip-zero can admit
-both sticking and reverse sliding; the brake's state machine then picks one (reverse sliding in the tested case), so state the
-convention when uniqueness matters. Friction feeding back into the normal force (Painlev&eacute;, D &le; 0) is outside scope: an
-inconsistent case stops at initialisation, but a positive-force coexistence case is accepted, so check D &gt; 0 for steep,
-high-friction contacts.</p>
+both sticking and reverse sliding; the brake's state machine selects one (reverse sliding in the tested rotating-beam case).
+That selection is not a uniqueness result: when a question needs the unique continuation, evaluate the alternative branch or
+report it unresolved. Friction feeding back into the normal force (Painlev&eacute;) needs a positive normal mobility margin
+D &gt; 0 for the slip direction; this is a condition of use, checked per mechanism (analytically, or by a frozen-pose effort
+probe). The tested inconsistent rod failed initialisation; a positive-force coexistence case is accepted, so no local check
+replaces it.</p>
 <p>Outside this law's scope: statically indeterminate contact sets (the rigid split is arbitrary), impacts on one body that
 overlap within <code>tau</code>, Painlev&eacute; situations. Use compliance (MSL <code>ElastoGap</code>) or the exact
 impulse tools there.</p>

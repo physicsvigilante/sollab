@@ -11,7 +11,7 @@ Verifies six apparatus covering all Stage 2 requirements:
      1c rotating-face breakaway), all 4 warm-overridden on one binary.
   5. SpringWheelBreakaway: mech_sb Gate 22 transverse breakaway vs grazing tangency.
   6. PainleveRod: regular flank (mu=0.5), jamming loud init failure (mu=2, w0=0),
-     and positive-N coexistence (mu=2, w0=6) demonstrating the local-N scope limit.
+     and positive-N coexistence (mu=2, initial rod spin w0=6) demonstrating the local-N scope limit.
   7. MovingWedgeRopeSpring: mech_sb 8-second multi-body integration benchmark
      (STICK -> SLIDE_NEGATIVE -> RESTICK x2) across PointLinePort + PlanarRope + Brake.
 
@@ -124,6 +124,11 @@ def main(out):
     close("final arrest position x_end", r_osc.data["b.r[1]"][-1], x_want, 1e-6)
     close("final velocity v_end", r_osc.data["b.v[1]"][-1], 0.0, 1e-10)
     assert int(r_osc.data["brake.mode"][-1]) == 0, "oscillator did not end stuck"
+    v = np.asarray(r_osc.data["b.v[1]"])
+    signs = np.sign(v[np.abs(v) > 1e-6])
+    n_rev = int(np.count_nonzero(np.diff(signs) != 0))
+    assert n_rev == 2, f"expected slip-reverse-reverse history (2 velocity sign changes), got {n_rev}"
+    print("  slip history: 3 sliding half-cycles (2 reversals) before arrest")
     close("energy + heat closure", r_osc.data["E"] - r_osc.data["E"][0], 0.0, 1e-6)
 
     # 3. DiskSlipToRoll (CircleLinePort)
@@ -251,8 +256,8 @@ def main(out):
         params=dict(mu=2.0, vt0=-2.0, w0=0.0),
         observables=("law.N",), allow_fail=True,
     )
-    assert r_jam.returncode != 0, "Painleve jamming (D=-0.5, w0=0) must fail loudly at init"
-    print(f"  jamming (mu=2.0, w0=0, D=-0.5): failed loudly at init as expected (rc={r_jam.returncode})")
+    assert r_jam.returncode != 0 and "initial" in r_jam.log.lower() and "time=0" in r_jam.log.replace(" ", ""),         "Painleve jamming (D=-0.5, w0=0) must fail at initialisation (failure witness, not a named refusal)"
+    print(f"  jamming (mu=2.0, w0=0, D=-0.5): failure witness - the tested inconsistent rod failed initialisation (rc={r_jam.returncode})")
 
     # Positive-N coexistence (D=-0.5, w0=6 => a_free = -9.81 + 0.5*sin(pi/4)*36 = +2.9179 > 0, N0 = -a_free/D = +5.8358 > 0)
     r_coex = nb_short.run(
