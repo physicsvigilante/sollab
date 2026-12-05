@@ -1,6 +1,19 @@
 # Rope length port, plastic projection and regime transitions (2026-12-05)
 
-Status: **lab branch, awaiting the owner's publication decision.** The development problems are textbook-style compositions chosen from a private catalogue; this file describes them generically.
+Status: **experimental capability.** It is scientifically verified within the limits below; it did **not** improve authoring in a held-out pilot (see *Scientific capability and ease of authoring*). The development problems are textbook-style compositions chosen from a private catalogue; this file describes them generically.
+
+## Scientific capability and ease of authoring
+
+These are separate claims with separate evidence.
+
+- **Scientific capability (verified).** The port, the plastic projection and the guards reproduce exact phase chains, closed forms and an independent impulse oracle on the development problems, on OMC 1.28-dev and 1.27.1. Neon's independent review and re-check closed all findings. The limits below still apply.
+- **Ease of authoring (not demonstrated).** In a preregistered paired pilot, fresh LLM authors solved eight held-out problems with and without the addition: 13 of 16 sessions ran, and the remaining three were closed without work. The addition failed the gate.
+  - First-attempt correctness was low in both arms (2 of 4 on complete transition pairs each).
+  - Effort fell by only 3% in time and 11% in authored items, against a 25% target.
+  - Only one solution used the port. The others used existing methods: impulse and restart, native brakes, explicit equations.
+  - Within three revisions both arms reached correct physics on every finished transition.
+  - First-attempt failures came mostly from ordinary Modelica and toolchain mistakes (a reserved identifier alone blocked five first builds), not from missing physics.
+  - The result says the capability is available and correct, not that authors find or need it.
 
 ## What was added
 
