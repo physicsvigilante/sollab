@@ -389,6 +389,32 @@ Worked example: [`experiments/catalogue-spool/SpoolOnPlank.mo`](../experiments/c
 
 ## 12. Impacts and contact release
 
+### Contact library: geometry port + one contact law (+ native friction)
+
+Most contact questions need no custom equations. Pick a **geometry port**, connect its `normal` flange to the **contact law**, and, for friction or rolling, its `tangent` flange to an MSL `Brake` driven by the law:
+
+```modelica
+Sollab.Mechanics.PointCirclePort port(R = R, inside = false);   // or PointLinePort, CircleLinePort
+Sollab.Mechanics.UnilateralStop1D law(e = e, contactStart = true);
+Modelica.Mechanics.Translational.Components.Brake brake(
+  mu_pos = [0, 1; 1, 1], cgeo = mu_k, peak = mu_s/mu_k, fn_max = 1);   // omit for frictionless contact
+equation
+  connect(ground.frame, port.circle);  connect(port.point, body.frame_a);
+  connect(port.normal, law.flange);
+  connect(port.tangent, brake.flange_a);  connect(law.fn, brake.f_normalized);
+```
+
+| Port | Geometry |
+|---|---|
+| `PointLinePort` | point on a line carried by a frame (floor, incline, moving wedge, box corner) |
+| `PointCirclePort` | point outside (sphere, peg) or `inside` (loop track, hoop) a circle carried by a frame |
+| `CircleLinePort` | disk on a line carried by a frame; brake stick = rolling without slip, also on moving, turning lines |
+| `PlanarRope(useLengthPort = true)` | rope slack/taut through the same law on its length port |
+
+The law gives sustained contact without stiffness (release exactly when the contact force reaches zero), impacts with energetic (Stronge) restitution `e` over a nominal duration `tau` (check `tau`/10 when an impact result matters), plastic capture of slow arrivals, and loud refusals of inconsistent starts. `frictionInImpact = true` (with `peak = 1`) adds friction during impacts. `R`, `inside`, `e`, `mu_s`, `mu_k` and the geometry stay adjustable without rebuilding. Read contact state from `law.mode`, `law.N`, `brake.locked` and `law.work`.
+
+**Scope:** isolated contacts and non-redundant coupled contacts. Not: statically indeterminate supports (use `ElastoGap` compliance), impacts on one body that overlap in time, Painlevé cases (check D > 0 per mechanism). Where static friction exceeds kinetic, the brake's slip-zero choice is a convention, not a uniqueness result. Worked benchmarks: `experiments/contact-stage1..3`.
+
 **Use the constraints active during the strike to compute the impulse.** An ideal rolling constraint can transmit a ground impulse and couple translation to spin throughout a strike. A finite spring force integrates to zero impulse over an instantaneous reset. Keep its extension continuous and let it accelerate the attached masses during the following motion.
 
 | Situation | Route and author effort | Limits and checks |
