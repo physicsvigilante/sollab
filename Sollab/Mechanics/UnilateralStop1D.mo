@@ -5,7 +5,7 @@ model UnilateralStop1D "Ideal unilateral contact law on a 1-D gap flange: sustai
   parameter Real e(min = 0, max = 1) = 0 "Coefficient of restitution (energetic, Stronge: rebound work = e^2 x compression work; equals Newton's ratio on the gap rate for frictionless impacts)";
   parameter Boolean frictionInImpact = false "= true: fn carries the normal force through impacts too, so a friction element on the tangent flange acts during the impulse (rough impact)";
   parameter Boolean contactStart = false "= true: start in sustained contact (the start pose must have gap = 0 and zero gap rate)";
-  parameter SI.Time tau = 1e-5 "Impact duration of a frictionless impact: time resolution of the regularised impact (O(tau) position error)";
+  parameter SI.Time tau = 1e-5 "Nominal impact duration (exact for a frictionless impact at constant mobility; a rough impact can last somewhat longer): time resolution of the regularised impact";
   parameter SI.Velocity vRest = 1e-3 "Arrival speeds below this are captured plastically (ends bounce sequences)";
   parameter Real w0(unit = "1/s") = 20 "Drift stabilisation rate of the sustained gap";
   parameter SI.Velocity vEps = 1e-6 "Closing-speed dead band";
@@ -81,12 +81,13 @@ stationary and compressive, or the run stops at initialisation. A free contact t
 impact is closed once it penetrates <code>gTol</code>.</p>
 <p>An arriving contact gets an impact phase with a constant gap acceleration (sized so a frictionless impact lasts <code>tau</code>).
 Compression ends when the gap rate reaches zero; the rebound ends when the rebound work reaches e<sup>2</sup> times the compression
-work (Stronge's energetic restitution, which never creates energy with friction and equals Newton's v<sup>+</sup> = -e&middot;v<sup>-</sup>
-for frictionless impacts). The model's own equations carry the impulse through whatever mechanism is
-attached. A completed impact meets the target rate ratio; arrivals slower than <code>vRest</code> are captured plastically.
-Position and impulse carry an O(<code>tau</code>) error (exit gap (1-e)/2&middot;v<sup>-</sup>&middot;tau relative to impact onset;
-after a plastic capture this offset is kept as the contact reference), so size <code>tau</code> on the most demanding observable and
-check <code>tau</code>/10 when an impact result matters. A contact pulled in tension during the impact drops out, so a coupled
+work (Stronge's energetic restitution). The model's own equations carry the impulse through whatever mechanism is attached.
+For a frictionless impact at constant mobility this equals Newton's v<sup>+</sup> = -e&middot;v<sup>-</sup>, lasts <code>tau</code>
+and leaves an exit gap (1-e)/2&middot;v<sup>-</sup>&middot;tau relative to impact onset; with friction or changing mobility
+<code>tau</code> is a nominal clock and the duration can differ. A completed energetic impact with dissipative friction does no
+net positive normal work. Arrivals slower than <code>vRest</code> are captured plastically; after a plastic capture the position
+offset is kept as the contact reference. Position and impulse carry an O(<code>tau</code>) error, so size <code>tau</code> on the
+most demanding observable and check <code>tau</code>/10 when an impact result matters. A contact pulled in tension during the impact drops out, so a coupled
 contact that should separate does. <code>work</code> includes the (small) drift-stabilisation work.</p>
 <p><b>Friction and rolling</b> (mu_k &gt; 0, mu_s &ge; mu_k) use the MSL Coulomb element on the port's tangential flange, driven by <code>fn</code>
 (zero in flight and impacts, so impacts stay frictionless):</p>
@@ -102,10 +103,12 @@ probe). The tested inconsistent rod failed initialisation; a positive-force coex
 replaces it.</p>
 <p><b>Rough impacts</b>: set <code>frictionInImpact = true</code> and use the brake with <code>peak = 1</code> (one friction
 coefficient during the impulse); the brake's stick, slip and slip reversal during the impulse then follow the Darboux-Keller
-impulse path. A rough impact that loses compression during the impulse stops the run with a named message (unresolved coupled or
+impulse path (benchmarked to 1e-6 or better, refining as O(<code>tau</code>), with no measurable dependence on the brake's
+<code>v_small</code> in the tested range). Conditions of use: a single contact, a positive normal mobility and a regular retained
+constraint set, and no other impact on the same body overlapping the pulse. A rough impact that loses compression during the impulse stops the run with a named message (unresolved coupled or
 Painlev&eacute; impact).</p>
 <p>Outside this law's scope: statically indeterminate contact sets (the rigid split is arbitrary), impacts on one body that
-overlap within <code>tau</code>, Painlev&eacute; situations. Use compliance (MSL <code>ElastoGap</code>) or the exact
+overlap in time (judge overlap by the actual impact phases, see <code>mode</code>), Painlev&eacute; situations. Use compliance (MSL <code>ElastoGap</code>) or the exact
 impulse tools there.</p>
 </html>"));
 end UnilateralStop1D;
