@@ -2,4 +2,5 @@ GuideFriction
 OpenMass1D
 PointLinePort
 PointCirclePort
+CircleLinePort
 UnilateralStop1D

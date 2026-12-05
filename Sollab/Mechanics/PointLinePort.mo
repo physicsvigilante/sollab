@@ -26,4 +26,8 @@ equation
   line.fx = -point.fx;
   line.fy = -point.fy;
   line.t = dx*line.fy - dy*line.fx;
+  annotation (Icon(graphics = {
+    Line(points = {{-90, -40}, {90, -40}}, thickness = 1),
+    Ellipse(extent = {{-10, -20}, {10, -40}}, fillColor = {0, 0, 0}, fillPattern = FillPattern.Solid),
+    Text(extent = {{-150, 60}, {150, 20}}, textString = "%name", textColor = {0, 0, 255})}));
 end PointLinePort;

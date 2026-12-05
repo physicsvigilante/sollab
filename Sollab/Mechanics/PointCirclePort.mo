@@ -24,25 +24,31 @@ equation
   assert(r > rMin, "PointCirclePort: point reached the circle centre");
   gap = sigma*(r - R);
   normal.s = gap;
-  der(slip) = -ey*(der(point.x) - der(circle.x)) + ex*(der(point.y) - der(circle.y)) - R*der(circle.phi);
+  // Slip of the point relative to the circle-fixed material point it coincides with (at radius r), so the
+  // tangential pair acts at one point and leaves no couple off the rim; on the rim r = R
+  der(slip) = -ey*(der(point.x) - der(circle.x)) + ex*(der(point.y) - der(circle.y)) - r*der(circle.phi);
   tangent.s = slip;
   // Force on the point: normal.f along sigma*e (into free space) plus tangent.f along t = (-ey, ex)
   point.fx = -(normal.f*sigma*ex - tangent.f*ey);
   point.fy = -(normal.f*sigma*ey + tangent.f*ex);
   point.t = 0;
-  // Reaction on the circle at the contact point C + R*e: the radial part has no moment; the tangential part gives -R*tangent.f
+  // Reaction on the circle at the point (radius r): the radial part has no moment; the tangential part gives -r*tangent.f
   circle.fx = -point.fx;
   circle.fy = -point.fy;
-  circle.t = R*tangent.f;
-  annotation (Documentation(info = "<html>
+  circle.t = r*tangent.f;
+  annotation (Icon(graphics = {
+    Ellipse(extent = {{-60, 60}, {60, -60}}, lineColor = {0, 0, 0}),
+    Ellipse(extent = {{50, 70}, {70, 50}}, fillColor = {0, 0, 0}, fillPattern = FillPattern.Solid),
+    Text(extent = {{-150, 110}, {150, 75}}, textString = "%name", textColor = {0, 0, 255})}),
+    Documentation(info = "<html>
 <p>Geometry only: connect <code>normal</code> (and, for friction, <code>tangent</code>) to a 1-D contact law such as
 <code>Sollab.Mechanics.UnilateralStop1D</code> or MSL <code>ElastoGap</code>. Sign convention shared by all Sollab contact ports:
 gap &gt; 0 means separation; a connected law sees the compressive normal force N = -flange.f and the tangential force on the point
 F<sub>t</sub> = -flange.f.</p>
 <p><code>inside</code> and <code>R</code> can be changed without rebuilding.</p>
-<p>The ports start-check for no penetration, so a compliant law (ElastoGap) cannot start precompressed. With friction, the
-tangential force pair acts at radius r on the point and R on the circle; off the rim (gap &ne; 0) this leaves a small couple
-(r - R)&middot;F<sub>t</sub>, zero in contact.</p>
+<p>The ports start-check for no penetration, so a compliant law (ElastoGap) cannot start precompressed. The tangential pair
+acts at the point itself (radius r; r = R in contact), with slip measured against the circle-fixed material point there, so the
+port does no work of its own.</p>
 <p>With <code>inside = true</code>, a free particle passing exactly through the circle centre stops the run (the radial direction is undefined there).</p>
 </html>"));
 end PointCirclePort;

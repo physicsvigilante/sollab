@@ -15,6 +15,7 @@ model UnilateralStop1D "Ideal unilateral contact law on a 1-D gap flange: sustai
   SI.Velocity gapRate = der(gap);
   SI.Acceleration gapAcc = der(gapRate);
   SI.Force N = -flange.f "Compressive contact force (>= 0)";
+  Modelica.Blocks.Interfaces.RealOutput fn(unit = "N") = if pre(mode) == 1 then N else 0 "Normal force during sustained contact, zero in flight and during impacts: drives a friction element (e.g. MSL Brake f_normalized with fn_max = 1)";
   Integer mode(start = if contactStart then 1 else 0, fixed = true) "0 free, 1 sustained contact, 2 impact";
   Integer nImpacts(start = 0, fixed = true) "Completed impacts";
   SI.Energy work(start = 0, fixed = true) "Work done by the contact force on the bodies (negative = dissipated)";
@@ -68,7 +69,14 @@ equation
       nImpacts = pre(nImpacts) + 1;
     end if;
   end when;
-  annotation (Documentation(info = "<html>
+  annotation (Icon(graphics = {
+    Rectangle(extent = {{-20, 60}, {0, -60}}, fillColor = {175, 175, 175}, fillPattern = FillPattern.Backward),
+    Line(points = {{-90, 0}, {-20, 0}}),
+    Line(points = {{20, 40}, {20, -40}}, thickness = 0.5),
+    Line(points = {{20, 0}, {60, 0}}, arrow = {Arrow.None, Arrow.Filled}),
+    Text(extent = {{-150, 105}, {150, 70}}, textString = "%name", textColor = {0, 0, 255}),
+    Text(extent = {{-100, -70}, {100, -100}}, textString = "e=%e")}),
+    Documentation(info = "<html>
 <p>Rigid unilateral contact on any Sollab contact port's <code>normal</code> flange (or a <code>PlanarRope</code> length port).
 No contact stiffness. In sustained contact the gap acceleration is constrained (with drift stabilisation <code>w0</code>),
 so the contact force is computed by the model; the contact releases when it falls below -<code>NTol</code> (keep
