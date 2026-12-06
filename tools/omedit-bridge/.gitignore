@@ -1,0 +1,5 @@
+plugins/
+.qt/
+qualification/
+__pycache__/
+plugin/bridge.moc

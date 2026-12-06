@@ -8,6 +8,7 @@ Quick-reference index of recurring authoring pitfalls, the one-line rule, and th
 |---|---|---|
 | Contact, release, bounce, friction, rolling or rough impact | Use the contact library: a geometry port + `UnilateralStop1D` (+ MSL `Brake` on the port's `tangent`). No hand-written contact equations, latches or restart phases. | §12.1 |
 | Knobs the investigator will vary | Declare `parameter Real x(min=…, max=…, unit="…") = … "description"` at top level; `tools/param_panel.py` turns them into sliders. | §1 |
+| See, steer and explore the animation (LLM and investigator) | Launch with `tools/omedit-bridge/launch-omedit-1.28-dev.ps1 -Bridge`; `animation_open`, `animation_frame`, `animation_follow`, `animation_preview`, `animation_resimulate` (sollab-animation MCP, 3031). | §1 |
 | Build fails with "No viable alternative near token: <Type>" | A reserved word is used as a name (most often a component called `block`); rename it. `native_run` prints this hint. | §2 |
 | Guessed connector or parameter name (`Fixed.frame`, `Body.v`, `Revolute.z`, `constantGravity`, reserved `block`) | Query `getComponents`/`list` before connecting; modify `PlanarWorld.constantGravity`, never `g`, and never name a component `block`. | §2 |
 | `-override` silently ignored (dependent parameter or `stopTime`) | Keep swept parameters on literal defaults; pass `-stopTime`/`-stepSize` as CLI flags; enforce `require_overrides_applied` + `require_effective_overrides` via [`native_run.py`](../tools/native_run.py). | §1, §5, §12 |
@@ -48,11 +49,25 @@ Quick-reference index of recurring authoring pitfalls, the one-line rule, and th
    - Save the `.mo` file to disk for reproducibility. Omit `Placement`/`Line` diagram annotations unless a 2D schematic is specifically requested.
    - Use `getModelInstance` / `getClassNames` / `listComponentParameters` for unfamiliar library classes instead of guessing parameter names.
 2. **Validate & check:** Call `checkModel` and `simulate`; inspect `_res.mat` (via `getSimulationResultPath`) for energy, momentum, constraint, and admissibility checks.
-3. **Animate manually in OMEdit:** Leave `<Model>` active. Click **Modeling** → double-click the specific `model` (not a `package` tab!) → **Simulation → Simulate with Animation**. Control camera, zoom, and playback manually.
-4. **Fast parameter sweeps (~0.3 s, zero recompilation, camera preserved):**
-   - Expose top-level scalar `parameter`s **without** `Evaluate = true` or structural array dependencies, and bind both physics and visual dimensions to them.
-   - Call MCP `resimulate(className="<Model>", variables={...})` or edit values in OMEdit's **Variables Browser → Re-simulate**.
-   - **Changing duration (`StopTime`) without recompiling:** CLI executables accept `-stopTime=<val>` and `-stepSize=<val>` (note: `-override=stopTime=...` is ignored by OMC binaries). In OMEdit GUI, change Stop Time in **Simulation Setup**; MCP `resimulate` currently overrides model variables only.
+3. **Start OMEdit with the animation bridge (once per session):**
+
+   ```powershell
+   tools\omedit-bridge\launch-omedit-1.28-dev.ps1 -Bridge [-Smooth]
+   ```
+
+   This is the same OMEdit, with the bridge plugin loaded (nothing is installed). It also starts the `sollab-animation` MCP server on `http://127.0.0.1:3031/mcp`, next to OMEdit's own on 3001. Build the plugin once with `python tools/omedit-bridge/build.py`. Details: `tools/omedit-bridge/README.md`.
+4. **Animate:** use `animation_open(className)` on the simulated result, or OMEdit's **Simulate with Animation**. The LLM and the investigator then share one native view:
+   - `animation_frame`: the rendered picture, optionally at a given time;
+   - `animation_control`: time, play, speed;
+   - `animation_camera`: views, orbit, zoom, exact pose;
+   - `animation_follow`: follow a body or a point such as the centre of mass, or return to a stationary camera;
+   - `animation_visibility`: hide or show objects by Modelica name.
+5. **Change parameters without recompiling.** Expose top-level scalar `parameter`s **without** `Evaluate = true` or structural array dependencies, and bind both physics and visual dimensions to them. Then choose:
+   - `animation_resimulate(className, variables)`: OMEdit's exact `resimulate`. The Variable Browser, plots and animation agree, and the view keeps its time, play state, camera, follow and hidden objects.
+   - `animation_preview(className, variables)`: a genuine headless run of the compiled model, shown in place in about 0.1–0.2 s on ordinary models. It is labelled **PREVIEW**; the Variable Browser stays at the baseline. Return with `animation_case(case="baseline")`, or apply the value with `animation_resimulate`.
+   - `animation_cases` / `animation_case`: precomputed genuine cases (compact storage, one set per model, labelled **CASE**), for heavy models.
+   - **Rule:** a PREVIEW or CASE label means the Variable Browser and plots do not describe the picture. Read values from the shown result, or apply them.
+   - **Duration:** to change `StopTime` without recompiling, the compiled executable takes `-stopTime=<val>` and `-stepSize=<val>` (`-override=stopTime=...` is ignored). In OMEdit, use Simulation Setup.
 
 ---
 
@@ -62,9 +77,18 @@ Declare each top-level knob the investigator will vary with its range, unit and 
 
 ```modelica
 parameter Real thetaDeg(min = 35, max = 80, unit = "deg") = 60 "Ramp angle";
+parameter Integer n(min = 1, max = 4) = 2 "Number of balls";   // structural: needs a rebuild
 ```
 
-With the model simulated once in OMEdit, `python tools/param_panel.py [Model]` opens a panel with a slider for every such knob (a number field where no range is declared), re-simulates on Apply with only the changed values, and reports which were applied. Parameters folded at compile time are listed as needing a rebuild.
+With the model simulated once, `python tools/param_panel.py [Model]` opens a panel built from these declarations, with no per-model code:
+- **Sliders:** each re-simulatable knob gets a slider (a number field where no range is declared). Calculated (final or derived) parameters are not offered.
+- **Modes:**
+  - **Live:** exact `resimulate` on release.
+  - **Preview:** genuine headless previews while dragging, exact on release.
+  - **Cached:** precomputed cases, for heavy models.
+- **Structural knobs:** a bounded literal `Integer`/`Real` that OMEdit cannot re-simulate (an array size, say) gets a control and a **Rebuild** button. This edits OMEdit's copy of the model (save it there to keep it), recompiles, and restores time, play state, camera, follow and the applied values. Other folded parameters are listed as needing a rebuild.
+- **Camera:** stationary, follow an object, or follow a point variable such as `com`.
+- **Without the bridge:** the panel falls back to OMEdit's plain `resimulate`.
 
 ## 2. Proven `PlanarMechanics 1.7.0` + MSL 4.1.0 Idioms & Gotchas
 

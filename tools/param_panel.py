@@ -1,20 +1,34 @@
-"""Parameter panel for a model simulated in OMEdit.
+"""Parameter panel for a model simulated in OMEdit, with the animation kept in view.
 
-Builds its controls from the model's own Modelica declarations, with no per-model code:
+Built from the model's own Modelica declarations, with no per-model code:
 
     parameter Real thetaDeg(min = 35, max = 80, unit = "deg") = 60 "Ramp angle";
 
-Every top-level Real parameter that OMEdit can re-simulate gets a slider (when min and max are
-declared) or a number field. Parameters folded at compile time are listed as "needs rebuild".
-Apply sends only the changed values in one OMEdit re-simulation through the local OMEdit MCP
-server (127.0.0.1:3001), then reads the values back and reports which were applied. OMEdit still
-does the animation and plots.
+- **Sliders.** Every top-level Real parameter that OMEdit can re-simulate gets a slider (when min and max are declared) or a
+  number field. Calculated (final or derived) parameters are not offered.
+- **Modes** (the animation keeps its time, play state, camera and hidden objects in every mode):
+  - **Live:** releasing a slider re-simulates exactly with OMEdit's own `resimulate`.
+  - **Preview:** while dragging, each value is a genuine headless simulation shown in place, labelled PREVIEW (OMEdit's
+    Variable Browser stays at the baseline); releasing applies the value exactly.
+  - **Cached:** pressing a slider precomputes N genuine cases over its range; dragging shows the nearest one (for heavy
+    models).
+- **Structural parameters.** A top-level `parameter Integer|Real name(min = …, max = …) = <literal>` that OMEdit cannot
+  re-simulate (e.g. an array size) gets its own control and an explicit "Rebuild" button. Rebuilding edits that literal in
+  OMEdit's copy of the model (save it in OMEdit to keep it), recompiles, and restores time, play state, camera, follow and
+  the applied parameter values.
+- **Camera.** Stationary, follow a scene object, or follow a point variable of the model (e.g. `com[1..2]`).
 
-Usage: python tools/param_panel.py [ModelName]   (default: the model active in OMEdit; simulate it once first)
+Needs OMEdit started with the animation bridge (`tools/omedit-bridge/launch-omedit-1.28-dev.ps1 -Bridge`). Without it,
+the panel falls back to plain OMEdit `resimulate`.
+
+Usage: python tools/param_panel.py [ModelName] [--port 3001] [--preview]
+  (default: the model active in OMEdit; simulate it once first)
 """
+import argparse
 import json
 import math
-import sys
+import re
+import time
 import tkinter as tk
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -22,27 +36,30 @@ from tkinter import ttk
 from urllib.request import Request, urlopen
 from xml.etree import ElementTree
 
-URL = "http://127.0.0.1:3001/mcp"
+URL = "http://127.0.0.1:3001/mcp"     # OMEdit MCP (P)
+BRIDGE = "http://127.0.0.1:3031/mcp"  # sollab-animation MCP (P + 30)
 
 
-def call(tool, **arguments):
+def call(tool, _url=None, **arguments):
     payload = dict(jsonrpc="2.0", id=1, method="tools/call", params=dict(name=tool, arguments=arguments))
-    request = Request(URL, json.dumps(payload).encode(),
+    request = Request(_url or URL, json.dumps(payload).encode(),
                       {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"})
     with urlopen(request, timeout=300) as response:
         reply = json.load(response)
     if "error" in reply:
         raise RuntimeError(reply["error"]["message"])
     result = reply["result"]
-    text = " ".join(part.get("text", "") for part in result["content"])
+    text = " ".join(part.get("text", "") for part in result["content"] if part.get("type") == "text")
     if result.get("isError") or text.startswith("Error:"):
         raise RuntimeError(text)
     return text
 
 
 def top_level(model, editable):
+    """Top-level result variables; editable=True keeps only those OMEdit can re-simulate (each entry's own 'editable'
+    flag: OMEdit's onlyEditable argument is not applied by its MCP server)."""
     values = json.loads(call("getSimulationResultVariables", className=model, filter=r"^[^.]*$", onlyEditable=editable))
-    return {name: info for name, info in values.items() if "." not in name}
+    return {name: info for name, info in values.items() if "." not in name and (not editable or info.get("editable"))}
 
 
 def declarations(model):
@@ -53,7 +70,8 @@ def declarations(model):
     for variable in ElementTree.parse(init).getroot().iter("ScalarVariable"):
         real = variable.find("Real")
         name = variable.get("name", "")
-        if real is None or "." in name or variable.get("variability") != "parameter":
+        if (real is None or "." in name or variable.get("variability") != "parameter"
+                or variable.get("isValueChangeable") == "false"):  # calculated (final/derived) parameters
             continue
         bounds = [float(real.get(key)) if real.get(key) is not None else None for key in ("min", "max")]
         declared[name] = dict(description=variable.get("description", ""), unit=real.get("unit", ""),
@@ -65,15 +83,264 @@ def step(low, high):
     return 10 ** math.floor(math.log10((high - low) / 200))
 
 
+STRUCTURAL = re.compile(r"(?m)^(\s*parameter\s+(Integer|Real)\s+(\w+)\s*\(([^()]*)\)\s*=\s*)([-+]?[0-9.]+(?:[eE][-+]?\d+)?)(?=\s*(?:\"|;))")
+
+
+def structural_parameters(model, editable):
+    """Top-level literal Integer/Real parameters with declared min and max that OMEdit cannot re-simulate."""
+    found = {}
+    for m in STRUCTURAL.finditer(call("getSourceCode", className=model)):
+        kind, name, mods, value = m[2], m[3], m[4], m[5]
+        low, high = re.search(r"\bmin\s*=\s*([-+]?[0-9.eE+-]+)", mods), re.search(r"\bmax\s*=\s*([-+]?[0-9.eE+-]+)", mods)
+        if low and high and name not in editable:
+            found[name] = dict(kind=kind, low=float(low[1]), high=float(high[1]), value=float(value))
+    return found
+
+
+def rebuild(model, name, value, overrides):
+    """Set the literal of a structural parameter in OMEdit's copy of the model, recompile, and restore the view."""
+    source = call("getSourceCode", className=model)
+    matches = [m for m in STRUCTURAL.finditer(source) if m[3] == name]
+    if len(matches) != 1:
+        raise ValueError(f"{name} needs exactly one literal declaration with min and max")
+    match = matches[0]
+    text = str(int(round(value))) if match[2] == "Integer" else repr(float(value))
+    try:
+        state = json.loads(call("animation_state", _url=BRIDGE, className=model))
+    except (OSError, RuntimeError):
+        state = {}
+    call("setSourceCode", className=model, code=source[:match.start(5)] + text + source[match.end(5):])
+    if state.get("loaded"):
+        call("animation_close", _url=BRIDGE, className=model)
+    call("simulate", className=model)
+    current = top_level(model, True)
+    changed = {k: v for k, v in overrides.items() if k in current and float(current[k]["value"]) != v}
+    if not state.get("loaded"):
+        if changed:
+            call("resimulate", className=model, variables=changed)
+        return top_level(model, True)
+    new = json.loads(call("animation_open", _url=BRIDGE, className=model))
+    if changed:
+        call("animation_resimulate", _url=BRIDGE, className=model, variables=changed)
+    camera = state["camera"]
+    call("animation_camera", _url=BRIDGE, className=model, set={k: camera[k] for k in ("center", "orientation", "distance")})
+    follow = state.get("follow", {})
+    if follow.get("mode") in ("object", "variables"):
+        try:
+            call("animation_follow", _url=BRIDGE, className=model,
+                 **({"object": follow["object"]} if follow["mode"] == "object" else {"variables": follow["variables"]}))
+        except RuntimeError:
+            pass  # the followed object may not exist in the new structure
+    call("animation_control", _url=BRIDGE, className=model, time=min(state["time"], new["stopTime"]),
+         play=state["playing"], speed=state["speed"], repeat=state["repeat"])
+    return top_level(model, True)
+
+
+def follow_choices(model):
+    """{label: animation_follow arguments}: stationary, scene objects (each object id and its top-level component) and
+    point variables (top-level arrays of 2 or 3 elements in the result, e.g. com[1..2])."""
+    choices = {"Stationary": dict(stop=True)}
+    try:
+        ids = json.loads(call("animation_visibility", _url=BRIDGE, className=model, list=True)).get("objectIds", [])
+        for obj in sorted({re.split(r"[.\[]", i, 1)[0] for i in ids} | set(ids)):
+            choices[f"object: {obj}"] = dict(object=obj)
+    except (OSError, RuntimeError, ValueError):
+        pass
+    try:
+        arrays = {}
+        for n in json.loads(call("getSimulationResultVariables", className=model, filter=r"^[^.]+\[[1-3]\]$")):
+            base, idx = n.rsplit("[", 1)
+            arrays.setdefault(base, set()).add(int(idx.rstrip("]")))
+        for base, idx in sorted(arrays.items()):
+            if idx in ({1, 2}, {1, 2, 3}):
+                choices[f"point: {base}"] = dict(variables=[f"{base}[{i}]" for i in sorted(idx)])
+    except (OSError, RuntimeError, ValueError):
+        pass
+    return choices
+
+
 def main():
-    model = sys.argv[1] if len(sys.argv) > 1 else call("activeModel").strip()
+    global URL, BRIDGE
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("model", nargs="?")
+    parser.add_argument("--port", type=int, default=3001, help="OMEdit's MCP port (the animation server is port + 30)")
+    parser.add_argument("--preview", action="store_true", help="start in Preview mode")
+    options = parser.parse_args()
+    URL, BRIDGE = f"http://127.0.0.1:{options.port}/mcp", f"http://127.0.0.1:{options.port + 30}/mcp"
+    model = options.model or call("activeModel").strip()
     root = tk.Tk()
     root.title(f"{model} · parameters")
     frame = ttk.Frame(root, padding=12)
     frame.grid(sticky="nsew")
     worker = ThreadPoolExecutor(max_workers=1)
     status = tk.StringVar(value="Reading the model's parameters…")
-    controls, applied = {}, {}
+    initial_mode = "preview" if options.preview else "live"
+    mode = tk.StringVar(value=initial_mode)
+    density = tk.IntVar(value=33)        # cached solutions per slider
+    camera = tk.StringVar(value="Stationary")
+    controls, applied, bounds = {}, {}, {}
+    locked = []                          # widgets disabled while a structural rebuild runs
+    rebuilding = False
+    cache = dict(key=None, ready=False, building=False, values=[])
+    shown = dict(index=None, want=None, busy=False)
+    preview = dict(want=None, shown=None, busy=False)
+
+    def submit(action, done):
+        """Run an MCP call on the single worker without blocking the GUI; done(result or exception)."""
+        pending = worker.submit(action)
+
+        def poll():
+            if not pending.done():
+                root.after(15, poll)
+                return
+            try:
+                done(pending.result())
+            except Exception as error:  # noqa: BLE001
+                done(error)
+        poll()
+
+    def cache_key(name):
+        return (name, density.get(), tuple(sorted(applied.items())))
+
+    def ensure_cache(name):
+        """Precompute the slider's grid for the current baseline (all other parameters as applied)."""
+        if name not in bounds or (cache["key"] == cache_key(name) and (cache["ready"] or cache["building"])):
+            return
+        key, (low, high) = cache_key(name), bounds[name]
+        n = max(2, density.get())
+        values = [low + (high - low) * i / (n - 1) for i in range(n)]
+        cache.update(key=key, ready=False, building=True, values=values)
+        shown.update(index=None, want=None)
+        status.set(f"Building {n} cached solutions for {name} ({low:g} to {high:g}) at the current baseline…")
+        started = time.perf_counter()
+        cases = [dict(name=f"{name}_{i:03d}", variables={name: v}) for i, v in enumerate(values)]
+
+        def done(result):
+            if cache["key"] != key:
+                return
+            cache["building"] = False
+            if isinstance(result, Exception):
+                status.set(f"Cache not built: {result}")
+                cache["key"] = None
+                return
+            cache["ready"] = True
+            status.set(f"Cached: {n} solutions for {name} in {time.perf_counter() - started:.1f} s. Drag the {name} slider.")
+            if mode.get() == "cached" and controls[name].get() != applied[name]:
+                on_drag(name)  # the slider was moved while building
+        submit(lambda: call("animation_cases", _url=BRIDGE, className=model, cases=cases), done)
+
+    def show(index_or_baseline):
+        shown["want"] = index_or_baseline
+        if shown["busy"] or shown["want"] == shown["index"]:
+            return
+        target = shown["want"]
+        shown["busy"] = True
+        name = cache["key"][0] if cache["key"] else ""
+        case = "baseline" if target == "baseline" else f"{name}_{target:03d}"
+        started = time.perf_counter()
+
+        def done(result):
+            shown["busy"] = False
+            if isinstance(result, Exception):
+                status.set(f"Switch failed: {result}")
+                return
+            shown["index"] = target
+            if target == "baseline":
+                preview["shown"] = None
+            took = (time.perf_counter() - started) * 1000
+            if target == "baseline":
+                status.set(f"Showing OMEdit's baseline result ({took:.0f} ms).")
+            else:
+                status.set(f"CACHED CASE {name} = {cache['values'][target]:.4g} (nearest of {len(cache['values'])}; "
+                           f"switch {took:.0f} ms). OMEdit's Variable Browser and plots still show the baseline "
+                           f"{name} = {applied[name]:.4g}. Apply makes the slider value exact.")
+            if shown["want"] != shown["index"]:
+                show(shown["want"])
+        submit(lambda: call("animation_case", _url=BRIDGE, className=model, case=case), done)
+
+    def send_preview():
+        if mode.get() != "preview" or preview["busy"] or preview["want"] is None or preview["want"] == preview["shown"]:
+            return
+        target = preview["want"]
+        p, v = target
+        if v == applied[p]:
+            preview["shown"] = target
+            show("baseline")
+            return
+        preview["busy"] = True
+        started = time.perf_counter()
+
+        def done(result):
+            preview["busy"] = False
+            if isinstance(result, Exception):
+                status.set(f"Preview failed: {result}")
+                return
+            preview["shown"] = target
+            shown["index"] = "preview"
+            t = json.loads(result).get("timings", {})
+            status.set(f"PREVIEW {p} = {v:.4g} (exact; Variable Browser: baseline {p} = {applied[p]:.4g}) | "
+                       f"sim {t.get('simulate_s', 0) * 1000:.0f} ms, reload {t.get('reload_s', 0) * 1000:.0f} ms, "
+                       f"server {t.get('total_s', 0) * 1000:.0f} ms, total {(time.perf_counter() - started) * 1000:.0f} ms")
+            if mode.get() == "preview" and preview["want"] is not None and preview["want"] != preview["shown"]:
+                send_preview()  # latest value wins
+        submit(lambda: call("animation_preview", _url=BRIDGE, className=model, variables={p: v}), done)
+
+    def on_drag(name):
+        if rebuilding:
+            return
+        if mode.get() == "preview":
+            preview["want"] = (name, controls[name].get())
+            send_preview()
+            return
+        if mode.get() != "cached" or not cache["ready"] or cache["key"] != cache_key(name):
+            return
+        values, x = cache["values"], controls[name].get()
+        if x == applied[name]:  # resting on the baseline value: show OMEdit's exact result
+            show("baseline")
+            return
+        show(min(range(len(values)), key=lambda i: abs(values[i] - x)))
+
+    def on_press(name):
+        if mode.get() == "cached":
+            ensure_cache(name)
+
+    def on_release(_name):
+        if mode.get() == "preview":
+            preview["want"] = None
+            apply()
+        elif mode.get() == "live":
+            apply()
+
+    def on_mode():
+        if rebuilding:
+            return
+        if mode.get() == "live":  # back to the exact baseline: OMEdit, sliders and animation agree again
+            preview["want"] = None
+            for n, var in controls.items():
+                var.set(applied[n])
+            if shown["index"] not in (None, "baseline") or preview["shown"] is not None:
+                show("baseline")
+            status.set("Live: each slider release re-simulates exactly.")
+        elif mode.get() == "preview":
+            status.set("Preview: drag any slider for exact headless previews; release applies the value to OMEdit.")
+        else:
+            preview["want"] = None
+            status.set("Cached: press a slider to build its solutions at the current baseline, then drag.")
+
+    targets = {"Stationary": dict(stop=True)}
+
+    def on_camera(_event=None):
+        choice = camera.get()
+        args = targets.get(choice, dict(stop=True))
+
+        def done(result):
+            status.set(f"Camera: {choice}" if not isinstance(result, Exception) else f"Camera follow failed: {result}")
+        submit(lambda: call("animation_follow", _url=BRIDGE, className=model, **args), done)
+
+    def refresh_camera_choices():
+        targets.clear()
+        targets.update(follow_choices(model))
+        camera_box["values"] = list(targets)
 
     def run(action, done):
         apply_button.config(state="disabled")
@@ -85,15 +352,15 @@ def main():
                 return
             try:
                 done(pending.result())
-            except Exception as error:
+            except Exception as error:  # noqa: BLE001
                 status.set(f"Stopped: {error}")
             finally:
                 apply_button.config(state="normal")
-
         poll()
 
     def build(found):
-        editable, fixed, declared = found
+        nonlocal camera_box
+        editable, fixed, declared, structural = found
         row = 0
         for name in sorted(n for n in editable if n in declared):  # parameters only, not start values
             meta = declared.get(name, {})
@@ -103,30 +370,109 @@ def main():
             value = tk.DoubleVar(value=float(editable[name]["value"]))
             low, high = meta.get("low"), meta.get("high")
             if low is not None and high is not None and high > low and math.isfinite(low) and math.isfinite(high):
-                tk.Scale(frame, from_=low, to=high, resolution=step(low, high), variable=value,
-                         orient="horizontal", length=280).grid(row=row, column=1, sticky="ew")
+                scale = tk.Scale(frame, from_=low, to=high, resolution=step(low, high), variable=value,
+                                 orient="horizontal", length=280)
+                scale.grid(row=row, column=1, sticky="ew")
+                scale.bind("<ButtonPress-1>", lambda _e, n=name: on_press(n))
+                scale.bind("<ButtonRelease-1>", lambda _e, n=name: on_release(n))
+                value.trace_add("write", lambda *_a, n=name: on_drag(n))
+                bounds[name] = (low, high)
+                locked.append(scale)
             else:
-                ttk.Entry(frame, textvariable=value, width=14).grid(row=row, column=1, sticky="w")
+                entry = ttk.Entry(frame, textvariable=value, width=14)
+                entry.grid(row=row, column=1, sticky="w")
+                locked.append(entry)
             controls[name], applied[name] = value, value.get()
             row += 1
-        for name in sorted((set(fixed) - set(editable)) & set(declared)):
+        for name, spec in sorted(structural.items()):  # changes the model's structure: explicit rebuild
+            var = tk.DoubleVar(value=spec["value"])
+            ttk.Label(frame, text=f"{name} (structural: needs a rebuild)").grid(row=row, column=0, sticky="w")
+            cell = ttk.Frame(frame)
+            cell.grid(row=row, column=1, sticky="ew")
+            res = 1 if spec["kind"] == "Integer" else step(spec["low"], spec["high"])
+            knob = tk.Scale(cell, from_=spec["low"], to=spec["high"], resolution=res, variable=var, orient="horizontal", length=200)
+            knob.pack(side="left")
+            button = ttk.Button(cell, text="Rebuild", command=lambda n=name, v=var: start_rebuild(n, v.get()))
+            button.pack(side="left", padx=(6, 0))
+            locked.extend([knob, button])
+            row += 1
+        for name in sorted((set(fixed) - set(editable) - set(structural)) & set(declared)):
             ttk.Label(frame, text=f"{name} = {fixed[name]['value']}  (needs rebuild: change it in OMEdit and Simulate)",
                       foreground="gray").grid(row=row, column=0, columnspan=2, sticky="w")
             row += 1
+        modes = ttk.Frame(frame)
+        modes.grid(row=row, column=0, columnspan=2, sticky="w", pady=(8, 0))
+        ttk.Radiobutton(modes, text="Live: exact re-simulation on release", value="live", variable=mode, command=on_mode).pack(side="left")
+        ttk.Radiobutton(modes, text="Preview: exact headless while dragging", value="preview", variable=mode, command=on_mode).pack(side="left", padx=(10, 0))
+        ttk.Radiobutton(modes, text="Cached: precomputed cases while dragging", value="cached", variable=mode, command=on_mode).pack(side="left", padx=(10, 0))
+        ttk.Label(modes, text="  cases per slider").pack(side="left")
+        ttk.Spinbox(modes, from_=5, to=129, textvariable=density, width=5).pack(side="left")
+        row += 1
+        cam = ttk.Frame(frame)
+        cam.grid(row=row, column=0, columnspan=2, sticky="w", pady=(6, 0))
+        ttk.Label(cam, text="Camera").pack(side="left")
+        camera_box = ttk.Combobox(cam, textvariable=camera, values=["Stationary"], state="readonly", width=40,
+                                  postcommand=refresh_camera_choices)
+        camera_box.pack(side="left", padx=(6, 0))
+        camera_box.bind("<<ComboboxSelected>>", on_camera)
+        row += 1
         apply_button.grid(row=row, column=0, columnspan=2, sticky="ew", pady=(10, 4))
         ttk.Label(frame, textvariable=status, wraplength=480).grid(row=row + 1, column=0, columnspan=2, sticky="w")
-        status.set("Adjust, then Apply. Parameters without declared min/max get a number field.")
+        if initial_mode == "preview":
+            on_mode()
+        else:
+            status.set("Adjust, then Apply. Parameters without declared min/max get a number field.")
+
+    camera_box = None
+
+    def start_rebuild(name, value):
+        nonlocal rebuilding
+        if rebuilding or str(apply_button["state"]) == "disabled":
+            return
+        rebuilding = True
+        preview["want"] = None
+        for widget in (*locked, apply_button):
+            widget.config(state="disabled")
+        status.set(f"Rebuilding with {name} = {value:g} and restoring the animation…")
+
+        def done(result):
+            nonlocal rebuilding
+            try:
+                if isinstance(result, Exception):
+                    status.set(f"Rebuild failed: {result}")
+                    return
+                shown.update(index="baseline", want="baseline")
+                preview.update(want=None, shown=None)
+                cache.update(key=None, ready=False, building=False)
+                for key, knob in controls.items():
+                    if key in result:
+                        applied[key] = float(result[key]["value"])
+                        knob.set(applied[key])
+                status.set(f"Rebuilt with {name} = {value:g}; time, play state, camera and follow restored. "
+                           f"OMEdit's copy of the model changed: save it there to keep it.")
+            finally:
+                rebuilding = False
+                for widget in (*locked, apply_button):
+                    widget.config(state="normal")
+        overrides = dict(applied)
+        submit(lambda: rebuild(model, name, value, overrides), done)
 
     def apply():
         changed = {name: var.get() for name, var in controls.items() if var.get() != applied[name]}
         if not changed:
             status.set("Nothing changed.")
             return
+        if str(apply_button["state"]) == "disabled":  # one at a time; the next release applies the rest
+            return
         status.set("Re-simulating…")
 
         def action():
-            message = call("resimulate", className=model, variables=changed)
-            return message, top_level(model, True)
+            start = time.perf_counter()
+            try:  # through the animation bridge when it runs: the animation updates in place
+                message = call("animation_resimulate", _url=BRIDGE, className=model, variables=changed)
+            except OSError:
+                message = call("resimulate", className=model, variables=changed)
+            return f"{(time.perf_counter() - start) * 1000:.0f} ms " + message, top_level(model, True)
 
         def done(result):
             message, now = result
@@ -134,17 +480,23 @@ def main():
             missed = [n for n in changed if n not in ok]
             for n in ok:
                 applied[n] = changed[n]
+            shown.update(index="baseline", want="baseline")
+            preview.update(want=None, shown=None)
+            last = cache["key"][0] if cache["key"] else None
+            cache.update(key=None, ready=False, building=False)  # the bridge discards cases on resimulate
+            if mode.get() == "cached" and last:
+                root.after(10, lambda: ensure_cache(last))  # regenerate in the background for the new baseline
             report = f"Applied {', '.join(ok)}." if ok else ""
             if missed:
                 report += f" NOT applied: {', '.join(missed)}."
             report += " Effects of geometry folded at compile time (e.g. MultiBody FixedRotation) cannot be confirmed here."
             first = message.strip().splitlines()[0] if message.strip() else ""
-            status.set(f"{report}\nOMEdit: {first}\nPress Play in OMEdit.")
-
+            status.set(f"{report}\n{first[:160]}" + ("\nRebuilding the cache for the new baseline…" if mode.get() == "cached" and last else ""))
         run(action, done)
 
     apply_button = ttk.Button(frame, text="Apply and re-simulate", command=apply)
-    run(lambda: (top_level(model, True), top_level(model, False), declarations(model)), build)
+    run(lambda: (top_level(model, True), top_level(model, False), declarations(model),
+                 structural_parameters(model, top_level(model, True))), build)
     root.protocol("WM_DELETE_WINDOW", lambda: (worker.shutdown(wait=False), root.destroy()))
     root.mainloop()
 

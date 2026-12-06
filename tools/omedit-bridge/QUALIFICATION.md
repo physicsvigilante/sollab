@@ -1,0 +1,147 @@
+# Bridge qualification 2026-12-07 05:04:12: 74/74 passed
+
+| Check | Result |
+|---|---|
+| bridge loaded on the allow-listed build | pass |
+| open: native animation of the existing result, no recompile | pass |
+| layout: animation pane enlarged | pass |
+| frame determinism: same time, byte-identical frames (3/3) | pass |
+| frame: different times give different frames | pass |
+| frame(time) restores the previous time and pause state | pass |
+| seek freshness at t=0.7: frame after seek equals frame(time) | pass |
+| seek freshness at t=1.9: frame after seek equals frame(time) | pass |
+| seek freshness at t=0.2: frame after seek equals frame(time) | pass |
+| camera view Side: pose and pixels change | pass |
+| camera view Front: pose and pixels change | pass |
+| camera view Top: pose and pixels change | pass |
+| camera view Isometric again: identical pose and frame | pass |
+| camera orbit: pose and pixels change | pass |
+| camera pan: pose and pixels change | pass |
+| camera zoom: pose and pixels change | pass |
+| camera fit: pose and pixels change | pass |
+| camera set: exact pose round trip and identical frame | pass |
+| visibility: hide 5 rings by prefix | pass |
+| visibility: show restores the identical frame | pass |
+| visibility: unknown name is an error (no silent no-op) | pass |
+| visibility: list returns every object id | pass |
+| play: model time advances at speed 1 | pass |
+| speed 2: model time advances twice as fast | pass |
+| pause: time stops | pass |
+| repeat on/off is reported | pass |
+| resimulate (playing): time, play state, hidden objects and camera kept | pass |
+| resimulate (paused): time, play state, hidden objects and camera kept | pass |
+| resimulate (paused after forward seek): time, play state, hidden objects and camera kept | pass |
+| resimulate: OMEdit holds the new parameter value | pass |
+| resimulate right after pause: stays paused at the same time | pass |
+| native Simulate with Animation window opened (programmatically) | pass |
+| native reload after resimulate: restored by the bridge before use | pass |
+| after an MCP simulate (flag cleared), resimulate still updates the animation | pass |
+| resimulate near the stop time: ends paused at the stop time | pass |
+| animation_close closes the window | pass |
+| cases: headless run reproduces OMEdit's result exactly before cases are trusted | pass |
+| case R14: labelled, flagged inconsistent, time/hidden kept | pass |
+| case R17: labelled, flagged inconsistent, time/hidden kept | pass |
+| case R20: labelled, flagged inconsistent, time/hidden kept | pass |
+| case R14: labelled, flagged inconsistent, time/hidden kept | pass |
+| cases: different cases give different frames, the same case the same frame | pass |
+| case baseline: back to OMEdit's result, consistent, identical frame | pass |
+| state without className while a case is shown: reports the case, not consistent | pass |
+| cases: a modified case file is refused | pass |
+| reload of a result OMEdit cannot show (no scene file) fails loudly; window, path and label unchanged | pass |
+| cases: non-numeric value is refused | pass |
+| cases: injected newline is refused | pass |
+| cases: reserved name is refused | pass |
+| cases: misspelt variable is refused | pass |
+| resimulate with an invalid variable is refused and changes nothing | pass |
+| cases re-run while a case is shown: window back to baseline first, new case usable | pass |
+| resimulate while a case is shown returns to the consistent baseline first | pass |
+| cases from before a resimulate are refused (stale baseline) | pass |
+| cases are compact (scene + top-level, single precision) and a new set removes the previous one | pass |
+| preview: exact run shown in place, labelled, inconsistent, time kept, frame returned | pass |
+| preview: alternating result slots (the shown file is never overwritten) | pass |
+| preview: invalid value refused | pass |
+| preview then case: the case set stays usable | pass |
+| preview full=true writes a complete result for inspection | pass |
+| resimulate after previews returns to the consistent baseline | pass |
+| preview -> case 'baseline' without any case set returns to OMEdit's result | pass |
+| follow object: camera centre = the object's position from the result at each time; orientation and zoom kept | pass |
+| follow variables (a point of the result): camera centre = the point | pass |
+| follow continues through resimulate and preview (on the new results) | pass |
+| follow keepOffset keeps the framing offset | pass |
+| follow stop: a stationary camera stays put | pass |
+| follow: unknown object is an error | pass |
+| structural rebuild: n detected, rebuilt to 3 balls; time, camera orientation/zoom, follow and overrides restored | pass |
+| HTTP framing: aborted requests do not poison later ones; bad Content-Length, huge header and chunked are rejected | pass |
+| concurrency: 6 resimulates while 2 bridge clients and 1 OMEdit MCP client hammer; no errors, OMEdit alive | pass |
+| concurrency: final state consistent (5 hidden rings kept, parameter matches) | pass |
+| fail closed: mismatched executable disables all pinned ops | pass |
+| -Smooth: allow-listed, opens, deterministic frames, resimulate keeps the view | pass |
+
+## Metrics
+
+```json
+{
+ "simulate_s": 12.75,
+ "open_ms": 21.227600000001985,
+ "frame_grab_ms": [
+  6.25,
+  5.93,
+  8.1,
+  5.01,
+  5.14
+ ],
+ "frame_png_ms": [
+  23.45,
+  26.24,
+  25.17,
+  19.94,
+  19.71
+ ],
+ "resimulate": [
+  {
+   "resimulate_s": 2.471,
+   "reload_s": 0.045,
+   "reloadedBy": "bridge"
+  },
+  {
+   "resimulate_s": 1.827,
+   "reload_s": 0.039,
+   "reloadedBy": "bridge"
+  },
+  {
+   "resimulate_s": 2.514,
+   "reload_s": 0.052,
+   "reloadedBy": "bridge"
+  }
+ ],
+ "native_reload_restore": {
+  "generation": 2,
+  "restore_ms": 2.130700000001525,
+  "restoredHidden": 2,
+  "restoredPlaying": false,
+  "restoredTime": 0.8,
+  "source": "omedit"
+ },
+ "cases_3_s": 2.12,
+ "case_switch_s": [
+  0.048,
+  0.053,
+  0.044,
+  0.06
+ ],
+ "preview_with_frame_s": 0.967,
+ "preview_timings": {
+  "prepare_s": 0.0022,
+  "simulate_s": 0.9164,
+  "reload_s": 0.025,
+  "frame_s": 0.0189,
+  "total_s": 0.9646
+ },
+ "structural_rebuild_s": 3.0,
+ "concurrency_counts": {
+  "bridge": 296,
+  "omedit": 137,
+  "resim": 6
+ }
+}
+```
