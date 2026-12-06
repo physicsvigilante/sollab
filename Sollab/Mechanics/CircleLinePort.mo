@@ -5,7 +5,9 @@ model CircleLinePort "Contact geometry between a circle (disk, wheel) and a line
   parameter SI.Radius R = 0.5 "Circle radius about the disk frame origin";
   parameter SI.Length sMin = -Modelica.Constants.inf "Surface start along the line's local x (finite surface: contact only while the centre is over sMin <= s <= sMax)";
   parameter SI.Length sMax = Modelica.Constants.inf "Surface end along the line's local x";
-  parameter Boolean animate = true "Draw the surface and the disk with a spoke (visual only)";
+  parameter Boolean animate = true "Draw the surface and the disk with a spoke (visual only)" annotation(Evaluate = true);
+  parameter Boolean drawSurface = true "Draw the surface (e.g. false where a separate view already draws it)" annotation(Evaluate = true);
+  parameter Boolean drawDisk = true "Draw the disk (false on all but one port when a disk touches several surfaces)" annotation(Evaluate = true);
   parameter SI.Length drawLength = 2 "Drawn length where the surface is unbounded";
   parameter SI.Length drawThickness = 0.02 "Drawn thickness below the surface";
   parameter SI.Length drawDepth = 0.4 "Drawn depth out of the plane";
@@ -28,11 +30,11 @@ protected
   parameter SI.Length s1 = if sMax < Modelica.Constants.inf then sMax else s0 + drawLength;
   Shape surface(shapeType = "box", r = {line.x + s0*tx + drawThickness/2*ty, line.y + s0*ty - drawThickness/2*tx, 0},
     lengthDirection = {tx, ty, 0}, widthDirection = {-ty, tx, 0}, length = s1 - s0, width = drawThickness,
-    height = drawDepth, color = color) if animate;
+    height = drawDepth, color = color) if animate and drawSurface;
   Shape wheel(shapeType = "cylinder", r = {disk.x, disk.y, -drawDepth/2}, lengthDirection = {0, 0, 1}, widthDirection = {1, 0, 0},
-    length = drawDepth, width = 2*R, height = 2*R, color = diskColor) if animate;
+    length = drawDepth, width = 2*R, height = 2*R, color = diskColor) if animate and drawDisk;
   Shape spoke(shapeType = "box", r = {disk.x, disk.y, drawDepth/2}, lengthDirection = {cos(disk.phi), sin(disk.phi), 0},
-    widthDirection = {-sin(disk.phi), cos(disk.phi), 0}, length = R, width = R/8, height = 0.01, color = {240, 240, 240}) if animate;
+    widthDirection = {-sin(disk.phi), cos(disk.phi), 0}, length = R, width = R/8, height = 0.01, color = {240, 240, 240}) if animate and drawDisk;
 initial equation
   assert(gap >= -1e-10, "CircleLinePort starts penetrating: check pose, R and outward normal");
 equation
@@ -57,7 +59,8 @@ equation
 <p>Geometry only. Connect <code>normal</code> to a contact law (<code>UnilateralStop1D</code>, or MSL <code>ElastoGap</code>) and,
 for friction or rolling, <code>tangent</code> to a tangential law; stick of the tangential law is rolling without slip.
 With finite <code>sMin</code>/<code>sMax</code>, connect <code>onSurface</code> to the law's <code>available</code> input; the disk is then released when its centre passes an end (point-of-release idealisation:
-the pivot about the edge is not modelled). <code>animate</code> draws the surface and the disk with a spoke that shows its rotation.
+the pivot about the edge is not modelled). <code>animate</code> draws the surface and the disk with a spoke that shows its rotation; <code>drawSurface</code> and
+<code>drawDisk</code> switch each part separately (a disk touching two surfaces: <code>drawDisk = false</code> on one port).
 Sign convention as for all Sollab contact ports: a connected law sees the compressive normal force N = -flange.f and the
 tangential force on the disk F<sub>t</sub> = -flange.f. The rolling coordinate follows mech_sb's rotating-face formulation,
 so the line may be carried by a moving, rotating body.</p>

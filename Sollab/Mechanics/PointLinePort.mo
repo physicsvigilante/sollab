@@ -4,7 +4,7 @@ model PointLinePort "Contact geometry between a point and a line carried by a fr
   import Shape = Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape;
   parameter SI.Length sMin = -Modelica.Constants.inf "Surface start along the line's local x (finite surface: contact only where sMin <= s <= sMax)";
   parameter SI.Length sMax = Modelica.Constants.inf "Surface end along the line's local x";
-  parameter Boolean animate = true "Draw the surface (visual only)";
+  parameter Boolean animate = true "Draw the surface (visual only)" annotation(Evaluate = true);
   parameter SI.Length drawLength = 2 "Drawn length where the surface is unbounded";
   parameter SI.Length drawThickness = 0.02 "Drawn thickness below the surface";
   parameter SI.Length drawDepth = 0.4 "Drawn depth out of the plane";

@@ -5,7 +5,7 @@ model PointCirclePort "Contact geometry between a point and a circle carried by 
   parameter SI.Radius R = 1 "Circle radius about circle frame origin";
   parameter Boolean inside = false "= true: point moves inside the circle (loop track, hoop); false: outside (sphere, peg)";
   parameter SI.Length rMin = 1e-9 "Guard against the point reaching the centre";
-  parameter Boolean animate = true "Draw the circle (a disc, or a ring when inside; visual only)";
+  parameter Boolean animate = true "Draw the circle (a disc, or a ring when inside; visual only)" annotation(Evaluate = true);
   parameter SI.Length drawRing = 0.05 "Ring width drawn outside the circle when inside = true";
   parameter SI.Length drawDepth = 0.4 "Drawn depth out of the plane";
   parameter Real color[3] = {155, 155, 155} "Colour";
