@@ -129,7 +129,19 @@ def impacts(out):
         assert r.data["K"][-1] < r.data["K"][0], "impact must be passive"
 
 
+def drawing(out):
+    import re
+    print("\n4. Drawing: full circles export as one native ring each (an if-expression shapeType would be dropped)")
+    build_models(["ContactCircle.Drawing"], [MO], out=out / "draw", stop=0.1, intervals=10, visxml=True)
+    xml = (out / "draw" / "ContactCircle.Drawing_visual.xml").read_text()
+    idents = set(re.findall(r"<ident>([^<]+)</ident>", xml))
+    want = {"hoop.ring", "hoop.wheel", "hoop.spoke", "dome.disc"}
+    assert want <= idents and not any(i.startswith("hoop.surface") for i in idents), sorted(idents)
+    print(f"  present in the visual export: {sorted(want)}")
+
+
 def main(out):
+    drawing(out)
     recess(out)
     spinup(out)
     impacts(out)

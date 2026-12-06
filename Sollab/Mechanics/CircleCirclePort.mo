@@ -34,9 +34,15 @@ protected
   Real ey = dy/r;
   SI.Length ra = Ra*r/Reff "Lever arm of the contact point from the circle centre (Ra at contact)";
   SI.Length rb = Rb*r/Reff "Lever arm from the disk centre (Rb at contact); ra + sigma*rb = r, so both bodies share one contact point";
-  Sollab.Visualizers.ArcWrapView surface(R = if inside then Ra + drawRing/2 else Ra - drawRing/2, s = 1, nArc = 48,
+  // Full circle: one native ring (cheap to compile). A finite arc: 12 chords. One literal shapeType each: an if-expression on the
+  // non-evaluated inside would be dropped from the visual export. Switching between full circle and arc needs a rebuild when drawn.
+  Shape ring(shapeType = "pipecylinder", r = {circle.x, circle.y, -drawDepth/2}, lengthDirection = {0, 0, 1}, widthDirection = {1, 0, 0},
+    length = drawDepth, width = if inside then 2*(Ra + drawRing) else 2*Ra, height = if inside then 2*(Ra + drawRing) else 2*Ra,
+    extra = if inside then Ra/(Ra + drawRing) else max(0, Ra - drawRing)/Ra, color = color)
+    if animate and drawSurface and halfSpan >= Modelica.Constants.pi - 1e-12;
+  Sollab.Visualizers.ArcWrapView surface(R = if inside then Ra + drawRing/2 else Ra - drawRing/2, s = 1, nArc = 12,
     ropeRadius = drawRing/2, color = color, center = {circle.x, circle.y}, thetaIn = circle.phi + thetaMid - min(halfSpan, Modelica.Constants.pi),
-    wrap = 2*min(halfSpan, Modelica.Constants.pi)) if animate and drawSurface;
+    wrap = 2*min(halfSpan, Modelica.Constants.pi)) if animate and drawSurface and halfSpan < Modelica.Constants.pi - 1e-12;
   Shape wheel(shapeType = "cylinder", r = {disk.x, disk.y, -drawDepth/2}, lengthDirection = {0, 0, 1}, widthDirection = {1, 0, 0},
     length = drawDepth, width = 2*Rb, height = 2*Rb, color = diskColor) if animate and drawDisk;
   Shape spoke(shapeType = "box", r = {disk.x, disk.y, drawDepth/2}, lengthDirection = {cos(disk.phi), sin(disk.phi), 0},

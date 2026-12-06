@@ -5,8 +5,8 @@ model PointCirclePort "Contact geometry between a point and a circle carried by 
   parameter SI.Radius R = 1 "Circle radius about circle frame origin";
   parameter Boolean inside = false "= true: point moves inside the circle (loop track, hoop); false: outside (sphere, peg)";
   parameter SI.Length rMin = 1e-9 "Guard against the point reaching the centre";
-  parameter Boolean animate = true "Draw the circle (a disc, or a ring when inside; visual only)" annotation(Evaluate = true);
-  parameter SI.Length drawRing = 0.05 "Ring width drawn outside the circle when inside = true";
+  parameter Boolean animate = true "Draw the circle as a ring (outside the circle when inside, within it otherwise; visual only)" annotation(Evaluate = true);
+  parameter SI.Length drawRing = 0.05 "Drawn ring width";
   parameter SI.Length drawDepth = 0.4 "Drawn depth out of the plane";
   parameter Real color[3] = {155, 155, 155} "Colour";
   PlanarMechanics.Interfaces.Frame_a circle "Circle centre; the circle turns with this frame";
@@ -23,10 +23,11 @@ protected
   SI.Length r = sqrt(dx^2 + dy^2);
   Real ex = dx/r "Radial unit vector";
   Real ey = dy/r;
-  Shape disc(shapeType = if inside then "pipecylinder" else "cylinder", r = {circle.x, circle.y, -drawDepth/2},
+  // One literal shapeType: an if-expression on the non-evaluated inside would be dropped from the visual export
+  Shape disc(shapeType = "pipecylinder", r = {circle.x, circle.y, -drawDepth/2},
     lengthDirection = {0, 0, 1}, widthDirection = {1, 0, 0}, length = drawDepth,
     width = if inside then 2*(R + drawRing) else 2*R, height = if inside then 2*(R + drawRing) else 2*R,
-    extra = if inside then R/(R + drawRing) else 0, color = color) if animate;
+    extra = if inside then R/(R + drawRing) else max(0, R - drawRing)/R, color = color) if animate;
 initial equation
   assert(gap >= -1e-10, "PointCirclePort starts penetrating: check pose, R and inside");
 equation

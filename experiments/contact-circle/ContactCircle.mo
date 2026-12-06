@@ -135,4 +135,17 @@ package ContactCircle "CircleCirclePort qualification: internal rolling on a rec
     connect(law.fn, brake.f_normalized);
     annotation(experiment(StopTime = 0.6, Interval = 1e-4, Tolerance = 1e-10));
   end DiscImpact;
+  model Drawing "Visual export check: a full-circle CircleCirclePort and a PointCirclePort, both drawn"
+    inner PM.PlanarWorld planarWorld(constantGravity = {0, -9.81}, enableAnimation = false);
+    PM.Parts.Fixed ground;
+    PM.Parts.Body disc(m = 1, I = 0.005, r(start = {0, -0.9}, each fixed = true), v(start = {1, 0}, each fixed = true), phi(fixed = true), w(start = -10, fixed = true), animate = false);
+    PM.Parts.Body bead(m = 1, I = 0.01, r(start = {0, 1.2}, each fixed = true), v(start = {0.5, 0}, each fixed = true), phi(fixed = true), w(fixed = true), animate = false);
+    SM.CircleCirclePort hoop(Ra = 1, Rb = 0.1, inside = true);
+    SM.PointCirclePort dome(R = 1.2, inside = false);
+    SM.UnilateralStop1D law1(contactStart = true), law2(contactStart = true);
+  equation
+    connect(ground.frame, hoop.circle); connect(hoop.disk, disc.frame_a); connect(hoop.normal, law1.flange);
+    connect(ground.frame, dome.circle); connect(dome.point, bead.frame_a); connect(dome.normal, law2.flange);
+    annotation(experiment(StopTime = 0.1), __OpenModelica_commandLineOptions = "-d=visxml");
+  end Drawing;
 end ContactCircle;
