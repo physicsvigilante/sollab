@@ -3,4 +3,5 @@ OpenMass1D
 PointLinePort
 PointCirclePort
 CircleLinePort
+CircleCirclePort
 UnilateralStop1D

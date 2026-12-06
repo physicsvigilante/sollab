@@ -55,6 +55,8 @@ equation
 gap &gt; 0 means separation; a connected law sees the compressive normal force N = -flange.f and the tangential force on the point
 F<sub>t</sub> = -flange.f.</p>
 <p><code>inside</code> and <code>R</code> can be changed without rebuilding.</p>
+<p>A frictionless disk of radius Rb on a circle of radius Ra is exactly this port with <code>R = Ra + Rb</code> (outside) or
+<code>Ra - Rb</code> (inside). With friction or rolling use <code>CircleCirclePort</code>: this port applies no torque to the point body.</p>
 <p>The ports start-check for no penetration, so a compliant law (ElastoGap) cannot start precompressed. The tangential pair
 acts at the point itself (radius r; r = R in contact), with slip measured against the circle-fixed material point there, so the
 port does no work of its own.</p>
