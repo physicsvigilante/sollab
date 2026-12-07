@@ -280,6 +280,7 @@ world_class = planar + "PlanarWorld"
 mb_world_class = mb + "World"
 _visualizer_inputs = {
     "Sollab.Visualizers.ArcWrapView": frozenset({"center", "thetaIn", "wrap"}),
+    "Sollab.Visualizers.ArcSurfaceView": frozenset({"center", "startAngle"}),
     "Sollab.Visualizers.BoxView": frozenset({"x", "y", "phi"}),
     "Sollab.Visualizers.ConicOrbitView": frozenset({"center", "r_xy", "v_xy"}),
     "Sollab.Visualizers.DiskView": frozenset({"x", "y", "phi"}),

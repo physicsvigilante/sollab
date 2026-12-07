@@ -34,5 +34,6 @@ equation
 <p>Renders the circular rope arc around a pulley using <code>nArc</code> cylinder chords.
 This tessellation is purely visual and decoupled from the exact analytical arc length
 <code>R * wrap</code> used in mechanical constraints.</p>
+<p>For arcs of fixed span (tracks, bowls, domes) use the smooth and cheaper <code>ArcSurfaceView</code>.</p>
 </html>"));
 end ArcWrapView;

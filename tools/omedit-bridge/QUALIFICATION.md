@@ -1,7 +1,9 @@
-# Bridge qualification 2026-12-07 10:39:08: 81/81 passed
+# Bridge qualification 2026-12-07 12:47:44: 83/83 passed
 
 | Check | Result |
 |---|---|
+| status reports ready once OMEdit's main window is shown | pass |
+| fresh OMEdit (no simulate yet): open switches to Plotting and frames are real images | pass |
 | bridge loaded on the allow-listed build | pass |
 | open: native animation of the existing result, no recompile | pass |
 | layout: animation pane enlarged | pass |
@@ -88,66 +90,66 @@
 
 ```json
 {
- "simulate_s": 11.34,
- "open_ms": 25.61460000000079,
+ "simulate_s": 11.11,
+ "open_ms": 15.453599999997095,
  "frame_grab_ms": [
-  4.87,
-  6.13,
-  4.78,
-  4.69,
-  5.49
+  4.57,
+  5.26,
+  5.82,
+  5.78,
+  4.95
  ],
  "frame_png_ms": [
-  13.69,
-  13.81,
-  13.9,
-  13.79,
-  13.73
+  13.62,
+  13.83,
+  13.93,
+  14.31,
+  13.96
  ],
  "resimulate": [
   {
-   "resimulate_s": 1.601,
-   "reload_s": 0.054,
+   "resimulate_s": 1.684,
+   "reload_s": 0.043,
    "reloadedBy": "bridge"
   },
   {
-   "resimulate_s": 1.558,
-   "reload_s": 0.047,
+   "resimulate_s": 1.495,
+   "reload_s": 0.045,
    "reloadedBy": "bridge"
   },
   {
-   "resimulate_s": 1.569,
-   "reload_s": 0.051,
+   "resimulate_s": 1.578,
+   "reload_s": 0.057,
    "reloadedBy": "bridge"
   }
  ],
  "native_reload_restore": {
   "generation": 2,
-  "restore_ms": 1.7180000000007567,
+  "restore_ms": 1.1343000000051688,
   "restoredHidden": 2,
   "restoredPlaying": false,
   "restoredTime": 0.8,
   "source": "omedit"
  },
- "cases_3_s": 2.1,
+ "cases_3_s": 2.34,
  "case_switch_s": [
+  0.042,
   0.051,
-  0.06,
-  0.027,
-  0.068
+  0.048,
+  0.077
  ],
- "preview_with_frame_s": 1.034,
+ "preview_with_frame_s": 1.039,
  "preview_timings": {
-  "prepare_s": 0.0019,
-  "simulate_s": 0.9658,
-  "reload_s": 0.0199,
-  "frame_s": 0.0269,
-  "total_s": 1.0314
+  "prepare_s": 0.002,
+  "simulate_s": 0.9458,
+  "reload_s": 0.0278,
+  "frame_s": 0.0354,
+  "total_s": 1.0358
  },
- "structural_rebuild_s": 3.41,
+ "structural_rebuild_s": 3.24,
  "concurrency_counts": {
-  "bridge": 311,
-  "omedit": 145,
+  "bridge": 285,
+  "omedit": 136,
   "resim": 6
  }
 }

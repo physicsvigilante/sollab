@@ -54,8 +54,11 @@ def recess(out):
     want = {"cyl.v[1]": v1, "carrier.v[1]": -v2, "cyl.w": -vr / Rb, "floorLoad": (M + m) * G + m * vr * vr / h}
     nb = build_models(["ContactCircle.RecessRoll"], [MO], out=out / "recess", stop=0.8, intervals=8000, tol=1e-10, visxml=True)
     import re
-    idents = set(re.findall(r"<ident>([^<]+)</ident>", (out / "recess" / "ContactCircle.RecessRoll_visual.xml").read_text()))
-    assert {"recess.wheel", "recess.spoke"} <= idents and any(i.startswith("recess.surface.") for i in idents), sorted(idents)
+    xml = (out / "recess" / "ContactCircle.RecessRoll_visual.xml").read_text()
+    idents = set(re.findall(r"<ident>([^<]+)</ident>", xml))
+    assert {"recess.wheel", "recess.spoke", "recess.surface.first", "recess.surface.second"} <= idents, sorted(idents)
+    meshes = set(re.findall(r"<type>file://([^<]+\.stl)</type>", xml))  # the arc: two copies of one shipped mesh
+    assert len(meshes) == 1 and all(Path(m).exists() for m in meshes), meshes
     obs = ("xRel", "yRel", "heat", "E", "px", "law.mode", "cyl.v[1]", "cyl.v[2]", "carrier.v[1]", "cyl.w", "cyl.a[1]",
            "cyl.a[2]", "floorLoad", "law.gap")
     print("\n1. RecessRoll (inside, recoiling carrier)")

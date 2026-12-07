@@ -592,7 +592,7 @@ private:
       QJsonArray ws;
       for (QWidget *w : animationWindows()) ws << QJsonObject{{"file", fileNameOf(w)}, {"path", win(w).path}, {"loaded", gPinned ? QJsonValue(visualization(w) != nullptr) : QJsonValue()}};
       return QJsonObject{{"ok", true}, {"exe", gExeName}, {"sha256", gExeSha}, {"pinnedBuild", gPinned}, {"windows", ws},
-                         {"pid", qint64(QCoreApplication::applicationPid())}};
+                         {"pid", qint64(QCoreApplication::applicationPid())}, {"ready", mainWindowShown()}};
     }
     if (!gPinned) return err(QString("unsupported OMEdit build (%1, sha256 %2): the bridge only runs on the allow-listed "
                                      "OMEdit 1.28.0-dev-2213 executables").arg(gExeName, gExeSha));
@@ -647,8 +647,7 @@ private:
           if (sz.size() == 2) { x->showNormal(); x->resize(sz[0].toInt(), sz[1].toInt()); }
           if (a.value("lower").toBool()) x->lower();
         }
-      if (a.value("maximize").toBool(true))
-        if (auto *sub = qobject_cast<QMdiSubWindow *>(w->parentWidget())) sub->showMaximized();
+      showWindow(w, a.value("maximize").toBool(true));
       return stateOf(w);
     }
     return err("unknown op " + op);
@@ -663,17 +662,55 @@ private:
     return fi.dir().filePath(n.left(n.size() - 8) + "_visual.xml");
   }
 
+  // Animation windows live in OMEdit's Plotting perspective; in another perspective (e.g. a fresh OMEdit that has not
+  // simulated yet) the viewer has no size and renders nothing. Switch only when the plot area is hidden.
+  static void showPlotting()
+  {
+    QWidget *container = nullptr;
+    for (QWidget *x : QApplication::allWidgets())
+      if (x->inherits("PlotWindowContainer")) container = x;
+    if (container && container->isVisible()) return;
+    for (QWidget *top : QApplication::topLevelWidgets())
+      if (top->inherits("MainWindow")) {
+        QMetaObject::invokeMethod(top, "switchToPlottingPerspectiveSlot", Qt::DirectConnection);  // selects the Plotting tab
+        if (container && !container->isVisible())  // the tab was already Plotting, so no change signal: switch directly
+          QMetaObject::invokeMethod(top, "perspectiveTabChanged", Qt::DirectConnection, Q_ARG(int, 2));
+      }
+  }
+
+  // OMEdit's plot area is tabbed: only the current tab is laid out and rendered, and a window added after another one
+  // closed can stay a hidden, non-current tab (viewer 0 wide). Show it, make it current, optionally maximise it.
+  static void showWindow(QWidget *w, bool maximize)
+  {
+    auto *sub = qobject_cast<QMdiSubWindow *>(w->parentWidget());
+    if (!sub) return;
+    if (!sub->isVisible()) sub->show();  // QMdiArea ignores activating a hidden sub-window
+    if (sub->mdiArea()) sub->mdiArea()->setActiveSubWindow(sub);
+    if (maximize) sub->showMaximized();
+  }
+
+  // The plugin (and /status) is up before OMEdit's main window: opening an animation then leaves it unlaid out.
+  static bool mainWindowShown()
+  {
+    for (QWidget *top : QApplication::topLevelWidgets())
+      if (top->inherits("MainWindow") && top->isVisible()) return true;
+    return false;
+  }
+
   QJsonObject opOpen(const QJsonObject &a)
   {
+    if (!mainWindowShown()) return err("OMEdit is still starting (main window not shown yet); retry when /status reports ready");
     const QString path = a.value("path").toString();
     if (!QFileInfo::exists(path)) return err("no such result file: " + path);
     const QString scene = sceneFileOf(path);
     if (scene.isEmpty() || !QFileInfo::exists(scene)) return err("no scene file " + scene + " next to " + path + " (simulate with -d=visxml)");
+    showPlotting();
     for (QWidget *w : animationWindows()) {  // already shown (opened by the bridge, or by "Simulate with Animation")
       Win &s = win(w);
       const bool same = (!s.path.isEmpty() && QFileInfo(s.path) == QFileInfo(path)) || (s.path.isEmpty() && fileNameOf(w) == QFileInfo(path).fileName());
       if (same && visualization(w)) {
         s.path = path;
+        showWindow(w, false);
         QJsonObject o = stateOf(w);
         o["alreadyOpen"] = true;
         return o;
@@ -704,6 +741,7 @@ private:
     s.generation = 1;
     s.sentinel = nullptr;
     arm(s);
+    showWindow(wp, false);
     QJsonObject o = stateOf(wp);
     o["open_ms"] = nowMs() - t0;
     return o;
@@ -927,6 +965,9 @@ private:
   {
     QQuickWidget *q = viewerOf(w);
     if (!q) return err("viewer not found");
+    if (q->width() < 2 || q->height() < 2)  // an empty image is not a frame
+      return err(QString("the animation viewer is not visible (%1x%2): show OMEdit's Plotting perspective, un-minimise the window, or use layout")
+                   .arg(q->width()).arg(q->height()));
     const Clock before = clockOf(w);
     const bool at = a.contains("time");
     if (at) {
@@ -938,6 +979,7 @@ private:
     const double t0 = nowMs();
     QImage img = q->grabFramebuffer();  // renders a fresh frame of the current scene state
     const double grabMs = nowMs() - t0;
+    if (img.isNull()) return err("the animation viewer returned no image");
     if (at && a.value("restore").toBool(true)) {
       seekTo(w, before.t);
       if (!before.paused) QMetaObject::invokeMethod(w, "playSlotFunction", Qt::DirectConnection);

@@ -11,7 +11,8 @@ model CircleCirclePort "Contact geometry between a circle (or circular arc) carr
   parameter Boolean animate = true "Draw the circle (or arc) and the disk with a spoke (visual only)" annotation(Evaluate = true);
   parameter Boolean drawSurface = true "Draw the circle or arc" annotation(Evaluate = true);
   parameter Boolean drawDisk = true "Draw the disk (false on all but one port when a disk touches several surfaces)" annotation(Evaluate = true);
-  parameter SI.Length drawRing = 0.03 "Drawn thickness of the circle or arc";
+  parameter SI.Length drawRing = 0.03 "Drawn thickness of a full circle";
+  parameter Real drawArcThickness = 0.06 "Drawn thickness of a finite arc as a fraction of Ra (nearest of 0.005, 0.02, 0.06, 0.15)" annotation(Evaluate = true);
   parameter SI.Length drawDepth = 0.4 "Drawn depth of the disk out of the plane";
   parameter Real color[3] = {155, 155, 155} "Circle colour";
   parameter Real diskColor[3] = {70, 110, 170} "Disk colour";
@@ -34,15 +35,16 @@ protected
   Real ey = (disk.y - circle.y)/r;
   SI.Length ra = Ra*r/Reff "Lever arm of the contact point from the circle centre (Ra at contact)";
   SI.Length rb = Rb*r/Reff "Lever arm from the disk centre (Rb at contact); ra + sigma*rb = r, so both bodies share one contact point";
-  // Full circle: one native ring (cheap to compile). A finite arc: 12 chords. One literal shapeType each: an if-expression on the
-  // non-evaluated inside would be dropped from the visual export. Switching between full circle and arc needs a rebuild when drawn.
+  // Full circle: one native ring. A finite arc: a smooth band from shipped meshes (ArcSurfaceView), exact at Ra. One literal
+  // shapeType each: an if-expression on the non-evaluated inside would be dropped from the visual export. Switching between
+  // full circle and arc, or changing halfSpan, needs a rebuild when drawn.
   Shape ring(shapeType = "pipecylinder", r = {circle.x, circle.y, -drawDepth/2}, lengthDirection = {0, 0, 1}, widthDirection = {1, 0, 0},
     length = drawDepth, width = if inside then 2*(Ra + drawRing) else 2*Ra, height = if inside then 2*(Ra + drawRing) else 2*Ra,
     extra = if inside then Ra/(Ra + drawRing) else max(0, Ra - drawRing)/Ra, color = color)
     if animate and drawSurface and halfSpan >= Modelica.Constants.pi - 1e-12;
-  Sollab.Visualizers.ArcWrapView surface(R = if inside then Ra + drawRing/2 else Ra - drawRing/2, s = 1, nArc = 12,
-    ropeRadius = drawRing/2, color = color, center = {circle.x, circle.y}, thetaIn = circle.phi + thetaMid - min(halfSpan, Modelica.Constants.pi),
-    wrap = 2*min(halfSpan, Modelica.Constants.pi)) if animate and drawSurface and halfSpan < Modelica.Constants.pi - 1e-12;
+  Sollab.Visualizers.ArcSurfaceView surface(R = Ra, inside = inside, span = 2*halfSpan, thickness = drawArcThickness, depth = drawDepth,
+    color = color, center = {circle.x, circle.y}, startAngle = circle.phi + thetaMid - halfSpan)
+    if animate and drawSurface and halfSpan < Modelica.Constants.pi - 1e-12;
   Shape wheel(shapeType = "cylinder", r = {disk.x, disk.y, -drawDepth/2}, lengthDirection = {0, 0, 1}, widthDirection = {1, 0, 0},
     length = drawDepth, width = 2*Rb, height = 2*Rb, color = diskColor) if animate and drawDisk;
   Shape spoke(shapeType = "box", r = {disk.x, disk.y, drawDepth/2}, lengthDirection = {cos(disk.phi), sin(disk.phi), 0},

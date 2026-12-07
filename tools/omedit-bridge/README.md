@@ -40,16 +40,16 @@ Typical LLM loop:
 
 | Tool | Does |
 |---|---|
-| `animation_status` | Build pinning, open windows, case sessions |
-| `animation_open {className}` | Opens the native animation for the current result. No recompilation. The model must be simulated with `-d=visxml` (e.g. `annotation(__OpenModelica_commandLineOptions="-d=visxml")`) |
+| `animation_status` | Build pinning, open windows, case sessions, and `ready` (OMEdit's main window is shown; the bridge answers earlier, while OMEdit is still starting) |
+| `animation_open {className}` | Opens the native animation for the current result. No recompilation. The model must be simulated with `-d=visxml` (e.g. `annotation(__OpenModelica_commandLineOptions="-d=visxml")`). Shows OMEdit's Plotting perspective if it is hidden and makes the window the current tab; refused while OMEdit is still starting |
 | `animation_close` | Closes the window |
 | `animation_state` | Time, start and stop time, playing, speed, repeat, camera (centre, orientation, distance, position), objects, hidden objects, the case shown, and whether the Variable Browser matches it |
 | `animation_control` | `time`, `play`, `speed`, `repeat`, `restore` |
 | `animation_camera` | `view` (Side, Front, Top, Isometric), `fit`, `orbit [yaw°, pitch°]`, `pan [dx, dy] px`, `zoom` factor, `set {center, orientation, distance}` (an exact round trip) |
 | `animation_visibility` | `hide` / `show` by Modelica name or prefix (`port[3]`, `marker`), `showAll`, `list`. An unknown name is an error |
-| `animation_layout` | Maximises the animation pane; optionally sizes or lowers OMEdit's main window |
+| `animation_layout` | Makes the animation the current tab and maximises it; optionally sizes OMEdit's main window or lowers it behind other windows (do this at once for disposable instances) |
 | `animation_follow` | `object` (a scene object id or prefix), `variables` (`[x, y]` or `[x, y, z]` of the shown result, e.g. `com[1..2]`), `keepOffset` or an explicit `offset`, or `stop` for a stationary camera. `state.follow.active` turns false (with `error`) when the target cannot be resolved in the shown result. A failed follow request leaves the current follow unchanged. Only the camera centre moves, every frame, so orientation and zoom stay as set. It follows through seeks, playback, frames, resimulate, previews and cases |
-| `animation_frame` | A PNG of the rendered view plus its time, camera and case. `time` gives the frame at that time, then playback returns to where it was |
+| `animation_frame` | A PNG of the rendered view plus its time, camera and case. `time` gives the frame at that time, then playback returns to where it was. An error, not an empty image, when the viewer has no size |
 | `animation_resimulate {className, variables}` | OMEdit's own `resimulate`. Time, play state, camera and hidden objects are kept, and the parameters OMEdit now holds are read back |
 | `animation_preview {className, variables, frame?, full?}` | **Exact on-demand exploration.** Runs a genuine headless simulation and shows it in place, keeping the view, labelled PREVIEW. Two alternating result slots. `full=true` writes the complete result |
 | `animation_cases {className, cases}` | Genuine simulations: the compiled model, headless, in parallel. Compact output. A new set is built aside and replaces the previous one only when every case succeeded (at most 400 per set; names are case-insensitive; `baseline`, `preview*` and `baseline_check` are reserved) |

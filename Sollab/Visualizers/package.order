@@ -1,6 +1,7 @@
 RodView
 SheaveView
 ArcWrapView
+ArcSurfaceView
 WeightView
 BoxView
 SpringView

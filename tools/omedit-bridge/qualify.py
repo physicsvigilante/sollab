@@ -673,6 +673,26 @@ def smooth_smoke():
         stop_started()
 
 
+def fresh_open():
+    """Opening a headless result in an OMEdit that has not simulated yet (Welcome perspective) shows real frames."""
+    from native_toolchain import environment
+    d = OUT / "fresh"
+    d.mkdir(exist_ok=True)
+    (d / "b.mos").write_text(f'loadFile("{(HERE / "fixtures" / "StructuralBalls.mo").as_posix()}");\n'
+                             'setCommandLineOptions("-d=visxml");buildModel(StructuralBalls);getErrorString();\n')
+    subprocess.run([str(OM / "bin" / "omc.exe"), "b.mos"], cwd=d, env=environment(), capture_output=True, timeout=600)
+    subprocess.run([str(d / "StructuralBalls.exe")], cwd=d, env=environment(), capture_output=True, timeout=120)
+    path = str(d / "StructuralBalls_res.mat")
+    check("status reports ready once OMEdit's main window is shown", wait(lambda: br("status").get("ready"), timeout=120))
+    s = br("open", path=path)
+    br("layout", window=path, mainWindow=[1400, 900], maximize=True, lower=True)
+    f = br("frame", window=path, time=1.0)
+    png = base64.b64decode(f.get("png", ""))
+    check("fresh OMEdit (no simulate yet): open switches to Plotting and frames are real images",
+          s.get("ok") and f.get("ok") and len(png) > 2000 and f["frameSize"][0] > 600, frameSize=f.get("frameSize"), error=f.get("error"))
+    br("close", window=path)
+
+
 def main():
     OUT.mkdir(exist_ok=True)
     setup_profile()
@@ -681,6 +701,7 @@ def main():
     try:
         if not wait(lambda: CLS in om("getClassNames"), timeout=240):
             sys.exit("OMEdit did not come up")
+        fresh_open()
         suite()
     except Exception as ex:  # noqa: BLE001
         check("suite ran to completion", False, error=repr(ex))
