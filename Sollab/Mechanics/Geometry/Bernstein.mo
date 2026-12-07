@@ -649,6 +649,15 @@ package Bernstein
     s0 := a0/cScale;
     anyFlushed := (a3 <> 0.0 and s3 == 0.0) or (a2 <> 0.0 and s2 == 0.0)
                or (a1 <> 0.0 and s1 == 0.0) or (a0 <> 0.0 and s0 == 0.0);
+    // Fail closed whenever dynamic range exceeds float64 (~1e308) or polynomial terms can overflow float64 on [xMin, xMax]
+    xMag := max(abs(xMin), abs(xMax));
+    if anyFlushed
+       or (s3 <> 0.0 and xMag > 1e99)
+       or (s2 <> 0.0 and xMag > 1e149)
+       or (s1 <> 0.0 and xMag > 1e299) then
+      resolved := false;
+      return;
+    end if;
 
     // 1. Collect endpoints and all real interior critical points of P'(x) = 3*s3*x^2 + 2*s2*x + s1 = 0
     //    (max(|s_i|) == 1.0 guarantees 3*s3 and 2*s2 never overflow even for a_i = 1e308!)
@@ -659,7 +668,6 @@ package Bernstein
     qA := 3.0*s3;
     qB := 2.0*s2;
     qC := s1;
-    xMag := max(abs(xMin), abs(xMax));
     qMax := max(abs(qA), max(abs(qB), abs(qC)));
     if qMax > 0.0 then
       qAn := qA/qMax;
@@ -713,28 +721,12 @@ package Bernstein
       (vLo, dLo, eLo) := evalCubicWithErr(s3, s2, s1, s0, pts[k]);
       (vHi, dHi, eHi) := evalCubicWithErr(s3, s2, s1, s0, pts[k + 1]);
 
-      // Preserve exact sign at x == 0 when a tiny nonzero constant flushed during cScale division (e.g. 1e200*x + 1e-200)
-      if pts[k] == 0.0 and a0 <> 0.0 and s0 == 0.0 then
-        vLo := if a0 > 0.0 then 1.0 else -1.0;
-        eLo := 0.0;
-      end if;
-      if pts[k + 1] == 0.0 and a0 <> 0.0 and s0 == 0.0 then
-        vHi := if a0 > 0.0 then 1.0 else -1.0;
-        eHi := 0.0;
-      end if;
-
-      // Guard against flushed-term competition away from x == 0
-      if anyFlushed then
-        if pts[k] <> 0.0 and abs(vLo) <= max(eLo, 1e-280) then
-          eLo := max(eLo, abs(vLo) + 1e-280);
-        end if;
-        if pts[k + 1] <> 0.0 and abs(vHi) <= max(eHi, 1e-280) then
-          eHi := max(eHi, abs(vHi) + 1e-280);
-        end if;
+      if not (abs(vLo) < 1e300 and abs(eLo) < 1e300 and abs(vHi) < 1e300 and abs(eHi) < 1e300) then
+        resolved := false;
+        return;
       end if;
 
       // An outer endpoint is a certified exact zero ONLY when every polynomial term is algebraically zero there
-      // (never accepts underflow like 1e-200*1e-130 -> 0 or Horner cancellation like 1+1e-16-1 -> 0!)
       exactZeroLo := (a0 == 0.0) and ((pts[k] == 0.0) or (a1 == 0.0 and a2 == 0.0 and a3 == 0.0));
       exactZeroHi := (a0 == 0.0) and ((pts[k + 1] == 0.0) or (a1 == 0.0 and a2 == 0.0 and a3 == 0.0));
 
@@ -742,18 +734,13 @@ package Bernstein
         // Strictly monotone & strictly same certified sign => PROVEN 0 roots
       elseif (vLo > eLo and vHi < -eHi) or (vLo < -eLo and vHi > eHi) then
         // Strictly monotone & strictly opposite certified signs => PROVEN 1 unique simple root in (pts[k], pts[k+1])
-        if anyFlushed then
-          // Cannot refine accurately across >1e308 dynamic range without arbitrary precision
+        (xRoot, conv) := refineCubicMonotone(s3, s2, s1, s0, pts[k], pts[k + 1], vLo);
+        if not conv then
           resolved := false;
-        else
-          (xRoot, conv) := refineCubicMonotone(s3, s2, s1, s0, pts[k], pts[k + 1], vLo);
-          if not conv then
-            resolved := false;
-          end if;
-          if nRoots < 6 then
-            nRoots := nRoots + 1;
-            roots[nRoots] := xRoot;
-          end if;
+        end if;
+        if nRoots < 6 then
+          nRoots := nRoots + 1;
+          roots[nRoots] := xRoot;
         end if;
       elseif exactZeroLo and k == 1 and abs(vHi) > eHi and abs(dLo) > 0.0 then
         if nRoots < 6 then
