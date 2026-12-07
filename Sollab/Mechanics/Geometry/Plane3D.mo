@@ -75,7 +75,7 @@ package Plane3D
   protected
     Boolean ok, reg;
     String msg;
-    Real r0[3], g11, g12, g22, detG, rhs1, rhs2, uUnb, vUnb;
+    Real r0[3], g11, g22, cr[3], detG, uUnb, vUnb;
     Real uTol, vTol, uBest, vBest, bestD2, uCand, vCand, d2;
     Real qCand[3], r[3], qBest[3];
     Real nOut[3], dOut, tanRes, condM;
@@ -90,16 +90,14 @@ package Plane3D
       return;
     end if;
 
-    // Exact 2x2 Gram system G [u; v] = J^T (c - p0) — exact even for skew/non-unit (e1, e2)!
+    // Cancellation-free cross-product projection using cr = e1 x e2, detG = ||cr||^2 (exact even for near-singular skew bases!)
     r0 := c - spec.p0;
     g11 := spec.e1*spec.e1;
-    g12 := spec.e1*spec.e2;
     g22 := spec.e2*spec.e2;
-    detG := g11*g22 - g12*g12;
-    rhs1 := r0*spec.e1;
-    rhs2 := r0*spec.e2;
-    uUnb := (g22*rhs1 - g12*rhs2)/detG;
-    vUnb := (-g12*rhs1 + g11*rhs2)/detG;
+    cr := cross(spec.e1, spec.e2);
+    detG := cr*cr;
+    uUnb := (cross(r0, spec.e2)*cr)/detG;
+    vUnb := (cross(spec.e1, r0)*cr)/detG;
 
     uTol := spec.tieTol/sqrt(g11);
     vTol := spec.tieTol/sqrt(g22);

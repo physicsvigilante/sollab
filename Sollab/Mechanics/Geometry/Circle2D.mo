@@ -105,7 +105,9 @@ package Circle2D "Exact analytic circle or circular arc q(u) = center + radius*(
       return;
     end if;
 
-    angTol := spec.tieTol/spec.radius;
+    // Stationarity tangential displacement at an endpoint scales with rho (not just radius):
+    // require BOTH arc-angle tolerance AND physical tangential tolerance rho*|deltaTheta| <= tieTol!
+    angTol := spec.tieTol/max(spec.radius, rho);
     theta := atan2(ry0, rx0);
     // Wrap theta into [uMin, uMin + 2*pi)
     uCand := theta;

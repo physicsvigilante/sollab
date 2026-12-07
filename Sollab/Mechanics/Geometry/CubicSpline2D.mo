@@ -18,7 +18,8 @@ package CubicSpline2D
   end Spec;
 
   function checkSpanRegularity
-    "Certify |B'(t)|/h > regTol everywhere on t in [0, 1] by testing endpoints and exact quadratic roots of Bx'(t)=0 and By'(t)=0"
+    "Certify |B'(t)|/h > regTol everywhere on t in [0, 1] by testing endpoints and all real extrema of |B'(t)|^2
+     (roots of the exact cubic B'(t) . B''(t) = 0). Conservative: returns false if cubic isolation is unresolved."
     input Real bx[4];
     input Real by[4];
     input Real h;
@@ -31,70 +32,51 @@ package CubicSpline2D
     Real vy0 = 3.0*(by[2] - by[1]);
     Real vy1 = 3.0*(by[3] - by[2]);
     Real vy2 = 3.0*(by[4] - by[3]);
-    Real ax, bxq, cxq, ay, byq, cyq, disc, rt, tCand;
+    // Power coefficients of B'(t) = a*t^2 + b*t + c
+    Real ax = vx0 - 2.0*vx1 + vx2;
+    Real bxq = 2.0*(vx1 - vx0);
+    Real cxq = vx0;
+    Real ay = vy0 - 2.0*vy1 + vy2;
+    Real byq = 2.0*(vy1 - vy0);
+    Real cyq = vy0;
+    // Power coefficients of B'(t) . B''(t) = c3*t^3 + c2*t^2 + c1*t + c0
+    Real c3 = 2.0*(ax*ax + ay*ay);
+    Real c2 = 3.0*(ax*bxq + ay*byq);
+    Real c1 = (bxq*bxq + byq*byq) + 2.0*(ax*cxq + ay*cyq);
+    Real c0 = bxq*cxq + byq*cyq;
+    Real roots[6];
+    Integer nR = 0;
+    Boolean resCub = true;
     Real qx, qy, dqx, dqy, ddqx, ddqy, spd;
-    Real tTest[6];
-    Integer nTest = 2;
   algorithm
     regular := true;
-    tTest := {0.0, 1.0, 0.0, 0.0, 0.0, 0.0};
 
-    // Quadratic power coefficients of Bx'(t) = ax*t^2 + bxq*t + cxq
-    ax := vx0 - 2.0*vx1 + vx2;
-    bxq := 2.0*(vx1 - vx0);
-    cxq := vx0;
-    if abs(ax) > 1e-15*(abs(bxq) + abs(cxq) + 1.0) then
-      disc := bxq*bxq - 4.0*ax*cxq;
-      if disc >= 0.0 then
-        rt := sqrt(disc);
-        tCand := (-bxq - rt)/(2.0*ax);
-        if tCand > 0.0 and tCand < 1.0 then
-          nTest := nTest + 1; tTest[nTest] := tCand;
-        end if;
-        tCand := (-bxq + rt)/(2.0*ax);
-        if tCand > 0.0 and tCand < 1.0 then
-          nTest := nTest + 1; tTest[nTest] := tCand;
-        end if;
-      end if;
-    elseif abs(bxq) > 1e-15*(abs(cxq) + 1.0) then
-      tCand := -cxq/bxq;
-      if tCand > 0.0 and tCand < 1.0 then
-        nTest := nTest + 1; tTest[nTest] := tCand;
-      end if;
-    end if;
-
-    // Quadratic power coefficients of By'(t) = ay*t^2 + byq*t + cyq
-    ay := vy0 - 2.0*vy1 + vy2;
-    byq := 2.0*(vy1 - vy0);
-    cyq := vy0;
-    if abs(ay) > 1e-15*(abs(byq) + abs(cyq) + 1.0) then
-      disc := byq*byq - 4.0*ay*cyq;
-      if disc >= 0.0 then
-        rt := sqrt(disc);
-        tCand := (-byq - rt)/(2.0*ay);
-        if tCand > 0.0 and tCand < 1.0 then
-          nTest := nTest + 1; tTest[nTest] := tCand;
-        end if;
-        tCand := (-byq + rt)/(2.0*ay);
-        if tCand > 0.0 and tCand < 1.0 then
-          nTest := nTest + 1; tTest[nTest] := tCand;
-        end if;
-      end if;
-    elseif abs(byq) > 1e-15*(abs(cyq) + 1.0) then
-      tCand := -cyq/byq;
-      if tCand > 0.0 and tCand < 1.0 then
-        nTest := nTest + 1; tTest[nTest] := tCand;
-      end if;
-    end if;
-
-    for k in 1:nTest loop
-      (qx, qy, dqx, dqy, ddqx, ddqy) := B.evalCubic2D(bx, by, tTest[k]);
+    // Always test span endpoints t = 0 and t = 1
+    for k in 1:2 loop
+      (qx, qy, dqx, dqy, ddqx, ddqy) := B.evalCubic2D(bx, by, if k == 1 then 0.0 else 1.0);
       spd := sqrt(dqx*dqx + dqy*dqy)/h;
       if spd <= regTol then
         regular := false;
         return;
       end if;
     end for;
+
+    // If B''(t) is not identically zero, find all interior extrema of |B'(t)|^2 via exact cubic B'.B'' = 0
+    if abs(c3) + abs(c2) + abs(c1) + abs(c0) > 0.0 then
+      (nR, roots, resCub) := B.solveCubicOnInterval(c3, c2, c1, c0, 0.0, 1.0);
+      if not resCub then
+        regular := false;
+        return;
+      end if;
+      for i in 1:nR loop
+        (qx, qy, dqx, dqy, ddqx, ddqy) := B.evalCubic2D(bx, by, roots[i]);
+        spd := sqrt(dqx*dqx + dqy*dqy)/h;
+        if spd <= regTol then
+          regular := false;
+          return;
+        end if;
+      end for;
+    end if;
   end checkSpanRegularity;
 
   redeclare function validate
@@ -103,7 +85,7 @@ package CubicSpline2D
     output String message;
   protected
     Real h0, h1, q0x, q0y, d0x, d0y, dd0x, dd0y, q1x, q1y, d1x, d1y, dd1x, dd1y;
-    Real pScale, vScale, aScale;
+    Real chord0, chord1, pTol, vScale, aScale, absPos;
     Integer nextK;
     Boolean reg;
   algorithm
@@ -129,12 +111,12 @@ package CubicSpline2D
       reg := checkSpanRegularity(spec.Bx[k, :], spec.By[k, :], h0, spec.regTol);
       if not reg then
         ok := false;
-        message := "CubicSpline2D span fails regularity (cusp or zero speed)";
+        message := "CubicSpline2D span fails regularity (speed <= regTol)";
         return;
       end if;
     end for;
 
-    // Validate global-knot C^2 joins (position, B_t/h, B_tt/h^2)
+    // Validate global-knot C^2 joins using translation-invariant local span scale + machine representation allowance
     for k in 1:spec.nSpans loop
       if k < spec.nSpans or spec.periodic then
         nextK := if k < spec.nSpans then k + 1 else 1;
@@ -145,11 +127,14 @@ package CubicSpline2D
         d0x := d0x/h0; d0y := d0y/h0; dd0x := dd0x/(h0*h0); dd0y := dd0y/(h0*h0);
         d1x := d1x/h1; d1y := d1y/h1; dd1x := dd1x/(h1*h1); dd1y := dd1y/(h1*h1);
 
-        pScale := max(1.0, max(abs(q0x) + abs(q0y), abs(q1x) + abs(q1y)));
+        chord0 := sqrt((spec.Bx[k, 4] - spec.Bx[k, 1])^2 + (spec.By[k, 4] - spec.By[k, 1])^2);
+        chord1 := sqrt((spec.Bx[nextK, 4] - spec.Bx[nextK, 1])^2 + (spec.By[nextK, 4] - spec.By[nextK, 1])^2);
+        absPos := max(abs(q0x) + abs(q0y), abs(q1x) + abs(q1y));
+        pTol := 1e-9*max(1.0, max(chord0, chord1)) + 64.0*2.220446049250313e-16*absPos;
         vScale := max(1.0, max(sqrt(d0x*d0x + d0y*d0y), sqrt(d1x*d1x + d1y*d1y)));
         aScale := max(1.0, max(sqrt(dd0x*dd0x + dd0y*dd0y), sqrt(dd1x*dd1x + dd1y*dd1y)));
 
-        if sqrt((q0x - q1x)^2 + (q0y - q1y)^2) > 1e-9*pScale then
+        if sqrt((q0x - q1x)^2 + (q0y - q1y)^2) > pTol then
           ok := false;
           message := "CubicSpline2D C0 position discontinuity at knot join";
           return;
@@ -213,26 +198,29 @@ package CubicSpline2D
     input Real loadMargin = 0.0;
     output T.CurveQueryResult res;
   protected
-    constant Integer MAX_CANDS = 64;
     Boolean ok;
     String msg;
-    Real uMin, uMax, uSpan, loadThresh;
+    Real uMin, uMax, uSpan, loadThresh, uDedupTol;
     Real ubDist = 1e300;
     Real bestDist = 1e300;
     Real bestU = 0.0;
     Boolean bestIsOpen = true;
     Boolean bestIsSeam = false;
     Boolean bestIsDegen = false;
-    Real bestCond = 1.0;
     Real qOut[2], dqOut[2], ddqOut[2];
 
-    // Admissible strict interior/seam local minima catalog
-    Integer nAdm = 0;
-    Real admU[MAX_CANDS];
-    Real admDist[MAX_CANDS];
-    Boolean admSeam[MAX_CANDS];
+    // Exact O(1)-memory deduplication across current span, previous span, and span 1 (periodic seam):
+    // allows exact candidate counting for arbitrarily many spans with zero 64-entry truncation!
+    Integer nFirst = 0, nPrev = 0, nCurr = 0;
+    Real firstU[12], prevU[12], currU[12];
 
-    // Diagnostic unresolved tracking (stores minimum AABB lower bound among unresolved spans)
+    // Exact global candidate statistics updated dynamically across all spans
+    Integer nLoaded = 0;
+    Integer nTiedBest = 0;
+    Real bestAdmDist = 1e300;
+    Real secondAdmDist = 1e300;
+
+    // Diagnostic unresolved tracking
     Boolean anyUnresolved = false;
     Real minUnresolvedLB = 1e300;
 
@@ -241,8 +229,7 @@ package CubicSpline2D
     Real spd, invSpd, tx, ty, nx, ny, rx, ry, dist, d, kappa, condM;
     Integer nT;
     Boolean spanRes, dup, isSeam, isOpenEnd;
-    Real dEnd0, dEnd1, duWrap, secondD, pruneBound;
-    Integer nLoaded = 0, nTiedBest = 0;
+    Real dEnd0, dEnd1, duWrap, pruneBound;
   algorithm
     res := T.defaultCurveResult();
     (ok, msg) := validate(spec);
@@ -257,8 +244,9 @@ package CubicSpline2D
     uMax := spec.uKnots[spec.nSpans + 1];
     uSpan := uMax - uMin;
     loadThresh := max(0.0, R + loadMargin);
+    uDedupTol := 1e-13*max(1.0, uSpan);
 
-    // 1. Initialize global Euclidean upper bound from all knot endpoints (guarantees safe AABB pruning!)
+    // 1. Valid upper bound from all knot endpoints (tightens AABB pruning safely)
     for k in 1:spec.nSpans loop
       dist := sqrt((c[1] - spec.Bx[k, 1])^2 + (c[2] - spec.By[k, 1])^2);
       if dist < ubDist then
@@ -270,7 +258,6 @@ package CubicSpline2D
       ubDist := dist;
     end if;
 
-    // Track open physical endpoints separately when not periodic
     if not spec.periodic then
       dEnd0 := sqrt((c[1] - spec.Bx[1, 1])^2 + (c[2] - spec.By[1, 1])^2);
       dEnd1 := sqrt((c[1] - spec.Bx[spec.nSpans, 4])^2 + (c[2] - spec.By[spec.nSpans, 4])^2);
@@ -284,12 +271,13 @@ package CubicSpline2D
       bestIsOpen := true;
       bestIsSeam := false;
     else
-      bestDist := 1e300; // will be set by certified stationary minima (periodic curve has no open ends)
+      bestDist := 1e300;
       bestIsOpen := false;
     end if;
 
     // 2. Scan all spans with conservative AABB convex-hull exclusion + certified quintic-Bernstein isolation
     for k in 1:spec.nSpans loop
+      nCurr := 0;
       xmin := min(min(spec.Bx[k, 1], spec.Bx[k, 2]), min(spec.Bx[k, 3], spec.Bx[k, 4]));
       xmax := max(max(spec.Bx[k, 1], spec.Bx[k, 2]), max(spec.Bx[k, 3], spec.Bx[k, 4]));
       ymin := min(min(spec.By[k, 1], spec.By[k, 2]), min(spec.By[k, 3], spec.By[k, 4]));
@@ -298,7 +286,6 @@ package CubicSpline2D
       dyBox := max(0.0, max(ymin - c[2], c[2] - ymax));
       lb := sqrt(dxBox*dxBox + dyBox*dyBox);
 
-      // Conservative pruning: prune ONLY if lower bound exceeds BOTH loadThresh AND current valid upper bound + tieTol
       pruneBound := max(loadThresh, min(ubDist, bestDist) + spec.tieTol) + 1e-9;
       if lb <= pruneBound then
         h := spec.uKnots[k + 1] - spec.uKnots[k];
@@ -311,78 +298,114 @@ package CubicSpline2D
           end if;
         end if;
 
+        // Evaluate EVERY isolated root in [0, 1] on span k (never discard near-knot roots blindly!)
         for r in 1:nT loop
           tR := tRoots[r];
-          // Canonical shared-knot ownership: interior join owned by next span t=0; periodic wrap owned by span 1 t=0
-          if tR >= 1.0 - 1e-13 and (k < spec.nSpans or spec.periodic) then
-            // Will be evaluated as t=0 of the adjacent span
-          else
-            uR := spec.uKnots[k] + tR*h;
-            isSeam := spec.periodic and ((k == 1 and tR <= 1e-12) or (k == spec.nSpans and tR >= 1.0 - 1e-12));
-            if isSeam then
-              uR := uMin;
-            end if;
-            isOpenEnd := (not spec.periodic) and ((k == 1 and tR <= 1e-12) or (k == spec.nSpans and tR >= 1.0 - 1e-12));
+          uR := spec.uKnots[k] + tR*h;
+          isSeam := spec.periodic and (abs(uR - uMin) <= uDedupTol or abs(uR - uMax) <= uDedupTol);
+          if isSeam then
+            uR := uMin;
+          end if;
+          isOpenEnd := (not spec.periodic) and ((k == 1 and tR <= 1e-13) or (k == spec.nSpans and tR >= 1.0 - 1e-13));
 
-            (qx, qy, dqx, dqy, ddqx, ddqy) := B.evalCubic2D(spec.Bx[k, :], spec.By[k, :], tR);
-            dqx := dqx/h; dqy := dqy/h; ddqx := ddqx/(h*h); ddqy := ddqy/(h*h);
-            spd := sqrt(dqx*dqx + dqy*dqy);
-            if spd > spec.regTol then
-              invSpd := 1.0/spd;
-              tx := dqx*invSpd; ty := dqy*invSpd;
-              nx := -spec.side*ty; ny := spec.side*tx;
-              rx := c[1] - qx; ry := c[2] - qy;
-              dist := sqrt(rx*rx + ry*ry);
-              d := rx*nx + ry*ny;
-              kappa := spec.side*(dqx*ddqy - dqy*ddqx)*invSpd*invSpd*invSpd;
-              condM := 1.0 - kappa*d;
+          (qx, qy, dqx, dqy, ddqx, ddqy) := B.evalCubic2D(spec.Bx[k, :], spec.By[k, :], tR);
+          dqx := dqx/h; dqy := dqy/h; ddqx := ddqx/(h*h); ddqy := ddqy/(h*h);
+          spd := sqrt(dqx*dqx + dqy*dqy);
+          if spd > spec.regTol then
+            invSpd := 1.0/spd;
+            tx := dqx*invSpd; ty := dqy*invSpd;
+            nx := -spec.side*ty; ny := spec.side*tx;
+            rx := c[1] - qx; ry := c[2] - qy;
+            dist := sqrt(rx*rx + ry*ry);
+            d := rx*nx + ry*ny;
+            kappa := spec.side*(dqx*ddqy - dqy*ddqx)*invSpd*invSpd*invSpd;
+            condM := 1.0 - kappa*d;
 
-              // Deduplicate ONLY proven duplicate parameter roots (never spatial proximity!)
-              dup := false;
-              for j in 1:nAdm loop
-                duWrap := abs(admU[j] - uR);
-                if spec.periodic then
-                  duWrap := min(duWrap, uSpan - duWrap);
-                end if;
-                if duWrap <= 1e-10*uSpan then
+            // Deduplicate ONLY proven duplicate parameter roots (current span, previous knot join, or periodic seam)
+            dup := false;
+            for j in 1:nCurr loop
+              duWrap := abs(currU[j] - uR);
+              if spec.periodic then
+                duWrap := min(duWrap, uSpan - duWrap);
+              end if;
+              if duWrap <= uDedupTol then
+                dup := true;
+              end if;
+            end for;
+            for j in 1:nPrev loop
+              duWrap := abs(prevU[j] - uR);
+              if spec.periodic then
+                duWrap := min(duWrap, uSpan - duWrap);
+              end if;
+              if duWrap <= uDedupTol then
+                dup := true;
+              end if;
+            end for;
+            if spec.periodic and k == spec.nSpans then
+              for j in 1:nFirst loop
+                duWrap := abs(firstU[j] - uR);
+                duWrap := min(duWrap, uSpan - duWrap);
+                if duWrap <= uDedupTol then
                   dup := true;
                 end if;
               end for;
+            end if;
 
-              if condM > spec.condTol then
-                // Certified strict local minimum!
-                if not dup and nAdm < MAX_CANDS then
-                  nAdm := nAdm + 1;
-                  admU[nAdm] := uR;
-                  admDist[nAdm] := dist;
-                  admSeam[nAdm] := isSeam;
+            if condM > spec.condTol then
+              if not dup then
+                if nCurr < 12 then
+                  nCurr := nCurr + 1;
+                  currU[nCurr] := uR;
                 end if;
-                // Deterministic canonical nearest-foot selection (independent of R, loadMargin!)
-                if (dist < bestDist - spec.tieTol)
-                   or (bestIsOpen and dist <= bestDist + spec.tieTol)
-                   or ((not bestIsOpen) and abs(dist - bestDist) <= spec.tieTol and uR < bestU) then
-                  bestDist := dist;
-                  bestU := uR;
-                  bestIsOpen := false;
-                  bestIsSeam := isSeam;
-                  bestIsDegen := false;
-                  bestCond := condM;
+                if loadThresh > 0.0 and dist <= loadThresh then
+                  nLoaded := nLoaded + 1;
                 end if;
-              elseif abs(condM) <= spec.condTol then
-                // Flat/degenerate stationary minimum (e.g. at focal point)
-                if dist < bestDist - spec.tieTol or (abs(dist - bestDist) <= spec.tieTol and bestIsOpen) then
-                  bestDist := dist;
-                  bestU := uR;
-                  bestIsOpen := isOpenEnd;
-                  bestIsSeam := isSeam;
-                  bestIsDegen := true;
-                  bestCond := condM;
+                // Dynamic exact tracking of best admissible distance, tie count, and second-best admissible distance
+                if dist < bestAdmDist - spec.tieTol then
+                  if bestAdmDist < secondAdmDist then
+                    secondAdmDist := bestAdmDist;
+                  end if;
+                  bestAdmDist := dist;
+                  nTiedBest := 1;
+                elseif abs(dist - bestAdmDist) <= spec.tieTol then
+                  nTiedBest := nTiedBest + 1;
+                  if dist < secondAdmDist then
+                    secondAdmDist := dist;
+                  end if;
+                elseif dist < secondAdmDist then
+                  secondAdmDist := dist;
                 end if;
+              end if;
+
+              // Deterministic canonical nearest-foot selection (independent of R, loadMargin)
+              if (dist < bestDist - spec.tieTol)
+                 or (bestIsOpen and dist <= bestDist + spec.tieTol)
+                 or ((not bestIsOpen) and abs(dist - bestDist) <= spec.tieTol and uR < bestU) then
+                bestDist := dist;
+                bestU := uR;
+                bestIsOpen := false;
+                bestIsSeam := isSeam;
+                bestIsDegen := false;
+              end if;
+            elseif abs(condM) <= spec.condTol then
+              if dist < bestDist - spec.tieTol or (abs(dist - bestDist) <= spec.tieTol and bestIsOpen) then
+                bestDist := dist;
+                bestU := uR;
+                bestIsOpen := isOpenEnd;
+                bestIsSeam := isSeam;
+                bestIsDegen := true;
               end if;
             end if;
           end if;
         end for;
       end if;
+
+      if k == 1 then
+        nFirst := nCurr;
+        firstU := currU;
+      end if;
+      nPrev := nCurr;
+      prevU := currU;
     end for;
 
     // 3. Evaluate final geometric frame at canonical bestU
@@ -402,27 +425,7 @@ package CubicSpline2D
     res.kappa := spec.side*(dqx*ddqy - dqy*ddqx)*invSpd*invSpd*invSpd;
     res.tanResidual := abs(rx*res.t[1] + ry*res.t[2]);
     res.condMargin := if bestIsOpen then 1.0 else (1.0 - res.kappa*res.d);
-
-    // 4. Dual-threshold candidate counting & competing distance (using Euclidean dist!)
-    secondD := 1e30;
-    nLoaded := 0;
-    nTiedBest := 0;
-    for j in 1:nAdm loop
-      duWrap := abs(admU[j] - bestU);
-      if spec.periodic then
-        duWrap := min(duWrap, uSpan - duWrap);
-      end if;
-      if loadThresh > 0.0 and admDist[j] <= loadThresh then
-        nLoaded := nLoaded + 1;
-      end if;
-      if admDist[j] <= res.dist + spec.tieTol then
-        nTiedBest := nTiedBest + 1;
-      end if;
-      if (bestIsOpen or duWrap > 1e-10*uSpan) and admDist[j] < secondD then
-        secondD := admDist[j];
-      end if;
-    end for;
-    res.secondDist := secondD;
+    res.secondDist := if bestIsOpen then bestAdmDist else secondAdmDist;
 
     if bestIsOpen then
       res.boundary := T.Boundary.OPEN;
@@ -432,7 +435,7 @@ package CubicSpline2D
       res.boundary := T.Boundary.INTERIOR;
     end if;
 
-    // 5. Final qualification status
+    // 4. Final qualification status
     if bestIsDegen or (not bestIsOpen and res.condMargin <= spec.condTol) then
       res.status := T.Status.DEGENERATE;
       res.candidateCount := nLoaded;

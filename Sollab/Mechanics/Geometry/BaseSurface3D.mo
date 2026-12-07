@@ -41,10 +41,23 @@ partial package BaseSurface3D
     output T.SurfaceQueryResult res;
   end project;
 
+  replaceable function openExtension_der
+    "First derivative of the scalar distance extension on a physical open/edge/vertex boundary.
+     Default applies when n is constant or (c - q).n_dot == 0 (e.g. Plane3D, CircularArcFlank3D, fixed corners).
+     Curved surface families with a moving-normal non-orthogonal edge (e.g. Paraboloid3D) MUST redeclare this."
+    input Spec spec;
+    input T.SurfaceQueryResult res;
+    input Real c[3];
+    input Real dc[3];
+    output Real dd;
+  algorithm
+    dd := res.n*dc;
+  end openExtension_der;
+
   replaceable function openExtension_der2
     "Second derivative of the scalar distance extension on a physical open/edge/vertex boundary.
      Default applies to a constant-normal extension (d = (c - q).n with n constant => d_ddot = n.c_ddot).
-     Families with a moving-normal clamped edge (e.g. CircularArcFlank3D v-lip) MUST redeclare this function."
+     Families with a moving-normal clamped edge (e.g. CircularArcFlank3D v-lip, Paraboloid3D edge) MUST redeclare this."
     input Spec spec;
     input T.SurfaceQueryResult res;
     input Real c[3];
@@ -73,14 +86,15 @@ partial package BaseSurface3D
     output Real condMargin;
   protected
     Real cr[3], nrm, g11, g12, g22, detG, b11, b12, b22;
-    Real rhs1, rhs2, trS, detS, disc, k1, k2, tan2;
+    Real rTan[3], trS, detS, disc, k1, k2;
   algorithm
     cr := cross(Su, Sv);
     nrm := sqrt(cr*cr);
     g11 := Su*Su;
     g12 := Su*Sv;
     g22 := Sv*Sv;
-    detG := g11*g22 - g12*g12;
+    // Lagrange identity det(G) = ||Su x Sv||^2 avoids catastrophic cancellation on nearly-collinear skew bases
+    detG := cr*cr;
     if nrm <= regTol or detG <= regTol*regTol then
       regular := false;
       n := {0.0, 0.0, 1.0};
@@ -92,10 +106,9 @@ partial package BaseSurface3D
     regular := true;
     n := side*cr/nrm;
     d := r*n;
-    rhs1 := r*Su;
-    rhs2 := r*Sv;
-    tan2 := (g22*rhs1*rhs1 - 2.0*g12*rhs1*rhs2 + g11*rhs2*rhs2)/detG;
-    tanResidual := sqrt(max(0.0, tan2));
+    // Exact cancellation-free tangential projection ||r - (r.n)*n|| == ||J G^{-1} J^T r||
+    rTan := r - d*n;
+    tanResidual := sqrt(rTan*rTan);
 
     b11 := n*Suu;
     b12 := n*Suv;
@@ -120,7 +133,7 @@ partial package BaseSurface3D
     annotation(derivative(noDerivative = spec) = signedDist_der);
   end signedDist;
 
-  function signedDist_der "Exact first derivative d_dot = n . c_dot"
+  function signedDist_der "Exact first derivative: n.c_dot on interior/seam; dispatches to openExtension_der on open boundaries"
     input Spec spec;
     input Real c[3];
     input Real dc[3];
@@ -129,7 +142,11 @@ partial package BaseSurface3D
     T.SurfaceQueryResult res;
   algorithm
     res := project(spec, c, 0.0, 0.0);
-    dd := res.n*dc;
+    if res.boundary == T.Boundary.INTERIOR or res.boundary == T.Boundary.SEAM then
+      dd := res.n*dc;
+    else
+      dd := openExtension_der(spec, res, c, dc);
+    end if;
     annotation(derivative(order = 2, noDerivative = spec) = signedDist_der2);
   end signedDist_der;
 

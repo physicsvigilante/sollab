@@ -70,6 +70,115 @@ package Paraboloid3D
     Svv := (2.0*spec.b)*spec.e3;
   end eval;
 
+  redeclare function openExtension_der
+    "Exact first derivative of d = (c - S(u, v)) . n(u, v) on a constrained paraboloid edge or fixed corner.
+     On a moving 1-D edge (u clamped, v free; or v clamped, u free), r = c - S is not orthogonal to n_s,
+     so d_dot = n.c_dot + (r . n_s) * s_dot! On a fixed corner, n is constant => d_dot = n.c_dot."
+    input Spec spec;
+    input T.SurfaceQueryResult res;
+    input Real c[3];
+    input Real dc[3];
+    output Real dd;
+  protected
+    Real uTol = 1e-12*max(1.0, spec.uMax - spec.uMin);
+    Real vTol = 1e-12*max(1.0, spec.vMax - spec.vMin);
+    Boolean uClamped = abs(res.u - spec.uMin) <= uTol or abs(res.u - spec.uMax) <= uTol;
+    Boolean vClamped = abs(res.v - spec.vMin) <= vTol or abs(res.v - spec.vMax) <= vTol;
+    Real S[3], Su[3], Sv[3], Suu[3], Suv[3], Svv[3], r[3];
+    Real Qs[3], Qss[3], cr[3], crs[3], m, un[3], ms, ns[3], Ae, sdot;
+  algorithm
+    if uClamped and (not vClamped) then
+      // Moving along free v at fixed u
+      (S, Su, Sv, Suu, Suv, Svv) := eval(spec, res.u, res.v);
+      r := c - S;
+      Qs := Sv; Qss := Svv;
+      crs := cross(Su, Svv);
+    elseif vClamped and (not uClamped) then
+      // Moving along free u at fixed v
+      (S, Su, Sv, Suu, Suv, Svv) := eval(spec, res.u, res.v);
+      r := c - S;
+      Qs := Su; Qss := Suu;
+      crs := cross(Suu, Sv);
+    else
+      // Fixed corner: foot and normal are both constant
+      dd := res.n*dc;
+      return;
+    end if;
+
+    Ae := Qs*Qs - r*Qss;
+    if abs(Ae) <= 1e-15 then
+      dd := res.n*dc;
+      return;
+    end if;
+    sdot := (dc*Qs)/Ae;
+    cr := cross(Su, Sv);
+    m := sqrt(cr*cr);
+    un := cr/m;
+    ms := crs*un;
+    ns := spec.side*(crs - ms*un)/m;
+    dd := res.n*dc + (r*ns)*sdot;
+  end openExtension_der;
+
+  redeclare function openExtension_der2
+    "Exact second derivative of d = (c - S(u, v)) . n(u, v) on a constrained paraboloid edge or fixed corner:
+     d_ddot = r_ddot.n + 2*(r_dot.n_dot) + r.n_ddot with exact edge acceleration s_ddot and cr_ss == 0."
+    input Spec spec;
+    input T.SurfaceQueryResult res;
+    input Real c[3];
+    input Real dc[3];
+    input Real ddc[3];
+    output Real ddd;
+  protected
+    Real uTol = 1e-12*max(1.0, spec.uMax - spec.uMin);
+    Real vTol = 1e-12*max(1.0, spec.vMax - spec.vMin);
+    Boolean uClamped = abs(res.u - spec.uMin) <= uTol or abs(res.u - spec.uMax) <= uTol;
+    Boolean vClamped = abs(res.v - spec.vMin) <= vTol or abs(res.v - spec.vMax) <= vTol;
+    Real S[3], Su[3], Sv[3], Suu[3], Suv[3], Svv[3], r[3];
+    Real Qs[3], Qss[3], cr[3], crs[3], m, un[3], ms, mss, uns[3], unss[3], ns[3], nss[3];
+    Real Ae, sdot, sddot, rdot[3], rddot[3], ndot[3], nddot[3];
+  algorithm
+    if uClamped and (not vClamped) then
+      (S, Su, Sv, Suu, Suv, Svv) := eval(spec, res.u, res.v);
+      r := c - S;
+      Qs := Sv; Qss := Svv;
+      crs := cross(Su, Svv);
+    elseif vClamped and (not uClamped) then
+      (S, Su, Sv, Suu, Suv, Svv) := eval(spec, res.u, res.v);
+      r := c - S;
+      Qs := Su; Qss := Suu;
+      crs := cross(Suu, Sv);
+    else
+      // Fixed corner: foot and normal are both constant
+      ddd := res.n*ddc;
+      return;
+    end if;
+
+    Ae := Qs*Qs - r*Qss;
+    if abs(Ae) <= 1e-15 then
+      ddd := res.n*ddc;
+      return;
+    end if;
+    sdot := (dc*Qs)/Ae;
+    sddot := (ddc*Qs + 2.0*(dc*Qss)*sdot - 3.0*(Qs*Qss)*sdot*sdot)/Ae;
+
+    cr := cross(Su, Sv);
+    m := sqrt(cr*cr);
+    un := cr/m;
+    ms := crs*un;
+    uns := (crs - ms*un)/m;
+    // Since cr_ss == 0 identically on a quadratic paraboloid, m_ss = (crs.crs - ms^2)/m and u_n_ss = (-2*ms*uns - mss*un)/m
+    mss := (crs*crs - ms*ms)/m;
+    unss := (-2.0*ms*uns - mss*un)/m;
+    ns := spec.side*uns;
+    nss := spec.side*unss;
+
+    rdot := dc - Qs*sdot;
+    rddot := ddc - Qs*sddot - Qss*(sdot*sdot);
+    ndot := ns*sdot;
+    nddot := ns*sddot + nss*(sdot*sdot);
+    ddd := rddot*res.n + 2.0*(rdot*ndot) + r*nddot;
+  end openExtension_der2;
+
   function polishStationaryUV
     "Safeguarded 2-D Newton polish on original paraboloid stationary equations f1 = (xc - u) + 2a*u*w = 0, f2 = (yc - v) + 2b*v*w = 0"
     input Real a;
@@ -135,12 +244,12 @@ package Paraboloid3D
     Boolean ok, reg;
     String msg;
     Real r0[3], xc, yc, zc, a, b, loadThresh;
+    Real uSpan, vSpan, uMaxAbs, vMaxAbs, sagA, sagB;
+    Boolean aIsZero, bIsZero, aEqB;
 
-    // Raw interior stationary candidate list before Hessian & deduplication filtering
     Integer nRaw = 0;
     Real rawU[MAX_CANDS], rawV[MAX_CANDS];
 
-    // Admissible strict interior minima
     Integer nAdm = 0;
     Real admU[MAX_CANDS], admV[MAX_CANDS], admDist[MAX_CANDS];
 
@@ -152,16 +261,15 @@ package Paraboloid3D
     Boolean ringAmbiguous = false;
     Real ringDist = 1e30;
 
-    // Helpers for degree reduction, secular P5(w), poles, and 4 boundary edge cubics
     Real au0, au1, bv0, bv1, auMin, auMax, bvMin, bvMax, wMin, wMax;
-    Real rhoC, rhoMax, r2, ringR, r2BoxMin, r2BoxMax, uNear0, vNear0;
+    Real rhoC, rhoMax, r2, ringR, r2BoxMin, r2BoxMax, r2Tol, uNear0, vNear0, uFar0, vFar0;
     Real roots6[6], tRoots[12], wPts[4], wA, wB, loW, hiW;
     Real p5[6], wBern[6], epsW, wVal, denA, denB, uCand, vCand, uPol, vPol, disc;
-    Real qx, qy, qz, S[3], Su[3], Sv[3], Suu[3], Suv[3], Svv[3], r[3], dist;
+    Real S[3], Su[3], Sv[3], Suu[3], Suv[3], Svv[3], r[3], dist;
     Real nOut[3], dOut, tanRes, condM, edgeVal, secondD, uTol, vTol;
     Integer nR, nPts, nSegs, nLoaded, nTiedBest;
-    Boolean subRes, conv, dup;
-    Real qa, qb, qc, qd, qe, qf, a2, b2, ab;
+    Boolean subRes, conv, dup, poleAConv, poleBConv, segUnresA, segUnresB;
+    Real qa, qb, qc, qd, qe, a2, b2, ab;
   algorithm
     res := T.defaultSurfaceResult();
     (ok, msg) := validate(spec);
@@ -179,18 +287,27 @@ package Paraboloid3D
     a := spec.a;
     b := spec.b;
     loadThresh := max(0.0, R + loadMargin);
+    uSpan := spec.uMax - spec.uMin;
+    vSpan := spec.vMax - spec.vMin;
     uTol := spec.tieTol;
     vTol := spec.tieTol;
 
+    // Span-scaled sag checks for degree reduction (never drops a=1e-16 on [-2e16, 2e16]!)
+    uMaxAbs := max(abs(spec.uMin), abs(spec.uMax));
+    vMaxAbs := max(abs(spec.vMin), abs(spec.vMax));
+    sagA := abs(a)*uMaxAbs*uMaxAbs;
+    sagB := abs(b)*vMaxAbs*vMaxAbs;
+    aIsZero := (a == 0.0) or (sagA <= 1e-15*max(uSpan, 1e-300));
+    bIsZero := (b == 0.0) or (sagB <= 1e-15*max(vSpan, 1e-300));
+    aEqB := (not aIsZero) and (not bIsZero) and (abs(a - b) <= 1e-14*max(abs(a), abs(b)));
+
     // =========================================================================
-    // 1. Exact global interior stationary enumeration (degree-reduced per case)
+    // 1. Exact global interior stationary enumeration (scale-aware degree reduction)
     // =========================================================================
-    if abs(a) <= 1e-15 and abs(b) <= 1e-15 then
-      // Plane case
+    if aIsZero and bIsZero then
       nRaw := 1; rawU[1] := xc; rawV[1] := yc;
 
-    elseif abs(b) <= 1e-15 then
-      // Cylindrical trough z = a*u^2: v = yc, exact 1-D cubic 2*a^2*u^3 + (1 - 2*a*zc)*u - xc = 0
+    elseif bIsZero then
       (nR, roots6, subRes) := B.solveCubicOnInterval(2.0*a*a, 0.0, 1.0 - 2.0*a*zc, -xc, spec.uMin - uTol, spec.uMax + uTol);
       if not subRes then
         anyUnresolved := true;
@@ -201,8 +318,7 @@ package Paraboloid3D
         end if;
       end for;
 
-    elseif abs(a) <= 1e-15 then
-      // Cylindrical trough z = b*v^2: u = xc, exact 1-D cubic 2*b^2*v^3 + (1 - 2*b*zc)*v - yc = 0
+    elseif aIsZero then
       (nR, roots6, subRes) := B.solveCubicOnInterval(2.0*b*b, 0.0, 1.0 - 2.0*b*zc, -yc, spec.vMin - vTol, spec.vMax + vTol);
       if not subRes then
         anyUnresolved := true;
@@ -213,45 +329,43 @@ package Paraboloid3D
         end if;
       end for;
 
-    elseif abs(a - b) <= 1e-14*max(abs(a), abs(b)) then
+    elseif aEqB then
       // Circular paraboloid of revolution z = a*(u^2 + v^2)
       rhoC := sqrt(xc*xc + yc*yc);
       if rhoC == 0.0 then
-        // Exact axial centre: apex (0, 0) plus possible concentric ring u^2 + v^2 = (zc - 1/(2a))/a
         nRaw := 1; rawU[1] := 0.0; rawV[1] := 0.0;
         r2 := (zc - 0.5/a)/a;
-        if r2 > 1e-18 then
+        uNear0 := max(spec.uMin, min(spec.uMax, 0.0));
+        vNear0 := max(spec.vMin, min(spec.vMax, 0.0));
+        uFar0 := if abs(spec.uMin) >= abs(spec.uMax) then spec.uMin else spec.uMax;
+        vFar0 := if abs(spec.vMin) >= abs(spec.vMax) then spec.vMin else spec.vMax;
+        r2BoxMin := uNear0*uNear0 + vNear0*vNear0;
+        r2BoxMax := uFar0*uFar0 + vFar0*vFar0;
+        // Scale-relative tolerance (works from a=1e-16 up to a=1e8 micro-bowls!)
+        r2Tol := 1e-12*max(r2BoxMax, 1e-300);
+        if r2 > r2Tol and r2 > r2BoxMin + r2Tol and r2 < r2BoxMax - r2Tol then
           ringR := sqrt(r2);
-          // Check whether the circle u^2 + v^2 = r2 intersects the interior of [uMin, uMax] x [vMin, vMax]
-          uNear0 := max(spec.uMin, min(spec.uMax, 0.0));
-          vNear0 := max(spec.vMin, min(spec.vMax, 0.0));
-          r2BoxMin := uNear0*uNear0 + vNear0*vNear0;
-          r2BoxMax := max(spec.uMin*spec.uMin, spec.uMax*spec.uMax) + max(spec.vMin*spec.vMin, spec.vMax*spec.vMax);
-          if r2 > r2BoxMin + 1e-15 and r2 < r2BoxMax - 1e-15 then
-            // Ring passes through the box: pick a representative witness point on the ring inside the box if possible
-            // (exact ring distance is sqrt(r2 + (zc - a*r2)^2) = sqrt(r2 + 1/(4*a^2)))
-            ringDist := sqrt(r2 + 0.25/(a*a));
-            // Check if at least one cardinal/diagonal point on the ring lies inside the box; more generally,
-            // verify the ring actually intersects the box (for a rectangle, circle r2 intersects interior iff
-            // r2BoxMin < r2 < r2BoxMax because distance^2 from origin is continuous on the connected rectangle!)
-            ringAmbiguous := true;
-            // Construct a point on the ring inside the box for canonical witness reporting
-            if abs(uNear0) < ringR and spec.uMin <= ringR and spec.uMax >= -ringR then
-              uCand := max(spec.uMin, min(spec.uMax, 0.0));
-              if uCand*uCand <= r2 then
-                vCand := sqrt(max(0.0, r2 - uCand*uCand));
-                if vCand >= spec.vMin and vCand <= spec.vMax then
-                  nRaw := nRaw + 1; rawU[nRaw] := uCand; rawV[nRaw] := vCand;
-                elseif -vCand >= spec.vMin and -vCand <= spec.vMax then
-                  nRaw := nRaw + 1; rawU[nRaw] := uCand; rawV[nRaw] := -vCand;
-                end if;
-              end if;
+          ringDist := sqrt(r2 + 0.25/(a*a));
+          ringAmbiguous := true;
+          // Construct an explicit in-domain witness (u, v) on the ring inside [uMin, uMax] x [vMin, vMax]
+          // Binary search along straight segment from nearest box point (r2BoxMin < r2) to farthest box corner (r2BoxMax > r2)
+          // gives a guaranteed interior point on the circle u^2 + v^2 = r2!
+          disc := (uFar0 - uNear0)^2 + (vFar0 - vNear0)^2;
+          if disc > 0.0 then
+            // Solve |(uNear0, vNear0) + t*(du, dv)|^2 = r2 for t in (0, 1)
+            qa := disc;
+            qb := 2.0*(uNear0*(uFar0 - uNear0) + vNear0*(vFar0 - vNear0));
+            qc := r2BoxMin - r2;
+            wVal := (-qb + sqrt(max(0.0, qb*qb - 4.0*qa*qc)))/(2.0*qa);
+            uCand := uNear0 + wVal*(uFar0 - uNear0);
+            vCand := vNear0 + wVal*(vFar0 - vNear0);
+            if nRaw < MAX_CANDS then
+              nRaw := nRaw + 1; rawU[nRaw] := uCand; rawV[nRaw] := vCand;
             end if;
           end if;
         end if;
       else
-        // Nonzero rhoC (including arbitrarily small 1e-12!): exact 1-D cubic in signed meridian coordinate rho
-        rhoMax := sqrt(max(spec.uMin*spec.uMin, spec.uMax*spec.uMax) + max(spec.vMin*spec.vMin, spec.vMax*spec.vMax)) + 1e-6;
+        rhoMax := sqrt(uMaxAbs*uMaxAbs + vMaxAbs*vMaxAbs) + max(uTol, vTol);
         (nR, roots6, subRes) := B.solveCubicOnInterval(2.0*a*a, 0.0, 1.0 - 2.0*a*zc, -rhoC, -rhoMax, rhoMax);
         if not subRes then
           anyUnresolved := true;
@@ -266,8 +380,7 @@ package Paraboloid3D
       end if;
 
     else
-      // General elliptic / hyperbolic paraboloid (a != 0, b != 0, a != b):
-      // Compute exact independent extrema of a*u^2 and b*v^2 (including 0 when axis lies inside box!)
+      // General elliptic / hyperbolic paraboloid (a != 0, b != 0, a != b)
       au0 := a*spec.uMin*spec.uMin; au1 := a*spec.uMax*spec.uMax;
       auMin := min(au0, au1); auMax := max(au0, au1);
       if spec.uMin <= 0.0 and spec.uMax >= 0.0 then
@@ -278,11 +391,9 @@ package Paraboloid3D
       if spec.vMin <= 0.0 and spec.vMax >= 0.0 then
         bvMin := min(bvMin, 0.0); bvMax := max(bvMax, 0.0);
       end if;
-      wMin := zc - (auMax + bvMax) - 1e-6;
-      wMax := zc - (auMin + bvMin) + 1e-6;
+      wMin := zc - (auMax + bvMax) - 1e-6*max(1.0, abs(auMax) + abs(bvMax));
+      wMax := zc - (auMin + bvMin) + 1e-6*max(1.0, abs(auMin) + abs(bvMin));
 
-      // Secular quintic P_5(w) = (w - zc)*(1 - 2aw)^2*(1 - 2bw)^2 + a*xc^2*(1 - 2bw)^2 + b*yc^2*(1 - 2aw)^2
-      // Expand (1 - 2aw)^2*(1 - 2bw)^2 = 1 - 4(a+b)w + 4(a^2+4ab+b^2)w^2 - 16ab(a+b)w^3 + 16a^2b^2 w^4
       a2 := a*a; b2 := b*b; ab := a*b;
       qa := 1.0;
       qb := -4.0*(a + b);
@@ -296,7 +407,6 @@ package Paraboloid3D
       p5[5] := qd - zc*qe;
       p5[6] := qe;
 
-      // Partition [wMin, wMax] at exact poles wA = 1/(2a), wB = 1/(2b) so root isolation stays clean around poles
       wA := 0.5/a;
       wB := 0.5/b;
       wPts[1] := wMin;
@@ -319,6 +429,43 @@ package Paraboloid3D
         nPts := 2;
       end if;
 
+      // Exact pole / near-pole recovery FIRST in the well-conditioned original (u, v) coordinates
+      poleAConv := false;
+      poleBConv := false;
+      if wA >= wMin - 1e-9 and wA <= wMax + 1e-9 then
+        vCand := yc/(1.0 - b/a);
+        disc := (zc - wA - b*vCand*vCand)/a;
+        if disc >= -1e-12 then
+          uCand := sqrt(max(0.0, disc));
+          poleAConv := true;
+          for sgn in 1:2 loop
+            (uPol, vPol, conv) := polishStationaryUV(a, b, xc, yc, zc, if sgn == 1 then uCand else -uCand, vCand);
+            if conv and nRaw < MAX_CANDS then
+              nRaw := nRaw + 1; rawU[nRaw] := uPol; rawV[nRaw] := vPol;
+            else
+              poleAConv := false;
+            end if;
+          end for;
+        end if;
+      end if;
+
+      if wB >= wMin - 1e-9 and wB <= wMax + 1e-9 then
+        uCand := xc/(1.0 - a/b);
+        disc := (zc - wB - a*uCand*uCand)/b;
+        if disc >= -1e-12 then
+          vCand := sqrt(max(0.0, disc));
+          poleBConv := true;
+          for sgn in 1:2 loop
+            (uPol, vPol, conv) := polishStationaryUV(a, b, xc, yc, zc, uCand, if sgn == 1 then vCand else -vCand);
+            if conv and nRaw < MAX_CANDS then
+              nRaw := nRaw + 1; rawU[nRaw] := uPol; rawV[nRaw] := vPol;
+            else
+              poleBConv := false;
+            end if;
+          end for;
+        end if;
+      end if;
+
       nSegs := nPts - 1;
       for seg in 1:nSegs loop
         loW := wPts[seg];
@@ -326,8 +473,6 @@ package Paraboloid3D
         if hiW > loW + 1e-14 then
           (wBern, epsW) := B.powerToBernstein5(p5, loW, hiW);
           (nR, tRoots, subRes) := B.isolateRootsQuintic(wBern, epsW);
-          // Note: near-pole roots when xc or yc is tiny (~1e-12) may appear unresolved in P_5(w) because
-          // P_5(wA) ~ xc^2 ~ 1e-24 < roundoff; we recover them directly in the regular original (u, v) coordinates below!
           for i in 1:nR loop
             wVal := loW + tRoots[i]*(hiW - loW);
             denA := 1.0 - 2.0*a*wVal;
@@ -344,45 +489,15 @@ package Paraboloid3D
             end if;
           end for;
           if not subRes then
-            // Check whether the unresolved subinterval is explained by near-pole recovery below; flag tentatively
-            if not ((abs(loW - wA) <= 1e-9 or abs(hiW - wA) <= 1e-9) and abs(xc) <= 1e-4)
-               and not ((abs(loW - wB) <= 1e-9 or abs(hiW - wB) <= 1e-9) and abs(yc) <= 1e-4) then
+            // Excuse near-pole Bernstein uncertainty ONLY if the corresponding original-equation pole pair converged!
+            segUnresA := (abs(loW - wA) <= 1e-9 or abs(hiW - wA) <= 1e-9) and poleAConv and abs(xc) <= 1e-4;
+            segUnresB := (abs(loW - wB) <= 1e-9 or abs(hiW - wB) <= 1e-9) and poleBConv and abs(yc) <= 1e-4;
+            if (not segUnresA) and (not segUnresB) then
               anyUnresolved := true;
             end if;
           end if;
         end if;
       end for;
-
-      // Exact pole / near-pole recovery in the ORIGINAL well-conditioned (u, v) equations (never snapping xc/yc to 0!):
-      // Pole w = wA = 1/(2a): v0 = yc/(1 - b/a), u0 = +-sqrt((zc - wA - b*v0^2)/a)
-      if wA >= wMin - 1e-9 and wA <= wMax + 1e-9 then
-        vCand := yc/(1.0 - b/a);
-        disc := (zc - wA - b*vCand*vCand)/a;
-        if disc >= -1e-12 then
-          uCand := sqrt(max(0.0, disc));
-          for sgn in 1:2 loop
-            (uPol, vPol, conv) := polishStationaryUV(a, b, xc, yc, zc, if sgn == 1 then uCand else -uCand, vCand);
-            if conv and nRaw < MAX_CANDS then
-              nRaw := nRaw + 1; rawU[nRaw] := uPol; rawV[nRaw] := vPol;
-            end if;
-          end for;
-        end if;
-      end if;
-
-      // Pole w = wB = 1/(2b): u0 = xc/(1 - a/b), v0 = +-sqrt((zc - wB - a*u0^2)/b)
-      if wB >= wMin - 1e-9 and wB <= wMax + 1e-9 then
-        uCand := xc/(1.0 - a/b);
-        disc := (zc - wB - a*uCand*uCand)/b;
-        if disc >= -1e-12 then
-          vCand := sqrt(max(0.0, disc));
-          for sgn in 1:2 loop
-            (uPol, vPol, conv) := polishStationaryUV(a, b, xc, yc, zc, uCand, if sgn == 1 then vCand else -vCand);
-            if conv and nRaw < MAX_CANDS then
-              nRaw := nRaw + 1; rawU[nRaw] := uPol; rawV[nRaw] := vPol;
-            end if;
-          end for;
-        end if;
-      end if;
     end if;
 
     // =========================================================================
@@ -403,7 +518,7 @@ package Paraboloid3D
         if reg and tanRes <= 1e-7*max(1.0, dist) then
           dup := false;
           for j in 1:nAdm loop
-            if abs(admU[j] - uCand) <= 1e-9 and abs(admV[j] - vCand) <= 1e-9 then
+            if abs(admU[j] - uCand) <= 1e-9*max(1.0, uSpan) and abs(admV[j] - vCand) <= 1e-9*max(1.0, vSpan) then
               dup := true;
             end if;
           end for;
@@ -424,7 +539,6 @@ package Paraboloid3D
               bestIsDegen := false;
             end if;
           elseif abs(condM) <= spec.condTol then
-            // Flat / focal stationary point (e.g., centre of curvature)
             if dist < bestDist - spec.tieTol or (bestIsOpen and dist <= bestDist + spec.tieTol) then
               bestDist := dist;
               bestU := uCand;
@@ -438,14 +552,16 @@ package Paraboloid3D
     end for;
 
     // =========================================================================
-    // 3. Exact bounded boundary minimization: 4 edge cubics + 4 corners (fixes CE-4a!)
+    // 3. Exact bounded boundary minimization: 4 edge cubics + 4 corners (propagates subRes!)
     // =========================================================================
-    // Edges u = uMin, uMax: exact lower bound ||c - S|| >= |xc - edgeVal| skips provably farther edges
     for k in 1:2 loop
       edgeVal := if k == 1 then spec.uMin else spec.uMax;
       if bestIsOpen or abs(xc - edgeVal) <= bestDist + spec.tieTol then
-        if abs(b) > 1e-15 then
+        if not bIsZero then
           (nR, roots6, subRes) := B.solveCubicOnInterval(2.0*b*b, 0.0, 1.0 - 2.0*b*(zc - a*edgeVal*edgeVal), -yc, spec.vMin, spec.vMax);
+          if not subRes then
+            anyUnresolved := true;
+          end if;
           for i in 1:nR loop
             (S, Su, Sv, Suu, Suv, Svv) := eval(spec, edgeVal, roots6[i]);
             dist := sqrt((c - S)*(c - S));
@@ -464,12 +580,14 @@ package Paraboloid3D
       end if;
     end for;
 
-    // Edges v = vMin, vMax: exact lower bound ||c - S|| >= |yc - edgeVal| skips provably farther edges
     for k in 1:2 loop
       edgeVal := if k == 1 then spec.vMin else spec.vMax;
       if bestIsOpen or abs(yc - edgeVal) <= bestDist + spec.tieTol then
-        if abs(a) > 1e-15 then
+        if not aIsZero then
           (nR, roots6, subRes) := B.solveCubicOnInterval(2.0*a*a, 0.0, 1.0 - 2.0*a*(zc - b*edgeVal*edgeVal), -xc, spec.uMin, spec.uMax);
+          if not subRes then
+            anyUnresolved := true;
+          end if;
           for i in 1:nR loop
             (S, Su, Sv, Suu, Suv, Svv) := eval(spec, roots6[i], edgeVal);
             dist := sqrt((c - S)*(c - S));
@@ -528,7 +646,7 @@ package Paraboloid3D
       if admDist[j] <= res.dist + spec.tieTol then
         nTiedBest := nTiedBest + 1;
       end if;
-      if (bestIsOpen or abs(admU[j] - bestU) > 1e-9 or abs(admV[j] - bestV) > 1e-9) and admDist[j] < secondD then
+      if (bestIsOpen or abs(admU[j] - bestU) > 1e-9*max(1.0, uSpan) or abs(admV[j] - bestV) > 1e-9*max(1.0, vSpan)) and admDist[j] < secondD then
         secondD := admDist[j];
       end if;
     end for;
