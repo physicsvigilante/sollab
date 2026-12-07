@@ -16,7 +16,7 @@ Built from the model's own Modelica declarations, with no per-model code:
   re-simulate (e.g. an array size) gets its own control and an explicit "Rebuild" button. Rebuilding edits that literal in
   OMEdit's copy of the model (save it in OMEdit to keep it), recompiles, and restores time, play state, camera, follow and
   the applied parameter values.
-- **Camera.** Stationary, follow a scene object, or follow a point variable of the model (e.g. `com[1..2]`).
+- **Camera.** Zoom, stay stationary, follow a scene object, or follow a point variable (e.g. `com[1..2]`).
 
 Needs OMEdit started with the animation bridge (`tools/omedit-bridge/launch-omedit-1.28-dev.ps1 -Bridge`). Without it,
 the panel falls back to plain OMEdit `resimulate`.
@@ -387,6 +387,28 @@ def main():
             status.set("Cached: press a slider to build its solutions at the current baseline, then drag.")
 
     targets = {"Stationary": dict(stop=True)}
+    zoom_level = tk.DoubleVar(value=0)
+    applied_zoom = 0.0
+    zoom_busy = False
+
+    def update_zoom(_value=None):
+        nonlocal zoom_busy
+        level = zoom_level.get()
+        if zoom_busy or level == applied_zoom:
+            return
+        zoom_busy = True
+        factor = 2 ** (level - applied_zoom)
+
+        def done(result):
+            nonlocal applied_zoom, zoom_busy
+            zoom_busy = False
+            if isinstance(result, Exception):
+                status.set(f"Camera zoom failed: {result}")
+                return
+            applied_zoom = level
+            update_zoom()
+
+        submit(lambda: call("animation_camera", _url=BRIDGE, className=model, zoom=factor), done)
 
     def on_camera(_event=None):
         choice = camera.get()
@@ -474,6 +496,9 @@ def main():
                                   postcommand=refresh_camera_choices)
         camera_box.pack(side="left", padx=(6, 0))
         camera_box.bind("<<ComboboxSelected>>", on_camera)
+        ttk.Label(cam, text="Zoom").pack(side="left", padx=(12, 4))
+        ttk.Scale(cam, from_=-2, to=2, variable=zoom_level, command=update_zoom,
+                  orient="horizontal", length=160).pack(side="left")
         row += 1
         apply_button.grid(row=row, column=0, columnspan=2, sticky="ew", pady=(10, 4))
         ttk.Label(frame, textvariable=status, wraplength=480).grid(row=row + 1, column=0, columnspan=2, sticky="w")
