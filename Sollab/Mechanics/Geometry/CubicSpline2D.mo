@@ -52,9 +52,13 @@ package CubicSpline2D
   algorithm
     regular := true;
 
-    // Certified Bernstein convex-hull separating-hyperplane check on hodograph B'(t):
-    // B'(t) lies inside conv{V0, V1, V2}, so if B'(t) . u > h*regTol at all 3 control points for unit u,
-    // |B'(t)|/h > regTol holds provably everywhere on [0, 1] (covers any span turning < 180 deg, e.g. quarter-circles).
+    // Certified Bernstein convex-hull separating-hyperplane checks on hodograph B'(t):
+    // B'(t) lies inside conv{V0, V1, V2}. If either coordinate axis OR the mean-velocity direction separates
+    // all 3 velocity control points strictly past h*regTol, |B'(t)|/h > regTol holds provably everywhere on [0, 1].
+    if min(vx0, min(vx1, vx2)) > h*regTol or max(vx0, max(vx1, vx2)) < -h*regTol
+       or min(vy0, min(vy1, vy2)) > h*regTol or max(vy0, max(vy1, vy2)) < -h*regTol then
+      return;
+    end if;
     mx := vx0 + vx1 + vx2;
     my := vy0 + vy1 + vy2;
     mNorm := sqrt(mx*mx + my*my);

@@ -431,6 +431,13 @@ def suite_query_unit_tests() -> None:
         print("CHECK rc5d_n=" + String(rc5d_n) + "\\n");
         print("CHECK rc5d_res=" + String(rc5d_res) + "\\n");
         print("CHECK rc5d_x=" + String(rc5d_r[1], significantDigits=15) + "\\n");
+
+        // RC6: Sign-off regressions (1e200*x + 1e-200 strictly positive; horizontal-speed=3 span with swinging vy)
+        (rc6a_n, rc6a_r, rc6a_res) := Sollab.Mechanics.Geometry.Bernstein.solveCubicOnInterval(0.0, 0.0, 1e200, 1e-200, 0.0, 1.0);
+        rc6b_reg := Sollab.Mechanics.Geometry.CubicSpline2D.checkSpanRegularity({{0.0, 1.0, 2.0, 3.0}}, {{0.0, -1.0, 9.0, 19.0}}, 1.0, 1e-12);
+        print("CHECK rc6a_n=" + String(rc6a_n) + "\\n");
+        print("CHECK rc6a_res=" + String(rc6a_res) + "\\n");
+        print("CHECK rc6b_reg=" + String(rc6b_reg) + "\\n");
     """)
     rc, out, err, dt = run_mos(mos)
     if rc != 0:
@@ -521,7 +528,11 @@ def suite_query_unit_tests() -> None:
     assert int(kv["rc5b_n"]) == 2 and kv["rc5b_res"] == "true" and abs(float(kv["rc5b_r1"]) + 1.0) < 1e-12 and abs(float(kv["rc5b_r2"]) - 1.0) < 1e-12, kv
     assert int(kv["rc5c_n"]) == 3 and kv["rc5c_res"] == "true", kv
     assert int(kv["rc5d_n"]) == 1 and kv["rc5d_res"] == "true" and abs(float(kv["rc5d_x"]) - 1e-8) < 1e-20, kv
-    print(f"  [PASS] RC5 (cubic edge certification): endpoint-cancel unresolved; [-1e14,1e14] -> (-1,+1); 1e-200 -> 3 roots; x^3-1e-24 -> {float(kv['rc5d_x']):.15e} [elapsed {dt:.1f}s]")
+    print(f"  [PASS] RC5 (cubic edge certification): endpoint-cancel unresolved; [-1e14,1e14] -> (-1,+1); 1e-200 -> 3 roots; x^3-1e-24 -> {float(kv['rc5d_x']):.15e}")
+
+    assert int(kv["rc6a_n"]) == 0 and kv["rc6a_res"] == "true", kv
+    assert kv["rc6b_reg"] == "true", kv
+    print(f"  [PASS] RC6 (sign-off regressions): 1e200*x+1e-200 -> 0 roots resolved; vx=3 swinging vy -> regular [elapsed {dt:.1f}s]")
 
 
 def suite_dae_and_redeclare_gate() -> None:

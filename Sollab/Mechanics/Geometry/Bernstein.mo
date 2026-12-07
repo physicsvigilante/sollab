@@ -624,7 +624,6 @@ package Bernstein
   protected
     Real pts[4];
     Integer nPts = 2;
-    Real cScale, s3, s2, s1, s0;
     Real qA, qB, qC, qMax, qAn, qBn, qCn, disc, qScale, r, x1, x2, tmp, xMag;
     Real vLo, dLo, eLo, vHi, dHi, eHi, xRoot;
     Boolean conv;
@@ -636,25 +635,21 @@ package Bernstein
       return;
     end if;
 
-    // Pre-scale polynomial coefficients by max coefficient magnitude to prevent underflow/overflow (e.g. 1e-200)
-    cScale := max(max(abs(a3), abs(a2)), max(abs(a1), abs(a0)));
-    if cScale == 0.0 then
+    if abs(a3) + abs(a2) + abs(a1) + abs(a0) == 0.0 then
       resolved := false;
       return;
     end if;
-    s3 := a3/cScale;
-    s2 := a2/cScale;
-    s1 := a1/cScale;
-    s0 := a0/cScale;
 
-    // 1. Collect endpoints and all real interior critical points of P'(x) = 3*s3*x^2 + 2*s2*x + s1 = 0
+    // 1. Collect endpoints and all real interior critical points of P'(x) = 3*a3*x^2 + 2*a2*x + a1 = 0.
+    //    Scale ONLY the derivative quadratic by qMax before forming disc so 1e-200 never underflows
+    //    while Step 2 evaluates unscaled (a3..a0) so tiny nonzero terms like 1e-200 alongside 1e200 never flush to 0!
     pts[1] := xMin;
     pts[2] := xMax;
     nPts := 2;
 
-    qA := 3.0*s3;
-    qB := 2.0*s2;
-    qC := s1;
+    qA := 3.0*a3;
+    qB := 2.0*a2;
+    qC := a1;
     xMag := max(abs(xMin), abs(xMax));
     qMax := max(abs(qA), max(abs(qB), abs(qC)));
     if qMax > 0.0 then
@@ -705,17 +700,17 @@ package Bernstein
       end for;
     end for;
 
-    // 2. Certify each strictly monotone subinterval [pts[k], pts[k+1]]
+    // 2. Certify each strictly monotone subinterval [pts[k], pts[k+1]] using unscaled (a3..a0)
     //    Interior roots from disjoint open subintervals (pts[k], pts[k+1]) are provably distinct and NEVER merged!
     for k in 1:(nPts - 1) loop
-      (vLo, dLo, eLo) := evalCubicWithErr(s3, s2, s1, s0, pts[k]);
-      (vHi, dHi, eHi) := evalCubicWithErr(s3, s2, s1, s0, pts[k + 1]);
+      (vLo, dLo, eLo) := evalCubicWithErr(a3, a2, a1, a0, pts[k]);
+      (vHi, dHi, eHi) := evalCubicWithErr(a3, a2, a1, a0, pts[k + 1]);
 
       if (vLo > eLo and vHi > eHi) or (vLo < -eLo and vHi < -eHi) then
         // Strictly monotone & strictly same certified sign => PROVEN 0 roots
       elseif (vLo > eLo and vHi < -eHi) or (vLo < -eLo and vHi > eHi) then
         // Strictly monotone & strictly opposite certified signs => PROVEN 1 unique simple root in (pts[k], pts[k+1])
-        (xRoot, conv) := refineCubicMonotone(s3, s2, s1, s0, pts[k], pts[k + 1], vLo);
+        (xRoot, conv) := refineCubicMonotone(a3, a2, a1, a0, pts[k], pts[k + 1], vLo);
         if not conv then
           resolved := false;
         end if;
@@ -724,7 +719,7 @@ package Bernstein
           roots[nRoots] := xRoot;
         end if;
       elseif vLo == 0.0 and eLo == 0.0 and k == 1 and abs(vHi) > eHi and abs(dLo) > 0.0 then
-        // Provably exact zero (zero roundoff possible, e.g. xMin=0 with s0=0) at outer left endpoint
+        // Provably exact zero (zero roundoff possible, e.g. xMin=0 with a0=0) at outer left endpoint
         if nRoots < 6 then
           nRoots := nRoots + 1;
           roots[nRoots] := pts[k];
