@@ -1,4 +1,4 @@
-# Bridge qualification 2026-12-07 05:04:12: 74/74 passed
+# Bridge qualification 2026-12-07 10:39:08: 81/81 passed
 
 | Check | Result |
 |---|---|
@@ -35,8 +35,8 @@
 | resimulate right after pause: stays paused at the same time | pass |
 | native Simulate with Animation window opened (programmatically) | pass |
 | native reload after resimulate: restored by the bridge before use | pass |
+| resimulate near the stop time (native reload): ends paused at the stop time | pass |
 | after an MCP simulate (flag cleared), resimulate still updates the animation | pass |
-| resimulate near the stop time: ends paused at the stop time | pass |
 | animation_close closes the window | pass |
 | cases: headless run reproduces OMEdit's result exactly before cases are trusted | pass |
 | case R14: labelled, flagged inconsistent, time/hidden kept | pass |
@@ -54,6 +54,9 @@
 | cases: misspelt variable is refused | pass |
 | resimulate with an invalid variable is refused and changes nothing | pass |
 | cases re-run while a case is shown: window back to baseline first, new case usable | pass |
+| a failing new case set leaves the previous set intact and usable | pass |
+| case names: PreviewA refused (reserved, case-insensitive) | pass |
+| case names: case1 refused (duplicated, case-insensitive) | pass |
 | resimulate while a case is shown returns to the consistent baseline first | pass |
 | cases from before a resimulate are refused (stale baseline) | pass |
 | cases are compact (scene + top-level, single precision) and a new set removes the previous one | pass |
@@ -69,8 +72,12 @@
 | follow continues through resimulate and preview (on the new results) | pass |
 | follow keepOffset keeps the framing offset | pass |
 | follow stop: a stationary camera stays put | pass |
+| a failed follow request leaves the current follow in force | pass |
+| follow variables continues through resimulate and a compact preview (followed variables are kept) | pass |
 | follow: unknown object is an error | pass |
+| structural rebuild: out-of-range, non-integer and NaN values are refused; model source and animation unchanged | pass |
 | structural rebuild: n detected, rebuilt to 3 balls; time, camera orientation/zoom, follow and overrides restored | pass |
+| structural rebuild restores hidden objects | pass |
 | HTTP framing: aborted requests do not poison later ones; bad Content-Length, huge header and chunked are rejected | pass |
 | concurrency: 6 resimulates while 2 bridge clients and 1 OMEdit MCP client hammer; no errors, OMEdit alive | pass |
 | concurrency: final state consistent (5 hidden rings kept, parameter matches) | pass |
@@ -81,66 +88,66 @@
 
 ```json
 {
- "simulate_s": 12.75,
- "open_ms": 21.227600000001985,
+ "simulate_s": 11.34,
+ "open_ms": 25.61460000000079,
  "frame_grab_ms": [
-  6.25,
-  5.93,
-  8.1,
-  5.01,
-  5.14
+  4.87,
+  6.13,
+  4.78,
+  4.69,
+  5.49
  ],
  "frame_png_ms": [
-  23.45,
-  26.24,
-  25.17,
-  19.94,
-  19.71
+  13.69,
+  13.81,
+  13.9,
+  13.79,
+  13.73
  ],
  "resimulate": [
   {
-   "resimulate_s": 2.471,
-   "reload_s": 0.045,
+   "resimulate_s": 1.601,
+   "reload_s": 0.054,
    "reloadedBy": "bridge"
   },
   {
-   "resimulate_s": 1.827,
-   "reload_s": 0.039,
+   "resimulate_s": 1.558,
+   "reload_s": 0.047,
    "reloadedBy": "bridge"
   },
   {
-   "resimulate_s": 2.514,
-   "reload_s": 0.052,
+   "resimulate_s": 1.569,
+   "reload_s": 0.051,
    "reloadedBy": "bridge"
   }
  ],
  "native_reload_restore": {
   "generation": 2,
-  "restore_ms": 2.130700000001525,
+  "restore_ms": 1.7180000000007567,
   "restoredHidden": 2,
   "restoredPlaying": false,
   "restoredTime": 0.8,
   "source": "omedit"
  },
- "cases_3_s": 2.12,
+ "cases_3_s": 2.1,
  "case_switch_s": [
-  0.048,
-  0.053,
-  0.044,
-  0.06
+  0.051,
+  0.06,
+  0.027,
+  0.068
  ],
- "preview_with_frame_s": 0.967,
+ "preview_with_frame_s": 1.034,
  "preview_timings": {
-  "prepare_s": 0.0022,
-  "simulate_s": 0.9164,
-  "reload_s": 0.025,
-  "frame_s": 0.0189,
-  "total_s": 0.9646
+  "prepare_s": 0.0019,
+  "simulate_s": 0.9658,
+  "reload_s": 0.0199,
+  "frame_s": 0.0269,
+  "total_s": 1.0314
  },
- "structural_rebuild_s": 3.0,
+ "structural_rebuild_s": 3.41,
  "concurrency_counts": {
-  "bridge": 296,
-  "omedit": 137,
+  "bridge": 311,
+  "omedit": 145,
   "resim": 6
  }
 }

@@ -2,7 +2,9 @@
 
 Uses only what is pinned: the compiler bundled with OpenModelica 1.28.0-dev-2213 (tools/msys/ucrt64, g++ 16.1) and the
 MSYS2 Qt 6.11.0 packages whose DLLs are byte-identical to the ones OMEdit ships (headers, import libraries, moc).
-The packages are downloaded once into .qt/ and verified by SHA-256.
+The packages are downloaded once into <sollab-tools>/cache/omedit-bridge-qt and verified by SHA-256, so any mirror
+serves: MSYS2 removes superseded versions from its live repository over time, so keep that cache, or point
+SOLLAB_QT_PACKAGES at a folder or URL that still holds these exact files.
 
     python build.py            # build (about 10 s)
     python build.py --check    # also verify the Qt DLLs of the installation match the packages
@@ -47,7 +49,11 @@ def fetch():
         dst = QT / "pkg" / name
         if not dst.exists():
             print("downloading", name)
-            urllib.request.urlretrieve("https://repo.msys2.org/mingw/ucrt64/" + name, dst)
+            src = os.environ.get("SOLLAB_QT_PACKAGES", "https://repo.msys2.org/mingw/ucrt64/").rstrip("/\\") + "/"
+            if src.startswith(("http://", "https://")):
+                urllib.request.urlretrieve(src + name, dst)
+            else:
+                shutil.copy(Path(src) / name, dst)
         got = sha256(dst)
         if got != want:
             dst.unlink()

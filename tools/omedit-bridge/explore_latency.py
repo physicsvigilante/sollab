@@ -5,6 +5,8 @@ genuine headless simulation, reloaded into the open animation and rendered (anim
 with OMEdit's own resimulate (animation_resimulate). Writes qualification/explore_latency.json.
 
     python explore_latency.py [--port 3013]        (profile with that OMEdit MCP port, launched with -Bridge)
+
+The three models (experiments of the owner's investigations, not in this repository) must be loaded in that OMEdit.
 """
 import base64
 import json
@@ -25,7 +27,8 @@ MODELS = [  # (class, parameter, sweep values) -- slider ranges from the models'
 
 def rpc(port, tool, args=None):
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": args or {}}}).encode()
-    req = urllib.request.Request(f"http://127.0.0.1:{port}/mcp", body, {"Content-Type": "application/json"})
+    req = urllib.request.Request(f"http://127.0.0.1:{port}/mcp", body, {"Content-Type": "application/json",
+                                                                         "Accept": "application/json, text/event-stream"})
     with urllib.request.urlopen(req, timeout=900) as r:
         rep = json.loads(r.read())
     res = rep.get("result", {})

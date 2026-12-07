@@ -5,13 +5,14 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 VIEWER = REPO.parent
-TOOLS = VIEWER.parent / "sollab-tools"
 
 
 def _location(variable, default):
     override = os.environ.get(variable)
     return Path(override).expanduser().resolve() if override else default
 
+
+TOOLS = _location("SOLLAB_TOOLS", VIEWER.parent / "sollab-tools")  # local OpenModelica install, profiles, caches
 
 OM = _location("SOLLAB_OMHOME", TOOLS / "openmodelica-1.28.0-dev-2213")
 PROFILE = _location("SOLLAB_OMC_APPDATA", TOOLS / "profiles/om-1.28-dev/AppData/Roaming")

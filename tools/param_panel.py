@@ -83,62 +83,112 @@ def step(low, high):
     return 10 ** math.floor(math.log10((high - low) / 200))
 
 
-STRUCTURAL = re.compile(r"(?m)^(\s*parameter\s+(Integer|Real)\s+(\w+)\s*\(([^()]*)\)\s*=\s*)([-+]?[0-9.]+(?:[eE][-+]?\d+)?)(?=\s*(?:\"|;))")
+NUMBER = r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?"
+STRUCTURAL = re.compile(r"(?m)^(\s*parameter\s+(Integer|Real)\s+(\w+)\s*\(([^()]*)\)\s*=\s*)(" + NUMBER + r")(?=\s*(?:\"|;|annotation\b))")
+
+
+def _blank_comments(source):
+    """The source with comments replaced by spaces (same length, so match offsets stay valid in the original)."""
+    return re.sub(r"/\*.*?\*/|//[^\n]*", lambda m: re.sub(r"[^\n]", " ", m[0]), source, flags=re.S)
+
+
+def _bounds(mods):
+    low = re.search(r"\bmin\s*=\s*(" + NUMBER + r")\s*(?:,|$)", mods)
+    high = re.search(r"\bmax\s*=\s*(" + NUMBER + r")\s*(?:,|$)", mods)
+    if not (low and high) or re.search(r"\bfixed\s*=\s*false\b", mods):
+        return None
+    lo, hi = float(low[1]), float(high[1])
+    return (lo, hi) if math.isfinite(lo) and math.isfinite(hi) and hi > lo else None
+
+
+def _structural_matches(source):
+    """(match, kind, name, low, high) for each top-level literal Integer/Real parameter with valid min < max."""
+    out = []
+    for m in STRUCTURAL.finditer(_blank_comments(source)):
+        b = _bounds(m[4])
+        if b:
+            out.append((m, m[2], m[3]) + b)
+    return out
 
 
 def structural_parameters(model, editable):
-    """Top-level literal Integer/Real parameters with declared min and max that OMEdit cannot re-simulate."""
-    found = {}
-    for m in STRUCTURAL.finditer(call("getSourceCode", className=model)):
-        kind, name, mods, value = m[2], m[3], m[4], m[5]
-        low, high = re.search(r"\bmin\s*=\s*([-+]?[0-9.eE+-]+)", mods), re.search(r"\bmax\s*=\s*([-+]?[0-9.eE+-]+)", mods)
-        if low and high and name not in editable:
-            found[name] = dict(kind=kind, low=float(low[1]), high=float(high[1]), value=float(value))
-    return found
+    """Top-level literal Integer/Real parameters with declared min < max that OMEdit cannot re-simulate."""
+    return {name: dict(kind=kind, low=low, high=high, value=float(m[5]))
+            for m, kind, name, low, high in _structural_matches(call("getSourceCode", className=model)) if name not in editable}
+
+
+def _restore_view(model, state, new_stop):
+    """Best-effort: camera, time and play state, hidden objects and follow as they were before a rebuild."""
+    camera = state["camera"]
+    call("animation_camera", _url=BRIDGE, className=model, set={k: camera[k] for k in ("center", "orientation", "distance")})
+    t = min(state["time"], new_stop)
+    play = state["playing"] and (t < new_stop or state["repeat"])
+    call("animation_control", _url=BRIDGE, className=model, time=t, speed=state["speed"], repeat=state["repeat"])
+    for pattern in state.get("hiddenPatterns", []):
+        try:  # an object may not exist in the new structure
+            call("animation_visibility", _url=BRIDGE, className=model, hide=[pattern])
+        except RuntimeError:
+            pass
+    follow = state.get("follow", {})
+    if follow.get("mode") in ("object", "variables"):
+        target = {"object": follow["object"]} if follow["mode"] == "object" else {"variables": follow["variables"]}
+        try:
+            call("animation_follow", _url=BRIDGE, className=model, offset=follow.get("offset", [0, 0, 0]), **target)
+        except RuntimeError:
+            pass  # the followed object may not exist in the new structure
+    call("animation_control", _url=BRIDGE, className=model, play=play)
 
 
 def rebuild(model, name, value, overrides):
-    """Set the literal of a structural parameter in OMEdit's copy of the model, recompile, and restore the view."""
+    """Set the literal of a structural parameter in OMEdit's copy of the model, recompile, and restore the view.
+    Validated first; on any failure the model source and the previous animation are restored before the error is raised."""
     source = call("getSourceCode", className=model)
-    matches = [m for m in STRUCTURAL.finditer(source) if m[3] == name]
-    if len(matches) != 1:
-        raise ValueError(f"{name} needs exactly one literal declaration with min and max")
-    match = matches[0]
-    text = str(int(round(value))) if match[2] == "Integer" else repr(float(value))
+    found = [x for x in _structural_matches(source) if x[2] == name]
+    if len(found) != 1:
+        raise ValueError(f"{name} needs exactly one literal declaration with min < max")
+    match, kind, _, low, high = found[0]
+    value = float(value)
+    if not math.isfinite(value) or not low <= value <= high or (kind == "Integer" and value != round(value)):
+        raise ValueError(f"{name} = {value:g} is outside its declared range [{low:g}, {high:g}]"
+                         + (" or not an integer" if kind == "Integer" else ""))
+    text = str(int(round(value))) if kind == "Integer" else repr(value)
     try:
         state = json.loads(call("animation_state", _url=BRIDGE, className=model))
     except (OSError, RuntimeError):
         state = {}
+    loaded = bool(state.get("loaded"))
     call("setSourceCode", className=model, code=source[:match.start(5)] + text + source[match.end(5):])
-    if state.get("loaded"):
-        call("animation_close", _url=BRIDGE, className=model)
-    call("simulate", className=model)
+    try:
+        if loaded:
+            call("animation_close", _url=BRIDGE, className=model)
+        call("simulate", className=model)
+    except Exception:
+        call("setSourceCode", className=model, code=source)  # roll back the model source
+        if loaded:  # and show the previous result again (best effort: the failed build did not replace it)
+            try:
+                old = json.loads(call("animation_open", _url=BRIDGE, className=model))
+                _restore_view(model, state, old["stopTime"])
+            except (OSError, RuntimeError, ValueError, KeyError):
+                pass
+        raise
     current = top_level(model, True)
     changed = {k: v for k, v in overrides.items() if k in current and float(current[k]["value"]) != v}
-    if not state.get("loaded"):
+    if not loaded:
         if changed:
             call("resimulate", className=model, variables=changed)
         return top_level(model, True)
     new = json.loads(call("animation_open", _url=BRIDGE, className=model))
-    if changed:
-        call("animation_resimulate", _url=BRIDGE, className=model, variables=changed)
-    camera = state["camera"]
-    call("animation_camera", _url=BRIDGE, className=model, set={k: camera[k] for k in ("center", "orientation", "distance")})
-    follow = state.get("follow", {})
-    if follow.get("mode") in ("object", "variables"):
-        try:
-            call("animation_follow", _url=BRIDGE, className=model,
-                 **({"object": follow["object"]} if follow["mode"] == "object" else {"variables": follow["variables"]}))
-        except RuntimeError:
-            pass  # the followed object may not exist in the new structure
-    call("animation_control", _url=BRIDGE, className=model, time=min(state["time"], new["stopTime"]),
-         play=state["playing"], speed=state["speed"], repeat=state["repeat"])
+    try:
+        if changed:
+            call("animation_resimulate", _url=BRIDGE, className=model, variables=changed)
+    finally:
+        _restore_view(model, state, new["stopTime"])  # also when re-applying the overrides failed
     return top_level(model, True)
 
 
 def follow_choices(model):
     """{label: animation_follow arguments}: stationary, scene objects (each object id and its top-level component) and
-    point variables (top-level arrays of 2 or 3 elements in the result, e.g. com[1..2])."""
+    point variables (top-level time-varying arrays of exactly 2 or 3 elements in the result, e.g. com[1..2])."""
     choices = {"Stationary": dict(stop=True)}
     try:
         ids = json.loads(call("animation_visibility", _url=BRIDGE, className=model, list=True)).get("objectIds", [])
@@ -147,16 +197,25 @@ def follow_choices(model):
     except (OSError, RuntimeError, ValueError):
         pass
     try:
+        parameters = set(top_level(model, False)) - set(_time_varying(model))
         arrays = {}
-        for n in json.loads(call("getSimulationResultVariables", className=model, filter=r"^[^.]+\[[1-3]\]$")):
+        for n in json.loads(call("getSimulationResultVariables", className=model, filter=r"^[^.]+\[[0-9]+\]$")):
             base, idx = n.rsplit("[", 1)
             arrays.setdefault(base, set()).add(int(idx.rstrip("]")))
         for base, idx in sorted(arrays.items()):
-            if idx in ({1, 2}, {1, 2, 3}):
+            if idx in ({1, 2}, {1, 2, 3}) and f"{base}[1]" not in parameters:
                 choices[f"point: {base}"] = dict(variables=[f"{base}[{i}]" for i in sorted(idx)])
     except (OSError, RuntimeError, ValueError):
         pass
     return choices
+
+
+def _time_varying(model):
+    """Top-level variables that are not parameters (from the compiled <model>_init.xml)."""
+    result = Path(call("getSimulationResultPath", className=model).strip().strip('"'))
+    init = result.with_name(result.name.replace("_res.mat", "_init.xml"))
+    return {v.get("name") for v in ElementTree.parse(init).getroot().iter("ScalarVariable")
+            if v.get("variability") not in ("parameter", "constant")}
 
 
 def main():

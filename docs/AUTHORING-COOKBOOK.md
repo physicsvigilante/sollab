@@ -56,7 +56,7 @@ Quick-reference index of recurring authoring pitfalls, the one-line rule, and th
    ```
 
    This is the same OMEdit, with the bridge plugin loaded (nothing is installed). It also starts the `sollab-animation` MCP server on `http://127.0.0.1:3031/mcp`, next to OMEdit's own on 3001. Build the plugin once with `python tools/omedit-bridge/build.py`. Details: `tools/omedit-bridge/README.md`.
-4. **Animate:** use `animation_open(className)` on the simulated result, or OMEdit's **Simulate with Animation**. The LLM and the investigator then share one native view:
+4. **Animate:** the model needs `annotation(__OpenModelica_commandLineOptions = "-d=visxml")` so that its 3D scene is exported. Then use `animation_open(className)` on the simulated result, or OMEdit's **Simulate with Animation**. The LLM and the investigator then share one native view:
    - `animation_frame`: the rendered picture, optionally at a given time;
    - `animation_control`: time, play, speed;
    - `animation_camera`: views, orbit, zoom, exact pose;
@@ -86,7 +86,7 @@ With the model simulated once, `python tools/param_panel.py [Model]` opens a pan
   - **Live:** exact `resimulate` on release.
   - **Preview:** genuine headless previews while dragging, exact on release.
   - **Cached:** precomputed cases, for heavy models.
-- **Structural knobs:** a bounded literal `Integer`/`Real` that OMEdit cannot re-simulate (an array size, say) gets a control and a **Rebuild** button. This edits OMEdit's copy of the model (save it there to keep it), recompiles, and restores time, play state, camera, follow and the applied values. Other folded parameters are listed as needing a rebuild.
+- **Structural knobs:** a bounded literal `Integer`/`Real` that OMEdit cannot re-simulate (an array size, say) gets a control and a **Rebuild** button. This edits OMEdit's copy of the model (save it there to keep it), recompiles, and restores time, play state, camera, follow, hidden objects and the applied values. An out-of-range value is refused before anything changes; a failed rebuild restores the model source and the previous animation. Other declared Real knobs that OMEdit cannot re-simulate are listed as needing a rebuild.
 - **Camera:** stationary, follow an object, or follow a point variable such as `com`.
 - **Without the bridge:** the panel falls back to OMEdit's plain `resimulate`.
 

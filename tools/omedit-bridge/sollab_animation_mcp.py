@@ -25,6 +25,7 @@ import json
 import math
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -37,7 +38,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 from native_toolchain import OM  # noqa: E402  (SOLLAB_OMHOME overrides the pinned install)
 OMBIN = OM / "bin"
-VERSION = "1.3.0"
+VERSION = "1.3.1"
 args = None
 LOCK = threading.Lock()
 LOG = None
@@ -99,15 +100,18 @@ _SHA = {}
 
 def sha256(p):
     """SHA-256 of a file, cached by (path, size, mtime) so repeated case switches do not re-hash unchanged files."""
-    st = os.stat(p)
-    key = (os.path.normcase(os.path.abspath(p)), st.st_size, st.st_mtime_ns)
-    if key not in _SHA:
-        h = hashlib.sha256()
-        with open(p, "rb") as f:
-            for chunk in iter(lambda: f.read(1 << 20), b""):
-                h.update(chunk)
-        _SHA[key] = h.hexdigest()
-    return _SHA[key]
+    try:
+        st = os.stat(p)
+        key = (os.path.normcase(os.path.abspath(p)), st.st_size, st.st_mtime_ns)
+        if key not in _SHA:
+            h = hashlib.sha256()
+            with open(p, "rb") as f:
+                for chunk in iter(lambda: f.read(1 << 20), b""):
+                    h.update(chunk)
+            _SHA[key] = h.hexdigest()
+        return _SHA[key]
+    except OSError as e:
+        raise ToolError(f"missing or unreadable file {p} ({e.strerror}); run animation_cases or the simulation again")
 
 
 class Result:
@@ -367,7 +371,7 @@ def t_follow(a):
     """Camera follow: an object (scene id or prefix), a point given by result variables (e.g. the centre of mass), or
     stationary. Only the camera centre moves; it keeps following through resimulate, previews and cases."""
     cls, w = target_of(a)
-    keys = {k: a[k] for k in ("object", "variables", "stop", "keepOffset") if k in a}
+    keys = {k: a[k] for k in ("object", "variables", "stop", "keepOffset", "offset") if k in a}
     if "window" in w:
         keys["path"] = w["window"]  # lets the bridge read point variables also in windows OMEdit opened itself
     st = bridge("follow", **w, **keys)
@@ -442,11 +446,21 @@ def t_resimulate(a):
 COMPACT_STEP = 0.005  # output interval of compact results (s): <= 0.3 mm / 0.08 deg display error measured; events always kept
 
 
-def folded_filter(crefs):
-    """-variableFilter for the scene references (array indices folded, so the regex stays short) plus every top-level
-    variable (the model's own observables and parameters)."""
-    pats = sorted({re.sub(r"\\\[[0-9]+\\\]", r"\\[[0-9]+\\]", re.escape(c)) for c in crefs})
+def folded_filter(crefs, keep=()):
+    """-variableFilter for the scene references (array indices folded, so the regex stays short), every top-level
+    variable (the model's own observables and parameters) and any extra names to keep (e.g. followed variables)."""
+    pats = sorted({re.sub(r"\\\[[0-9]+\\\]", r"\\[[0-9]+\\]", re.escape(c)) for c in crefs} | {re.escape(k) for k in keep})
     return "^(time|[^.]+|" + "|".join(pats) + ")$"
+
+
+def followed_variables(path):
+    """Point variables the camera follows in the window showing `path` (kept in compact results so follow continues)."""
+    try:
+        if path and shows(path):
+            return bridge("state", window=path).get("follow", {}).get("variables", [])
+    except ToolError:
+        pass
+    return []
 
 
 class Model:
@@ -469,9 +483,13 @@ class Model:
         try:
             self.vars = r.parameters()
             t = r.traj("time")
-            self.stop = t[-1] if t else None
+            self.start, self.stop = (t[0], t[-1]) if t else (0.0, None)
             rows = len(t) if t else 0
             self.interval = (t[-1] - t[0]) / max(1, rows - 1) if rows > 1 else COMPACT_STEP
+            # Compact output interval: 5 ms, but at least 200 points over the run (short or fast runs), and never coarser
+            # than needed nor finer than the model's own interval.
+            span = (self.stop - self.start) if self.stop is not None else 0.0
+            self.compact_step = max(self.interval, min(COMPACT_STEP, span / 200)) if span > 0 else self.interval
         finally:
             r.close()
 
@@ -486,13 +504,13 @@ class Model:
             out[k] = override_value(k, v)
         return out
 
-    def run(self, overrides, out, expect=None, compact=True):
-        out.parent.mkdir(exist_ok=True)
+    def run(self, overrides, out, expect=None, compact=True, keep=()):
+        out.parent.mkdir(parents=True, exist_ok=True)
         f = out.with_name(out.name[: -len("_res.mat")] + ".override.txt")
         f.write_text("".join(f"{k}={v}\n" for k, v in overrides.items()), encoding="utf-8")
         cmd = [str(self.exe), f"-r={out}"] + ([f"-overrideFile={f}"] if overrides else [])
         if compact:
-            cmd += [f"-variableFilter={folded_filter(self.crefs)}", f"-stepSize={max(self.interval, COMPACT_STEP):.9g}", "-single"]
+            cmd += [f"-variableFilter={folded_filter(self.crefs, keep)}", f"-stepSize={self.compact_step:.9g}", "-single"]
         # CREATE_NO_WINDOW: under pythonw every console child would otherwise get a new console (~100 ms each)
         p = subprocess.run(cmd, cwd=self.wd, env=self.env, capture_output=True, text=True, timeout=1800,
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -507,7 +525,8 @@ class Model:
             try:
                 for k, want in expect.items():
                     got = (r.traj(k) or [None])[0]
-                    tol = (1e-6 if compact else 1e-12) * max(1.0, abs(want))  # compact results are single precision
+                    # relative to the value (compact results store single precision); exact zero for zero
+                    tol = (1e-6 if compact else 1e-12) * abs(want) if want != 0 else 0.0
                     if got is None or abs(got - want) > tol:
                         raise ToolError(f"{out.name}: {k} = {got} in the result, requested {want}")
             finally:
@@ -579,26 +598,42 @@ def t_cases(a):
     plan, seen = [], set()
     for i, c in enumerate(cases):  # validate everything before running or changing anything
         cid = re.sub(r"[^A-Za-z0-9_.-]", "_", c.get("name") or f"case{i + 1}")
-        if cid.lower() in ("baseline", "preview") or cid in seen:
-            raise ToolError(f"case name {cid!r} is reserved or duplicated")
-        seen.add(cid)
+        # reserved: the baseline, the preview slots and the check run; Windows file names ignore case
+        if cid.lower() in ("baseline", "preview", "previewa", "previewb", "baseline_check", "manifest") or cid.lower() in seen:
+            raise ToolError(f"case name {cid!r} is reserved or duplicated (names are case-insensitive)")
+        seen.add(cid.lower())
         plan.append((cid, c.get("variables") or {}, m.values(c.get("variables"), f"case {cid}")))
     to_baseline(cls, s)  # only after validation: a shown case of an older set must not survive a new set
     t0 = time.perf_counter()
     base, reproduced = m.baseline_overrides(s)
-    removed = prune(m.cdir)  # one set per model: the previous set (and any preview) goes
+    keep = followed_variables(str(m.path))
     manifest = {"className": cls, "baseline": str(m.path), "baselineSha256": sha256(m.path), "exeSha256": sha256(m.exe),
-                "visualXmlSha256": sha256(m.xml), "baselineOverrides": base, "compact": {"stepSize": max(m.interval, COMPACT_STEP),
-                "single": True, "variableFilter": "scene + top-level"}, "created": time.strftime("%Y-%m-%d %H:%M:%S"), "cases": {}}
-    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(len(plan), os.cpu_count() or 4))) as ex:
-        jobs = {}
-        for cid, raw, values in plan:
-            out = m.cdir / f"{cid}_res.mat"
-            ov = base | {k: text for k, (text, _) in values.items()}
-            jobs[cid] = (ex.submit(m.run, ov, out, {k: num for k, (_, num) in values.items()}), out, raw, ov)
-        for cid, (fut, out, raw, ov) in jobs.items():
-            fut.result()
-            manifest["cases"][cid] = {"variables": raw, "overrides": ov, "result": str(out), "resultSha256": sha256(out)}
+                "visualXmlSha256": sha256(m.xml), "baselineOverrides": base, "compact": {"stepSize": m.compact_step,
+                "single": True, "variableFilter": "scene + top-level", "kept": keep},
+                "created": time.strftime("%Y-%m-%d %H:%M:%S"), "cases": {}}
+    # Build the new set in a staging folder; it replaces the previous set only when every case has succeeded.
+    staging = m.cdir / "_staging"
+    shutil.rmtree(staging, ignore_errors=True)
+    try:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(len(plan), os.cpu_count() or 4))) as ex:
+            jobs = {}
+            for cid, raw, values in plan:
+                ov = base | {k: text for k, (text, _) in values.items()}
+                jobs[cid] = (ex.submit(m.run, ov, staging / f"{cid}_res.mat", {k: num for k, (_, num) in values.items()},
+                                       True, keep), raw, ov)
+            for cid, (fut, raw, ov) in jobs.items():
+                fut.result()
+    except BaseException:
+        shutil.rmtree(staging, ignore_errors=True)  # the previous set and its manifest stay as they were
+        raise
+    removed = prune(m.cdir)  # one set per model: the previous set (and any preview) goes
+    (m.cdir / "manifest.json").unlink(missing_ok=True)
+    for f in staging.iterdir():
+        shutil.move(str(f), str(m.cdir / f.name))
+    staging.rmdir()
+    for cid, (_, raw, ov) in jobs.items():
+        out = m.cdir / f"{cid}_res.mat"
+        manifest["cases"][cid] = {"variables": raw, "overrides": ov, "result": str(out), "resultSha256": sha256(out)}
     mpath = m.cdir / "manifest.json"
     mpath.write_text(json.dumps(manifest, indent=1))
     s["manifest"] = str(mpath)
@@ -626,7 +661,8 @@ def t_preview(a):
     out = m.cdir / f"{slot}_res.mat"
     ov = base | {k: text for k, (text, _) in values.items()}
     t = time.perf_counter()
-    m.run(ov, out, {k: num for k, (_, num) in values.items()}, compact=not full)
+    m.run(ov, out, {k: num for k, (_, num) in values.items()}, compact=not full,
+          keep=followed_variables(s["casePath"] if s.get("case") and s.get("casePath") else str(m.path)))
     timings["simulate_s"] = round(time.perf_counter() - t, 4)
     if full:
         scene_of(out).write_bytes(m.xml.read_bytes())
@@ -722,7 +758,9 @@ TOOLS = {
                          "keepOffset keeps the current framing instead of centring; stop=true returns to a stationary camera. Only the "
                          "centre moves: orientation and zoom stay as set (orbit and zoom still work while following).", SCHEMA_CLS | {
         "object": {"type": "string"}, "variables": {"type": "array", "items": {"type": "string"}},
-        "keepOffset": {"type": "boolean"}, "stop": {"type": "boolean"}}, []),
+        "keepOffset": {"type": "boolean"}, "offset": {"type": "array", "items": {"type": "number"},
+                                                       "description": "explicit camera-centre offset [dx, dy, dz] from the target"},
+        "stop": {"type": "boolean"}}, []),
     "animation_frame": (t_frame, "Rendered frame of the OMEdit animation as an image, with its time, camera and case. With time: the "
                         "frame at that time, after which playback returns where it was (restore=false leaves it there).", SCHEMA_CLS | {
         "time": {"type": "number"}, "restore": {"type": "boolean"}, "maxWidth": {"type": "integer", "description": "default 1280"}}, []),
@@ -797,6 +835,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.path.rstrip("/") != "/mcp":
             return self._send(404, {"error": "not found"})
+        if self.headers.get("Transfer-Encoding"):
+            return self._send(400, {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "chunked requests are not supported"}})
         try:
             n = int(self.headers.get("Content-Length", "0"))
         except ValueError:

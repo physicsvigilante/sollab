@@ -48,11 +48,11 @@ Typical LLM loop:
 | `animation_camera` | `view` (Side, Front, Top, Isometric), `fit`, `orbit [yaw°, pitch°]`, `pan [dx, dy] px`, `zoom` factor, `set {center, orientation, distance}` (an exact round trip) |
 | `animation_visibility` | `hide` / `show` by Modelica name or prefix (`port[3]`, `marker`), `showAll`, `list`. An unknown name is an error |
 | `animation_layout` | Maximises the animation pane; optionally sizes or lowers OMEdit's main window |
-| `animation_follow` | `object` (a scene object id or prefix), `variables` (`[x, y]` or `[x, y, z]` of the shown result, e.g. `com[1..2]`), `keepOffset`, or `stop` for a stationary camera. Only the camera centre moves, every frame, so orientation and zoom stay as set. It follows through seeks, playback, frames, resimulate, previews and cases |
+| `animation_follow` | `object` (a scene object id or prefix), `variables` (`[x, y]` or `[x, y, z]` of the shown result, e.g. `com[1..2]`), `keepOffset` or an explicit `offset`, or `stop` for a stationary camera. `state.follow.active` turns false (with `error`) when the target cannot be resolved in the shown result. A failed follow request leaves the current follow unchanged. Only the camera centre moves, every frame, so orientation and zoom stay as set. It follows through seeks, playback, frames, resimulate, previews and cases |
 | `animation_frame` | A PNG of the rendered view plus its time, camera and case. `time` gives the frame at that time, then playback returns to where it was |
 | `animation_resimulate {className, variables}` | OMEdit's own `resimulate`. Time, play state, camera and hidden objects are kept, and the parameters OMEdit now holds are read back |
 | `animation_preview {className, variables, frame?, full?}` | **Exact on-demand exploration.** Runs a genuine headless simulation and shows it in place, keeping the view, labelled PREVIEW. Two alternating result slots. `full=true` writes the complete result |
-| `animation_cases {className, cases}` | Genuine simulations: the compiled model, headless, in parallel. Compact output; a new set replaces the previous one (at most 400 per set) |
+| `animation_cases {className, cases}` | Genuine simulations: the compiled model, headless, in parallel. Compact output. A new set is built aside and replaces the previous one only when every case succeeded (at most 400 per set; names are case-insensitive; `baseline`, `preview*` and `baseline_check` are reserved) |
 | `animation_case {className, case}` | Shows a case; `baseline` returns to OMEdit's own result from a case **or a preview** |
 
 ## Storage and on-demand exploration (2026-12-07)
@@ -63,7 +63,9 @@ Typical LLM loop:
 - `-single`.
 
 **What that gives:**
-- **Size:** `FreeFloatingRingDisc` 12 MB → 0.27 MB per case. Display error is ≤ 0.3 mm or 0.08° against the 1 ms result.
+- **Interval:** 5 ms, but at least 200 points over the run, never finer than the model's own interval.
+- **Size:** `FreeFloatingRingDisc` 12 MB → 0.27 MB per case. Display error measured there: ≤ 0.3 mm or 0.08° against the 1 ms result. That is not a universal bound: very fast dynamics need a finer model interval.
+- **Followed point variables** are kept in compact results, so follow continues.
 - **Cleanup:** only one case set and two preview slots are kept per model.
 - **Full results:** `animation_preview full=true` regenerates a complete result exactly.
 
@@ -112,16 +114,19 @@ For heavy models, `animation_cases` remains the bounded cache.
 - **Pinned to OpenModelica v1.28.0-dev-2213.** For a new build, re-derive the addresses (symbols are present: `nm -C OMEdit.exe`) and the three offsets (`playSlotFunction`, `setCameraState`, `getTimeManager`), update the allowlist, and re-run `qualify.py`.
 - **The OMEdit share of `resimulate` stays.** OMEdit's Variable Browser reload (about 0.2–0.8 s) is part of every consistent `resimulate`. Only a native OMEdit change (phase 3, deferred) removes it.
 - **One case path per model.** If you press OMEdit's own Re-simulate while a precomputed case is shown, OMEdit opens a second window for its result. Return to `baseline` first, or use `animation_resimulate`.
+- **A locked or sleeping session slows OMEdit.** While the workstation is locked, an open animation window makes `resimulate` and playback much slower (Windows throttles rendering). This applies to OMEdit itself, with or without the bridge.
 - **Visibility is bridge-only.** Hiding uses `Node.visible`. OMEdit's own Shift+right-click "Make Invisible" (transparency) is separate and is not restored after rebuilds.
 
 ## Qualification
 
-The latest run is in `qualification/report.md` (run `python tools/omedit-bridge/qualify.py`). It was measured on `fixtures/TwentyFloatingRings.mo` (64 shapes, 15.6 MB result) and `fixtures/StructuralBalls.mo`, in the disposable profile `om-bridge-qual`, plus a `-Smooth` smoke run. Besides the table below it covers:
+The committed result is `QUALIFICATION.md`; a new run (`python tools/omedit-bridge/qualify.py`) writes `qualification/report.md`.
+
+Run it in an **unlocked, active Windows session**. While the workstation is locked or the display sleeps, Windows throttles rendering, so any open animation window makes OMEdit's own `resimulate` take about 75 s instead of about 1.5 s, and playback runs slow. The timing checks then fail, although nothing is wrong (measured 2026-12-07; without an animation window, `resimulate` stays at 1.3 s). It was measured on `fixtures/TwentyFloatingRings.mo` (64 shapes, 15.6 MB result) and `fixtures/StructuralBalls.mo`, in the disposable profile `om-bridge-qual`, plus a `-Smooth` smoke run. Besides the table below it covers:
 - camera follow (object, point variables, keepOffset, stop, across resimulate and preview, checked against the result file);
 - preview back to the baseline;
 - the panel's structural rebuild.
 
-The review history is in `sollab-viewer/assessments/animation-access-2026-12-06/`.
+The review history (Opus and Neon) is kept outside this repository, in the local `sollab-viewer/assessments/` folders `animation-access-2026-12-06`, `storage-exploration-2026-12-07` and `consolidation-2026-12-07`.
 
 | | |
 |---|---|

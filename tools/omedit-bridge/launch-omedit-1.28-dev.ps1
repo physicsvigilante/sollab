@@ -76,6 +76,13 @@ if ($Bridge) {
   $e['SOLLAB_BRIDGE_LOG']      = Join-Path $Local 'sollab-bridge.log'
   $animPort = $mcpPort + 30
   $listening = Get-NetTCPConnection -State Listen -LocalPort $animPort -ErrorAction SilentlyContinue
+  $server = Join-Path $bridgeDir 'sollab_animation_mcp.py'
+  if ($listening) {  # an animation server already runs on this port: warn if it is not this checkout's
+    $owner = Get-CimInstance Win32_Process -Filter "ProcessId=$($listening[0].OwningProcess)" -ErrorAction SilentlyContinue
+    if ($owner -and $owner.CommandLine -notlike "*$server*") {
+      Write-Warning "port $animPort is served by another sollab-animation server (pid $($owner.ProcessId)): $($owner.CommandLine). Stop it to use $server."
+    }
+  }
   if (-not $listening) {
     $py = Join-Path $env:LOCALAPPDATA 'Programs\Python\Python310\pythonw.exe'
     if (-not (Test-Path $py)) { $py = (Get-Command pythonw.exe -ErrorAction SilentlyContinue).Source }

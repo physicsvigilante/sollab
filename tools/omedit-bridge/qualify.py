@@ -313,18 +313,19 @@ def suite():
         check("native reload after resimulate: restored by the bridge before use", r.get("reloadedBy") == "omedit" and abs(st["time"] - 0.8) < 1e-9
               and len(st["hiddenObjects"]) == 2 and not st["playing"], reloadedBy=r.get("reloadedBy"), rebuild=st.get("lastRebuild"))
         METRICS["native_reload_restore"] = st.get("lastRebuild")
+        # Near the stop time while playing, on OMEdit's own reload: the restored view must not play past the end.
+        anim("animation_control", **win, time=2.95, play=True)
+        r = anim("animation_resimulate", className="RingsQual", variables={"R": 1.47})
+        st = r["animation"]
+        check("resimulate near the stop time (native reload): ends paused at the stop time", r.get("reloadedBy") == "omedit"
+              and not st["playing"] and abs(st["time"] - st["stopTime"]) < 1e-9, time=st["time"], playing=st["playing"],
+              reloadedBy=r.get("reloadedBy"))
         # MCP simulate clears OMEdit's "with animation" flag; the next resimulate must still update the animation.
         om("simulate", className="RingsQual")
         anim("animation_control", **win, time=0.9)
         r = anim("animation_resimulate", className="RingsQual", variables={"R": 1.5})
         check("after an MCP simulate (flag cleared), resimulate still updates the animation", r.get("reloadedBy") == "bridge"
               and abs(r["animation"]["time"] - 0.9) < 1e-9, reloadedBy=r.get("reloadedBy"))
-        # Near the stop time while playing: the restored view must not claim to play past the end (Neon review #14).
-        anim("animation_control", **win, time=2.95, play=True)
-        r = anim("animation_resimulate", className="RingsQual", variables={"R": 1.45})
-        st = r["animation"]
-        check("resimulate near the stop time: ends paused at the stop time", not st["playing"] and abs(st["time"] - st["stopTime"]) < 1e-9,
-              time=st["time"], playing=st["playing"])
         s = anim("animation_close", className="RingsQual")
         check("animation_close closes the window", s.get("closed") is True and all(w["file"] != "RingsQual_res.mat" for w in br("status")["windows"]))
 
@@ -391,6 +392,17 @@ def suite():
     st = anim("animation_state", className=CLS)
     s = anim("animation_case", className=CLS, case="R15")
     check("cases re-run while a case is shown: window back to baseline first, new case usable", st["consistent"] and s["label"].startswith("CASE R15"))
+    # A new set that fails part-way keeps the previous set intact and usable (Neon review H2).
+    e = anim_err("animation_cases", className=CLS, cases=[{"name": "OK1", "variables": {"R": 1.45}}, {"name": "BAD", "variables": {"q": 2.0}}])
+    s2 = anim("animation_case", className=CLS, case="R15")
+    left = sorted(f.name for f in Path(anim("animation_status")["sessions"][CLS]["manifest"]).parent.glob("*_res.mat"))
+    check("a failing new case set leaves the previous set intact and usable", e is not None and s2["label"].startswith("CASE R15")
+          and "OK1_res.mat" not in left and not (Path(anim("animation_status")["sessions"][CLS]["manifest"]).parent / "_staging").exists(),
+          error=(e or "")[:200], left=left)
+    for cases_, needle in (([{"name": "PreviewA", "variables": {"R": 1.4}}], "reserved"),
+                           ([{"name": "Case1", "variables": {"R": 1.4}}, {"name": "case1", "variables": {"R": 1.5}}], "duplicated")):
+        e = anim_err("animation_cases", className=CLS, cases=cases_)
+        check(f"case names: {cases_[-1]['name']} refused ({needle}, case-insensitive)", e is not None and needle in e, error=e)
     # A resimulate returns to the baseline and discards cases computed from the old baseline (Neon review #1).
     r = anim("animation_resimulate", className=CLS, variables={"R": 1.6})
     check("resimulate while a case is shown returns to the consistent baseline first", r["consistent"] and r["animation"]["label"] == ""
@@ -486,6 +498,22 @@ def suite():
     c0 = s0["camera"]["center"]
     c1 = anim("animation_control", className=CLS, time=0.3)["camera"]["center"]
     check("follow stop: a stationary camera stays put", s0["follow"]["mode"] == "stationary" and not differs(c0, c1, 1e-9))
+    anim("animation_follow", className=CLS, object="port[20].wheel")
+    e = anim_err("animation_follow", className=CLS, object="noSuchObject")
+    st = anim("animation_state", className=CLS)
+    check("a failed follow request leaves the current follow in force", st["follow"].get("object") == "port[20].wheel", follow=st["follow"])
+    disc = ["body21.r[1]", "body21.r[2]"]  # not a scene reference, not top-level: kept in compact output only because followed
+    anim("animation_follow", className=CLS, variables=disc)
+    r = anim("animation_resimulate", className=CLS, variables={"R": 1.56})
+    st = anim("animation_control", className=CLS, time=1.6)
+    e6 = max(abs(a - b) for a, b in zip(st["camera"]["center"][:2], point_in_result(st["path"], disc, 1.6)))
+    pv = anim("animation_preview", className=CLS, variables={"R": 1.66})
+    st2 = anim("animation_control", className=CLS, time=1.6)
+    e7 = max(abs(a - b) for a, b in zip(st2["camera"]["center"][:2], point_in_result(pv["result"], disc, 1.6)))
+    check("follow variables continues through resimulate and a compact preview (followed variables are kept)",
+          st2["follow"].get("active") is True and e6 < 1e-4 and e7 < 2e-3, err=[e6, e7], follow=st2["follow"])
+    anim("animation_case", className=CLS, case="baseline")
+    anim("animation_follow", className=CLS, stop=True)
     e = anim_err("animation_follow", className=CLS, object="noSuchObject")
     check("follow: unknown object is an error", e is not None and "noSuchObject" in e, error=e)
 
@@ -498,6 +526,18 @@ def suite():
     anim("animation_control", className="StructuralBalls", time=1.1, play=False)
     anim("animation_follow", className="StructuralBalls", variables=["com[1]", "com[2]"])
     cam0 = anim("animation_state", className="StructuralBalls")["camera"]
+    src0 = om("getSourceCode", className="StructuralBalls")
+    refused = []
+    for bad in (0, 5, 2.5, float("nan")):
+        try:
+            panel.rebuild("StructuralBalls", "n", bad, {})
+            refused.append(False)
+        except ValueError:
+            refused.append(True)
+    st_b = anim("animation_state", className="StructuralBalls")
+    check("structural rebuild: out-of-range, non-integer and NaN values are refused; model source and animation unchanged",
+          all(refused) and om("getSourceCode", className="StructuralBalls") == src0 and st_b["loaded"], refused=refused)
+    anim("animation_visibility", className="StructuralBalls", hide=["ball[1]"])
     t = time.perf_counter()
     panel.rebuild("StructuralBalls", "n", 3, {"speed": 1.5})
     METRICS["structural_rebuild_s"] = round(time.perf_counter() - t, 2)
@@ -508,6 +548,7 @@ def suite():
           and st["follow"]["mode"] == "variables" and abs(float(sp) - 1.5) < 1e-12
           and not differs(st["camera"]["orientation"] + [st["camera"]["distance"]], cam0["orientation"] + [cam0["distance"]], 1e-6),
           found=found, objects=st.get("objects"), time=st.get("time"), follow=st.get("follow"), speed=sp)
+    check("structural rebuild restores hidden objects", st["hiddenObjects"] == ["ball[1]"], hidden=st["hiddenObjects"])
     anim("animation_close", className="StructuralBalls")
 
     # --- HTTP framing (Neon review #7) ----------------------------------------------------------------------------------

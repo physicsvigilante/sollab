@@ -14,7 +14,8 @@
 //   destruction of the old scene, and restores time, play state, hidden objects and the case label before the next
 //   frame is rendered (deferred to the event loop, never inside OMEdit's own call stack).
 //
-// Ops: status, state, open, reload, control, camera, visibility, frame, label, simulateWithAnimation (see README.md).
+// Ops: status, state, open, reload, close, control, camera, follow, visibility, layout, frame, label, simulateWithAnimation
+// (see README.md).
 #include <QGenericPlugin>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -173,6 +174,7 @@ struct Win {
     void *reader = nullptr;     // omc_result handle on the shown result; reopened when the result changes
     QString readerPath;
     int readerGeneration = -1;
+    QString error;              // why the target cannot be resolved now (e.g. not in the shown result); empty when following
   } follow;
   QPointer<QQuickWindow> hooked;  // the viewer's QQuickWindow whose beforeSynchronizing drives the follow
 };
@@ -458,7 +460,10 @@ private:
     if (!s.follow.kind || s.bridgeReload || s.rebuildPending || !visualization(w)) return;
     QQuickWidget *q = viewerOf(w);
     QVector3D p;
-    if (!q || !followTarget(s, &p)) return;
+    QString why;
+    if (!q) return;
+    if (!followTarget(s, &p, &why)) { s.follow.error = why; return; }  // reported by state; camera stays
+    s.follow.error.clear();
     CameraState c = cameraOf(q);
     const QVector3D want = p + s.follow.offset;
     if ((c.center - want).lengthSquared() < 1e-14f) return;
@@ -570,7 +575,11 @@ private:
     QJsonObject fo{{"mode", f.kind == 1 ? "object" : f.kind == 2 ? "variables" : "stationary"}};
     if (f.kind == 1) fo["object"] = f.object;
     if (f.kind == 2) fo["variables"] = QJsonArray::fromStringList(f.variables);
-    if (f.kind) fo["offset"] = v3(f.offset);
+    if (f.kind) {
+      fo["offset"] = v3(f.offset);
+      fo["active"] = f.error.isEmpty();
+      if (!f.error.isEmpty()) fo["error"] = f.error;
+    }
     o["follow"] = fo;
     return o;
   }
@@ -765,8 +774,7 @@ private:
     if (!q) return err("viewer not found");
     if (a.contains("path") && s.path.isEmpty()) s.path = a.value("path").toString();
     const QJsonValue obj = a.value("object"), vars = a.value("variables");
-    stopFollow(s);
-    if (a.value("stop").toBool() || (obj.isUndefined() && vars.isUndefined())) return stateOf(w);  // stationary camera
+    if (a.value("stop").toBool() || (obj.isUndefined() && vars.isUndefined())) { stopFollow(s); return stateOf(w); }  // stationary
     Win::Follow f;
     if (obj.isString() && !obj.toString().isEmpty()) {
       f.kind = 1;
@@ -780,14 +788,27 @@ private:
     } else {
       return err("follow needs \"object\" (a scene object id or prefix), \"variables\" ([x, y] or [x, y, z]) or \"stop\"");
     }
+    const QJsonArray off = a.value("offset").toArray();
+    if (a.contains("offset") && (off.size() != 3 || !std::isfinite(off[0].toDouble(NAN)) || !std::isfinite(off[1].toDouble(NAN)) ||
+                                 !std::isfinite(off[2].toDouble(NAN))))
+      return err("offset needs 3 finite numbers");
+    // Validate the new target without disturbing the current follow; switch only when it resolves.
+    Win::Follow old = s.follow;
     s.follow = f;
     QVector3D p;
     QString why;
-    if (!followTarget(s, &p, &why)) { stopFollow(s); return err(why); }
-    if (f.kind == 2)
+    bool ok = followTarget(s, &p, &why);
+    if (ok && f.kind == 2)
       for (const QString &v : s.follow.variables)
-        if (!resultApi().has(s.follow.reader, v.toUtf8().constData())) { stopFollow(s); return err(v + " is not a variable of the shown result"); }
-    s.follow.offset = a.value("keepOffset").toBool(false) ? cameraOf(q).center - p : QVector3D();
+        if (!resultApi().has(s.follow.reader, v.toUtf8().constData())) { ok = false; why = v + " is not a variable of the shown result"; break; }
+    if (!ok) {
+      if (s.follow.reader && resultApi().ok()) resultApi().close(s.follow.reader);
+      s.follow = old;  // the previous follow (and its reader) stays in force
+      return err(why);
+    }
+    if (old.reader && resultApi().ok()) resultApi().close(old.reader);
+    if (a.contains("offset")) s.follow.offset = QVector3D(float(off[0].toDouble()), float(off[1].toDouble()), float(off[2].toDouble()));
+    else s.follow.offset = a.value("keepOffset").toBool(false) ? cameraOf(q).center - p : QVector3D();
     hookFrames(s);
     applyFollow(w);
     return stateOf(w);
@@ -844,7 +865,11 @@ private:
         if (qAbs(qn.length() - 1.0f) > 1e-2f) qn.normalize();  // OMEdit's own orientations drift ~1e-5 from unit
         st.orientation = qn;
       }
-      if (c.contains("distance")) st.distance = float(qMax(1e-6, c.value("distance").toDouble()));
+      if (c.contains("distance")) {
+        const double d = c.value("distance").toDouble(NAN);
+        if (!(d > 0) || !std::isfinite(d)) return err("camera distance must be a positive number");
+        st.distance = float(d);
+      }
       setCamera(q, st);
     }
     for (const char *k : {"orbit", "pan"})
