@@ -29,7 +29,7 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 sys.path.insert(0, str(REPO / "tools"))
-from native_run import build_models, read_trajectory  # noqa: E402
+from native_run import _check_grid, build_models, read_trajectory  # noqa: E402
 from native_toolchain import require_effective_overrides, require_overrides_applied  # noqa: E402
 
 MO = HERE / "ContactGrazing.mo"
@@ -47,11 +47,13 @@ def run_solver(nb, label, *, model, solver="dassl", params=None, stop=None, step
     log_path = mat.with_suffix(".log")
     mat.unlink(missing_ok=True)
     log_path.unlink(missing_ok=True)
-    args = [nb.out / f"{model}.exe", f"-r={mat}", f"-s={solver}"]
+    end = nb.stop if stop is None else float(stop)
+    dt = nb.step if step is None else float(step)
+    args = [nb.out / f"{model}.exe", f"-r={mat}", f"-s={solver}", "-lv=LOG_SUCCESS,LOG_SOLVER"]
     if stop is not None:
-        args.append(f"-stopTime={stop:.17g}")
+        args.append(f"-stopTime={end:.17g}")
     if step is not None:
-        args.append(f"-stepSize={step:.17g}")
+        args.append(f"-stepSize={dt:.17g}")
     ov = dict(params or {})
     if ov:
         args.append("-override=" + ",".join(
@@ -61,15 +63,20 @@ def run_solver(nb, label, *, model, solver="dassl", params=None, stop=None, step
     log_path.write_text(log, encoding="utf8")
     require_overrides_applied(log)
     assert proc.returncode == 0 and "simulation finished successfully" in log, log[-1000:]
+    # Independently verify the requested integration method actually ran
+    assert solver.lower() in log.lower(), f"{label}: requested solver {solver!r} not confirmed in solver log"
     if params:
         require_effective_overrides(mat, params)
     time, read = read_trajectory(mat)
-    assert time.size > 1 and np.isfinite(time).all()
+    _check_grid(time, end, dt, label)
     data = {k: read(k) for k in observables}
+    assert all(np.isfinite(v).all() for v in data.values()), f"{label}: nonfinite observable"
     return time, data
 
 
 def interp_at(t, y, target):
+    t0_all, t1_all = float(t[0]), float(t[-1])
+    assert t0_all <= target <= t1_all, f"unbracketed query t={target} outside [{t0_all}, {t1_all}]"
     k = int(np.searchsorted(t, target))
     if k <= 0:
         return float(y[0])
@@ -147,7 +154,9 @@ def suite_bounce_and_zerog(out):
     # (label, params, stop, step, expect_nImp, expect_nClr, expect_nSub, check_tfl_lt_tau)
     cases = [
         ("e05_t1e5", dict(e=0.5, tau=1e-5, vRest=1e-3, h0=1.0, g=9.81), 2.0, 1e-4, 13, 12, 0, False),
-        ("e05_t1e4", dict(e=0.5, tau=1e-4, vRest=1e-3, h0=1.0, g=9.81), 2.0, 1e-4, 12, 11, None, False),
+        # At e=0.5, pulse exit offset -(1-e)*u*tau/2 exceeds rise (e*u)^2/(2*a) in the narrow band 1 < t_fl/tau <= (1-e)/e = 2
+        # (here t_fl/tau = 1.07 > 1, so the single submerged rebound is expected and asserted explicitly).
+        ("e05_t1e4", dict(e=0.5, tau=1e-4, vRest=1e-3, h0=1.0, g=9.81), 2.0, 1e-4, 12, 11, 1, False),
         ("e05_t1e3", dict(e=0.5, tau=1e-3, vRest=1e-3, h0=1.0, g=9.81), 2.0, 1e-4, 9, 8, 0, True),
         ("e09_t1e5", dict(e=0.9, tau=1e-5, vRest=1e-3, h0=1.0, g=9.81), 9.5, 2e-4, 81, 80, 0, False),
         ("e09_t1e4", dict(e=0.9, tau=1e-4, vRest=1e-3, h0=1.0, g=9.81), 9.5, 2e-4, 77, 76, 0, False),
@@ -162,8 +171,7 @@ def suite_bounce_and_zerog(out):
         drift = float(np.max(np.abs((d["E"] - d["law.work"]) - (d["E"][0] - d["law.work"][0]))))
         assert n_imp == exp_imp, f"{label}: nImp={n_imp} != {exp_imp}"
         assert n_clr == exp_clr, f"{label}: nClr={n_clr} != {exp_clr}"
-        if exp_sub is not None:
-            assert n_sub == exp_sub, f"{label}: nSub={n_sub} != {exp_sub}"
+        assert n_sub == exp_sub, f"{label}: nSub={n_sub} != {exp_sub}"
         assert drift <= 1e-6, f"{label}: energy-work drift {drift:.2e}"
         if check_tfl:
             assert cap_v is not None
@@ -187,7 +195,7 @@ def suite_curved(out):
     print("\n4. Concave arc & convex cylinder shallow impacts")
     nb = build_models(["ContactGrazing.CurvedImpact", "ContactGrazing.ConvexImpact"], [MO],
                       out=out / "curved", stop=0.05, intervals=1000, tol=1e-10)
-    obs = ("law.mode", "law.gapRate", "law.nImpacts")
+    obs = ("law.mode", "law.gapRate", "law.gapAcc", "law.nImpacts")
 
     # Concave arc: Reff = 0.6, speed = 6.86 -> a_cent = 78.43 m/s^2, a*tau = 7.843e-3 m/s
     concave_cases = [
@@ -204,23 +212,30 @@ def suite_curved(out):
                           params=params, observables=obs)
         mode = d["law.mode"]
         rate = d["law.gapRate"]
+        acc = d["law.gapAcc"]
         arr = np.nonzero((mode[1:] == 2) & (mode[:-1] == 0))[0] + 1
         assert arr.size >= 1
         k0 = int(arr[0])
-        # Check outcome of the first impact
+        # Event-paired pre-impact closing speed & free acceleration witness
+        v_in = float(-rate[k0 - 1])
+        a_in = float(-acc[k0 - 1])
+        assert v_in > 1e-3 and a_in > 50.0, f"{label}: unexpected arrival state v_in={v_in}, a_in={a_in}"
+        t_fl_ratio = 2.0 * params["e"] * v_in / (a_in * 1e-4)
         after = np.nonzero(mode[k0:] != 2)[0]
         assert after.size >= 1
         k1 = k0 + int(after[0])
         if expect_rebound:
+            assert t_fl_ratio > 1.0, f"{label}: rebound case had t_fl/tau={t_fl_ratio:.3f} <= 1"
             assert int(mode[k1]) == 0, f"{label}: expected elastic rebound, got mode {mode[k1]}"
             ratio = float(-rate[k1] / rate[k0 - 1])
-            close(f"{label} rebound ratio", ratio, params["e"], 5e-3)
+            close(f"{label} rebound ratio (t_fl/tau={t_fl_ratio:.2f})", ratio, params["e"], 5e-3)
         else:
+            assert t_fl_ratio < 1.0, f"{label}: capture case had t_fl/tau={t_fl_ratio:.3f} >= 1"
             assert int(mode[k1]) == 1, f"{label}: expected plastic capture, got mode {mode[k1]}"
             assert int(d["law.nImpacts"][-1]) == 1, f"{label}: expected single plastic capture, got {d['law.nImpacts'][-1]}"
-            print(f"  {label}: captured plastically in 1 impact")
+            print(f"  {label}: captured plastically in 1 impact (v_in={v_in:.4e}, a_in={a_in:.2f}, t_fl/tau={t_fl_ratio:.2f})")
 
-    # Convex cylinder: gapAcc_free > 0 -> never falsely captured
+    # Convex cylinder: gapAcc_free > 0 -> never falsely captured, completed impact witnessed
     for g in (0.0, 9.81):
         for alpha in (1.0, 0.05):
             label = f"conv_g{int(g)}_a{str(alpha).replace('.', '')}"
@@ -228,13 +243,16 @@ def suite_curved(out):
                               params=dict(g=g, alphaDeg=alpha), observables=obs)
             mode = d["law.mode"]
             rate = d["law.gapRate"]
+            acc = d["law.gapAcc"]
             arr = np.nonzero((mode[1:] == 2) & (mode[:-1] == 0))[0] + 1
             assert arr.size == 1
             k0 = int(arr[0])
+            assert float(acc[k0 - 1]) > 0.0, f"{label}: convex pre-impact gapAcc_free must be > 0, got {acc[k0 - 1]}"
             k1 = k0 + int(np.nonzero(mode[k0:] != 2)[0][0])
             assert int(mode[k1]) == 0, f"{label}: convex impact must rebound"
+            assert int(d["law.nImpacts"][-1]) == 1, f"{label}: expected 1 completed impact, got {d['law.nImpacts'][-1]}"
             ratio = float(-rate[k1] / rate[k0 - 1])
-            close(f"{label} convex rebound ratio", ratio, 0.9, 2e-3)
+            close(f"{label} convex rebound ratio (a_free={acc[k0 - 1]:+.1f})", ratio, 0.9, 2e-3)
 
 
 def main(out):
