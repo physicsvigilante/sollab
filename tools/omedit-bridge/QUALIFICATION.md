@@ -1,4 +1,4 @@
-# Bridge qualification 2026-12-07 13:08:53: 84/84 passed
+# Bridge qualification 2026-12-07 15:40:59: 90/90 passed
 
 | Check | Result |
 |---|---|
@@ -78,6 +78,12 @@
 | a failed follow request leaves the current follow in force | pass |
 | follow variables continues through resimulate and a compact preview (followed variables are kept) | pass |
 | follow: unknown object is an error | pass |
+| co-rotating planar body (angle = body21.phi): the camera is rigidly attached (offset and view turn with the body) | pass |
+| co-rotating: the view at a time does not depend on the path (seek detour, frame(time) round trip) | pass |
+| a user pan while following is kept (co-rotating: it turns with the body; translating: a fixed offset) | pass |
+| co-rotating with an object's own rotation (rotate = true on a spinning spoke) | pass |
+| co-rotating continues through a compact preview (the angle variable is kept) | pass |
+| co-rotating: invalid requests are errors and leave the current follow in force | pass |
 | structural rebuild: out-of-range, non-integer and NaN values are refused; model source and animation unchanged | pass |
 | structural rebuild: n detected, rebuilt to 3 balls; time, camera orientation/zoom, follow and overrides restored | pass |
 | structural rebuild restores hidden objects | pass |
@@ -91,66 +97,66 @@
 
 ```json
 {
- "simulate_s": 10.18,
- "open_ms": 15.248200000001816,
+ "simulate_s": 11.38,
+ "open_ms": 20.81340000000273,
  "frame_grab_ms": [
-  6.68,
-  5.22,
-  5.21,
-  4.89,
-  4.91
+  6.35,
+  5.81,
+  6.04,
+  5.03,
+  5.24
  ],
  "frame_png_ms": [
-  14.33,
-  14.16,
-  13.77,
-  13.74,
-  14.31
+  13.73,
+  13.85,
+  16.22,
+  13.82,
+  13.83
  ],
  "resimulate": [
   {
-   "resimulate_s": 1.527,
-   "reload_s": 0.057,
+   "resimulate_s": 1.623,
+   "reload_s": 0.058,
    "reloadedBy": "bridge"
   },
   {
-   "resimulate_s": 1.348,
-   "reload_s": 0.062,
+   "resimulate_s": 1.477,
+   "reload_s": 0.054,
    "reloadedBy": "bridge"
   },
   {
-   "resimulate_s": 1.376,
-   "reload_s": 0.044,
+   "resimulate_s": 1.469,
+   "reload_s": 0.042,
    "reloadedBy": "bridge"
   }
  ],
  "native_reload_restore": {
   "generation": 2,
-  "restore_ms": 1.0951999999961117,
+  "restore_ms": 2.010499999996682,
   "restoredHidden": 2,
   "restoredPlaying": false,
   "restoredTime": 0.8,
   "source": "omedit"
  },
- "cases_3_s": 2.08,
+ "cases_3_s": 2.3,
  "case_switch_s": [
-  0.051,
-  0.035,
-  0.081,
-  0.053
+  0.1,
+  0.092,
+  0.077,
+  0.075
  ],
- "preview_with_frame_s": 0.959,
+ "preview_with_frame_s": 0.97,
  "preview_timings": {
-  "prepare_s": 0.0246,
-  "simulate_s": 0.8294,
-  "reload_s": 0.0403,
-  "frame_s": 0.0386,
-  "total_s": 0.9566
+  "prepare_s": 0.0041,
+  "simulate_s": 0.8818,
+  "reload_s": 0.0313,
+  "frame_s": 0.0306,
+  "total_s": 0.9676
  },
- "structural_rebuild_s": 3.35,
+ "structural_rebuild_s": 3.91,
  "concurrency_counts": {
-  "bridge": 277,
-  "omedit": 132,
+  "bridge": 284,
+  "omedit": 134,
   "resim": 6
  }
 }
