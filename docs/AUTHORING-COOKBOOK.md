@@ -6,7 +6,8 @@ Quick-reference index of recurring authoring pitfalls, the one-line rule, and th
 
 | Symptom / Pitfall | One-Line Rule | Section / Tool |
 |---|---|---|
-| Contact, release, bounce, friction, rolling or rough impact | Use the contact library: a geometry port + `UnilateralStop1D` (+ MSL `Brake` on the port's `tangent`). No hand-written contact equations, latches or restart phases. | §12.1 |
+| Contact, release, bounce, friction, rolling or rough impact | Use the contact library: a geometry port + `UnilateralStop1D` or `CompliantStop1D` (+ MSL `Brake` on 2-D `tangent`, or built-in isotropic `mu` on `SphereSurfacePort`). No hand-written contact equations, latches or restart phases. | §12.1, §12.1b |
+| Curved 2-D tracks, 3-D bowls, V-grooves & STL visuals | Use `PlanarCurvePort` (`Line2D`/`Circle2D`/`CubicSpline2D`), `SphereSurfacePort` (`Plane3D`/`Paraboloid3D`/`CircularArcFlank3D`) or `CircularVGroovePort3D` + `ParaboloidView`/`CircularVGrooveView`/`TrackMeshView`/`SphereView` (`tools/track_meshes.py`). On compliant multi-feature joins, size `delta_max < gEntry << R`. | §12.1b |
 | Knobs the investigator will vary | Declare `parameter Real x(min=…, max=…, unit="…") = … "description"` at top level; `tools/param_panel.py` turns them into sliders. | §1 |
 | See, steer and explore the animation (LLM and investigator) | Launch with `tools/omedit-bridge/launch-omedit-1.28-dev.ps1 -Bridge`; `animation_open`, `animation_frame`, `animation_follow`, `animation_preview`, `animation_resimulate` (sollab-animation MCP, 3031). | §1 |
 | Build fails with "No viable alternative near token: <Type>" | A reserved word is used as a name (most often a component called `block`); rename it. `native_run` prints this hint. | §2 |
@@ -467,8 +468,47 @@ Composition tips: a force acting along a surface (a spring pushing a block up a 
 | Need | Route |
 |---|---|
 | Release, capture, bounce, sliding, rolling, rough impact, rope slack/re-tension | §12.1 contact library |
-| Soft bumper, or several supports on one rigid body (indeterminate split) | MSL `ElastoGap` on the port's `normal` flange (compliance chooses the split) |
+| Curved $C^2$ planar tracks, 3-D paraboloids, 3-D banked V-grooves, multi-feature compliant networks | §12.1b curved-track & 3-D contact library (`PlanarCurvePort`, `SphereSurfacePort`, `CircularVGroovePort3D`, `CompliantStop1D`) |
+| Soft bumper, or several supports on one rigid body (indeterminate split) | `CompliantStop1D` (with finite-face admission) or MSL `ElastoGap` on the port's `normal` flange |
 | Exact instantaneous jump to verify a result, simultaneous or overlapping impacts, rank-deficient contact sets | §12.2 exact route (`operating_point` → `plastic_projection` → `phase_transfer`; mech_sb as an independent oracle) |
+
+### 12.1b Curved tracks, grooves & 3-D sphere contact (`Sollab.Mechanics.Geometry` + `CompliantStop1D`)
+
+For general $C^2$ planar curved tracks, multi-feature track networks, and 3-D sphere-to-surface contact (stationary, spinning, or freely 6-DOF tumbling carriers), compose the replaceable-geometry ports with Sollab's standard 1-D normal laws (`UnilateralStop1D` or `CompliantStop1D`):
+
+| Component | Purpose & Geometry Families |
+|---|---|
+| `Sollab.Mechanics.PlanarCurvePort` | 2-D disk-on-$C^2$-curve port (`redeclare package Geom = G.Line2D \| G.Circle2D \| G.CubicSpline2D`). Standard `normal` + differentiable Frenet-Serret `tangent` (MSL `Brake` stick/slip compatible) + zero-crossing `available`. |
+| `Sollab.Mechanics.SphereSurfacePort` | 3-D `MultiBody` sphere-on-$C^2$-surface port (`redeclare package Geom = G.Plane3D \| G.Paraboloid3D \| G.CircularArcFlank3D`). Shares the exact same 1-D `normal` flange via Weingarten `der2`, plus built-in isotropic 2-D regularized Coulomb friction (`mu`, `vReg`) driven by `max(0, normal.f)`. |
+| `Sollab.Mechanics.CircularVGroovePort3D` | Pure-composition two-flank 3-D circular-arc V-groove port pairing outer (`radialSign=+1, side=-1`) and inner (`radialSign=-1, side=+1`) `CircularArcFlank3D` ports; exposes `outerNormal`/`innerNormal`, `outerAvailable`/`innerAvailable`, `zSeat = R/cos(alpha)`, and `heat`. |
+| `Sollab.Mechanics.CompliantStop1D` | Drop-in 1-D Kelvin-Voigt compliant sibling of `UnilateralStop1D` with finite-face free-side admission (`useAvailable`, `available`, `contactStart`, `blockedEntries`), exact clipped-damper heat `lossPower = (c*delta - N)*gapRate`, and exact boundary-transition energy ledger (`work + (storedEnergy - U0) + heat + exitEnergyLost == 0`). |
+
+**Minimal 3-D spinning paraboloid bowl with live physical–visual lockstep (zero rebuild on slider drag):**
+
+```modelica
+parameter Real aCurv(min = 0.25, max = 1.5) = 0.45 "x^2 bowl curvature";
+parameter Real bCurv(min = 0.25, max = 1.5) = 0.85 "y^2 bowl curvature";
+parameter SI.Length rimHeight(min = 0.35, max = 1.0) = 0.55 "Rim height";
+Sollab.Mechanics.SphereSurfacePort port(
+  redeclare package Geom = Sollab.Mechanics.Geometry.Paraboloid3D,
+  spec = Sollab.Mechanics.Geometry.Paraboloid3D.Spec(
+    a = aCurv, b = bCurv,
+    uMin = -sqrt(rimHeight/aCurv), uMax = sqrt(rimHeight/aCurv),
+    vMin = -sqrt(rimHeight/bCurv), vMax = sqrt(rimHeight/bCurv)),
+  R = R, mu = mu, vReg = 1e-3);
+Sollab.Mechanics.CompliantStop1D stop(c = 6e4, d = 60.0, useAvailable = true);
+Sollab.Visualizers.ParaboloidView bowlView(a = aCurv, b = bCurv, rimHeight = rimHeight) if animate;
+Sollab.Visualizers.SphereView sphereView(R = R) if animate;
+```
+
+**Authoring rules for curved-track & 3-D groove networks:**
+1. **Multi-feature compliant handoffs (`delta_max < gEntry << R`):** On a piecewise compliant track (e.g., `CubicSpline2D` joining `Circle2D` tangentially), a rolling body carries elastic compression $\delta \sim N/c$ (`0.2–2 mm`) across the join. Set `gEntry` above expected handoff compression and well below `R` (e.g. `gEntry = 5e-3` for `R = 0.08 m`) and check `blockedEntries == 0`. `CompliantStop1D` books `+0.5*c*gap^2` on compressed lip exits and `-0.5*c*gap^2` on armed compressed entries so smooth same-stiffness handoffs conserve energy to solver precision.
+2. **3-D sphere–sphere collisions without custom equations:** Connect MSL `MultiBody.Forces.LineForceWithMass(m = 0, animateLine = false, animateMass = false)` between the two sphere frames and attach MSL `Translational.Components.ElastoGap(s_rel0 = 2*R, c = ..., d = ..., n = 1)` across its `flange_a`/`flange_b`.
+3. **Fail-closed ambiguity & two-wall channels:** Split opposing groove walls into separate features (`CircularVGroovePort3D` or two opposite-`side` `PlanarCurvePort`s). Never rely on one port to resolve two simultaneously loaded opposing walls (`failOnAmbiguous = true` aborts cleanly on `AMBIGUOUS`/`DEGENERATE`/`UNRESOLVED` loaded queries).
+4. **Physical–visual lockstep & watertight STLs (`tools/track_meshes.py`):**
+   - `ParaboloidView` (`unit_paraboloid_bowl.stl` scaled `(sqrt(H/a), sqrt(H/b), H)`) and `CircularVGrooveView` (`unit_vgroove_ring.stl` scaled `(Rc, Rc, Rc*tan(alpha))`) are algebraically exact across ALL `(a, b, H)` and `(Rc, alpha)` — warm `-override` / `param_panel.py` sliders reshape physics and 3-D meshes together with zero rebuild.
+   - For custom `CubicSpline2D` tracks or open 3-D shells, generate deterministic derivative-bounded watertight STLs via `tools/track_meshes.py` (`extrude_planar_curve`, `thicken_parametric_surface`, `verify_watertight`) and render with `TrackMeshView` (2-D) or `SurfaceMeshView` (3-D) using portable `modelica://` URIs.
+   - Bind top-level tunable scalars into `Geom.Spec(...)` (never override a bound record field directly like `port.spec.a`). Worked showcase models: `experiments/curved-contact-v1c/CurvedContactV1C/{SplineRollerCoaster2D, SpinningParaboloidBowl3D, BankedCircularVGroove3D}.mo`.
 
 ### 12.2 Fallbacks and exact verification (older formulations)
 

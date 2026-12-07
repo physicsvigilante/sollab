@@ -7,3 +7,8 @@ BoxView
 SpringView
 DiskView
 ConicOrbitView
+TrackMeshView
+SurfaceMeshView
+ParaboloidView
+CircularVGrooveView
+SphereView

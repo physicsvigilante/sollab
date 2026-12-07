@@ -20,7 +20,7 @@ model CompliantStop1D
   SI.Power lossPower "Instantaneous normal damper dissipation rate (c*delta - N)*gapRate (>= 0, including clipped unloading)";
   SI.Energy heat(start = 0, fixed = true) "Accumulated normal damper heat dissipation (>= 0)";
   SI.Energy work(start = 0, fixed = true) "Work done by the normal contact force on the bodies (work + (storedEnergy - U0) + heat + exitEnergyLost == 0)";
-  discrete SI.Energy exitEnergyLost(start = 0, fixed = false) "Elastic energy lost when a compressed contact exits a physical opening (booked once per exit)";
+  discrete SI.Energy exitEnergyLost(start = 0, fixed = false) "Net elastic energy lost across availability transitions (+0.5*c*gap^2 on compressed exit, -0.5*c*gap^2 on armed compressed handoff entry)";
   Integer blockedEntries(start = 0) "Times the body entered the finite span from behind it (gap < -gEntry): no contact admitted";
   Boolean active "True when the finite surface is available and armed on its free side";
 protected
@@ -51,7 +51,10 @@ equation
       armed = avail and gap >= -gEntry;
       blockedEntries = if avail and not pre(avail) and gap < -gEntry then pre(blockedEntries) + 1 else pre(blockedEntries);
       exitEnergyLost = if not avail and pre(avail) and pre(armed) and gap < 0 then
-        pre(exitEnergyLost) + 0.5*c*gap*gap else pre(exitEnergyLost);
+        pre(exitEnergyLost) + 0.5*c*gap*gap
+      elseif avail and not pre(avail) and gap >= -gEntry and gap < 0 then
+        pre(exitEnergyLost) - 0.5*c*gap*gap
+      else pre(exitEnergyLost);
     end when;
   else
     armed = true;
