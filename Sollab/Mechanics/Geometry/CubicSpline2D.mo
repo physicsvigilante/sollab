@@ -48,15 +48,25 @@ package CubicSpline2D
     Integer nR = 0;
     Boolean resCub = true;
     Real qx, qy, dqx, dqy, ddqx, ddqy, spd;
+    Real mx, my, mNorm, ux, uy, p0, p1, p2;
   algorithm
     regular := true;
 
-    // Certified Bernstein convex-hull fast path: B'(t) lies inside the convex hull of (vx0..vx2, vy0..vy2),
-    // so if either velocity component is bounded strictly away from zero across all 3 hodograph control points,
-    // |B'(t)|/h > regTol holds provably over the entire continuous span [0, 1]!
-    if min(vx0, min(vx1, vx2)) > h*regTol or max(vx0, max(vx1, vx2)) < -h*regTol
-       or min(vy0, min(vy1, vy2)) > h*regTol or max(vy0, max(vy1, vy2)) < -h*regTol then
-      return;
+    // Certified Bernstein convex-hull separating-hyperplane check on hodograph B'(t):
+    // B'(t) lies inside conv{V0, V1, V2}, so if B'(t) . u > h*regTol at all 3 control points for unit u,
+    // |B'(t)|/h > regTol holds provably everywhere on [0, 1] (covers any span turning < 180 deg, e.g. quarter-circles).
+    mx := vx0 + vx1 + vx2;
+    my := vy0 + vy1 + vy2;
+    mNorm := sqrt(mx*mx + my*my);
+    if mNorm > 0.0 then
+      ux := mx/mNorm;
+      uy := my/mNorm;
+      p0 := vx0*ux + vy0*uy;
+      p1 := vx1*ux + vy1*uy;
+      p2 := vx2*ux + vy2*uy;
+      if min(p0, min(p1, p2)) > h*regTol then
+        return;
+      end if;
     end if;
 
     // Always test span endpoints t = 0 and t = 1

@@ -415,6 +415,22 @@ def suite_query_unit_tests() -> None:
         print("CHECK rc4_res=" + String(rc4_res) + "\\n");
         print("CHECK rc4_r1=" + String(rc4_r[1], significantDigits=15) + "\\n");
         print("CHECK rc4_r2=" + String(rc4_r[2], significantDigits=15) + "\\n");
+
+        // RC5: Astra final re-check cubic probes (endpoint cancellation, wide-interval distinct roots, 1e-200 underflow, steep convergence)
+        (rc5a_n, rc5a_r, rc5a_res) := Sollab.Mechanics.Geometry.Bernstein.solveCubicOnInterval(1.0, 1e-16, 0.0, -1.0, 1.0, 2.0);
+        (rc5b_n, rc5b_r, rc5b_res) := Sollab.Mechanics.Geometry.Bernstein.solveCubicOnInterval(0.0, 1.0, 0.0, -1.0, -1e14, 1e14);
+        (rc5c_n, rc5c_r, rc5c_res) := Sollab.Mechanics.Geometry.Bernstein.solveCubicOnInterval(1e-200, 0.0, -3e-200, 1e-200, -2.0, 2.0);
+        (rc5d_n, rc5d_r, rc5d_res) := Sollab.Mechanics.Geometry.Bernstein.solveCubicOnInterval(1.0, 0.0, 0.0, -1e-24, 0.0, 1.0);
+        print("CHECK rc5a_res=" + String(rc5a_res) + "\\n");
+        print("CHECK rc5b_n=" + String(rc5b_n) + "\\n");
+        print("CHECK rc5b_res=" + String(rc5b_res) + "\\n");
+        print("CHECK rc5b_r1=" + String(rc5b_r[1], significantDigits=15) + "\\n");
+        print("CHECK rc5b_r2=" + String(rc5b_r[2], significantDigits=15) + "\\n");
+        print("CHECK rc5c_n=" + String(rc5c_n) + "\\n");
+        print("CHECK rc5c_res=" + String(rc5c_res) + "\\n");
+        print("CHECK rc5d_n=" + String(rc5d_n) + "\\n");
+        print("CHECK rc5d_res=" + String(rc5d_res) + "\\n");
+        print("CHECK rc5d_x=" + String(rc5d_r[1], significantDigits=15) + "\\n");
     """)
     rc, out, err, dt = run_mos(mos)
     if rc != 0:
@@ -499,7 +515,13 @@ def suite_query_unit_tests() -> None:
 
     rc4_roots = [float(kv["rc4_r1"]), float(kv["rc4_r2"])]
     assert kv["rc4_res"] == "false" and int(kv["rc4_n"]) >= 2 and any(abs(x - 0.8) < 1e-12 for x in rc4_roots), kv
-    print(f"  [PASS] RC4 (BFS quintic 1000(t-0.5)^2(t-0.8)): found simple crossing 0.8 (roots={rc4_roots}) with resolved=false [elapsed {dt:.1f}s]")
+    print(f"  [PASS] RC4 (BFS quintic 1000(t-0.5)^2(t-0.8)): found simple crossing 0.8 (roots={rc4_roots}) with resolved=false")
+
+    assert kv["rc5a_res"] == "false", kv
+    assert int(kv["rc5b_n"]) == 2 and kv["rc5b_res"] == "true" and abs(float(kv["rc5b_r1"]) + 1.0) < 1e-12 and abs(float(kv["rc5b_r2"]) - 1.0) < 1e-12, kv
+    assert int(kv["rc5c_n"]) == 3 and kv["rc5c_res"] == "true", kv
+    assert int(kv["rc5d_n"]) == 1 and kv["rc5d_res"] == "true" and abs(float(kv["rc5d_x"]) - 1e-8) < 1e-20, kv
+    print(f"  [PASS] RC5 (cubic edge certification): endpoint-cancel unresolved; [-1e14,1e14] -> (-1,+1); 1e-200 -> 3 roots; x^3-1e-24 -> {float(kv['rc5d_x']):.15e} [elapsed {dt:.1f}s]")
 
 
 def suite_dae_and_redeclare_gate() -> None:
