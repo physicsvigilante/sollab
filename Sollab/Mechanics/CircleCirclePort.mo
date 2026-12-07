@@ -27,11 +27,11 @@ model CircleCirclePort "Contact geometry between a circle (or circular arc) carr
 protected
   Real sigma = if inside then -1 else 1;
   SI.Length Reff = Ra + sigma*Rb "Centre distance at contact";
-  SI.Position dx = disk.x - circle.x;
-  SI.Position dy = disk.y - circle.y;
-  SI.Length r = sqrt(dx^2 + dy^2);
-  Real ex = dx/r "Unit vector from circle centre to disk centre";
-  Real ey = dy/r;
+  // Coordinate differences written out, not as intermediate dx, dy: with those, OMC's default backend reports contact graphs
+  // with two or more independent loops as structurally singular (Pantelides; multi-ball contact, 2026-12-07).
+  SI.Length r = sqrt((disk.x - circle.x)^2 + (disk.y - circle.y)^2);
+  Real ex = (disk.x - circle.x)/r "Unit vector from circle centre to disk centre";
+  Real ey = (disk.y - circle.y)/r;
   SI.Length ra = Ra*r/Reff "Lever arm of the contact point from the circle centre (Ra at contact)";
   SI.Length rb = Rb*r/Reff "Lever arm from the disk centre (Rb at contact); ra + sigma*rb = r, so both bodies share one contact point";
   // Full circle: one native ring (cheap to compile). A finite arc: 12 chords. One literal shapeType each: an if-expression on the

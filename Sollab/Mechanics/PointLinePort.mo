@@ -18,8 +18,8 @@ model PointLinePort "Contact geometry between a point and a line carried by a fr
   SI.Velocity normalSpeed = der(gap);
   Modelica.Blocks.Interfaces.BooleanOutput onSurface = tangent.s >= sMin and tangent.s <= sMax "Point lies over the finite surface: connect to the law's available input";
 protected
-  SI.Position dx = point.x - line.x;
-  SI.Position dy = point.y - line.y;
+  // Coordinate differences written out, not as intermediate dx, dy: with those, OMC's default backend reports contact graphs
+  // with two or more independent loops as structurally singular (Pantelides; multi-ball contact, 2026-12-07).
   Real nx = -sin(line.phi);
   Real ny = cos(line.phi);
   parameter SI.Length s0 = if sMin > -Modelica.Constants.inf then sMin elseif sMax < Modelica.Constants.inf then sMax - drawLength else -drawLength/2;
@@ -30,16 +30,16 @@ protected
 initial equation
   assert(gap >= -1e-10, "PointLinePort starts behind line: check pose and outward normal");
 equation
-  gap = nx*dx + ny*dy;
+  gap = nx*(point.x - line.x) + ny*(point.y - line.y);
   datum.s = 0;
   normal.s = gap;
-  tangent.s = ny*dx - nx*dy;
+  tangent.s = ny*(point.x - line.x) - nx*(point.y - line.y);
   point.fx = -(normal.f*nx + tangent.f*ny);
   point.fy = -(normal.f*ny - tangent.f*nx);
   point.t = 0;
   line.fx = -point.fx;
   line.fy = -point.fy;
-  line.t = dx*line.fy - dy*line.fx;
+  line.t = (point.x - line.x)*line.fy - (point.y - line.y)*line.fx;
   annotation (Icon(graphics = {
     Line(points = {{-90, -40}, {90, -40}}, thickness = 1),
     Ellipse(extent = {{-10, -20}, {10, -40}}, fillColor = {0, 0, 0}, fillPattern = FillPattern.Solid),

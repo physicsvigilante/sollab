@@ -135,6 +135,60 @@ package ContactCircle "CircleCirclePort qualification: internal rolling on a rec
     connect(law.fn, brake.f_normalized);
     annotation(experiment(StopTime = 0.6, Interval = 1e-4, Tolerance = 1e-10));
   end DiscImpact;
+  model BallsInHoop "Three free balls inside a free hoop, every pair able to collide: closed contact loops (cycle rank 3)"
+    parameter SI.Radius R = 1.5 "Hoop inner radius";
+    parameter SI.Radius r = 0.2 "Ball radius";
+    parameter SI.Mass M = 3;
+    parameter SI.Mass m = 1;
+    parameter Real e = 1;
+    parameter SI.Time tau = 1e-5;
+    inner PM.PlanarWorld planarWorld(constantGravity = {0, 0}, enableAnimation = false);
+    PM.Parts.Body hoop(m = M, I = M*R^2, r(start = {0, 0}, each fixed = true), v(start = {0, 0}, each fixed = true),
+      phi(start = 0, fixed = true), w(start = 0, fixed = true), animate = false);
+    PM.Parts.Body b1(m = m, I = 0.4*m*r^2, r(start = {0.6687, 0.2069}, each fixed = true), v(start = {0.8776, 0.4794}, each fixed = true),
+      phi(start = 0, fixed = true), w(start = 0, fixed = true), animate = false);
+    PM.Parts.Body b2(m = m, I = 0.4*m*r^2, r(start = {-0.5135, 0.4757}, each fixed = true), v(start = {-0.0292, 0.9996}, each fixed = true),
+      phi(start = 0, fixed = true), w(start = 0, fixed = true), animate = false);
+    PM.Parts.Body b3(m = m, I = 0.4*m*r^2, r(start = {-0.1552, -0.6826}, each fixed = true), v(start = {-0.9041, 0.4274}, each fixed = true),
+      phi(start = 0, fixed = true), w(start = 0, fixed = true), animate = false);
+    SM.CircleCirclePort w1(Ra = R, Rb = r, inside = true, animate = false);
+    SM.UnilateralStop1D lw1(e = e, tau = tau);
+    SM.CircleCirclePort w2(Ra = R, Rb = r, inside = true, animate = false);
+    SM.UnilateralStop1D lw2(e = e, tau = tau);
+    SM.CircleCirclePort w3(Ra = R, Rb = r, inside = true, animate = false);
+    SM.UnilateralStop1D lw3(e = e, tau = tau);
+    SM.CircleCirclePort p12(Ra = r, Rb = r, inside = false, animate = false);
+    SM.UnilateralStop1D lp12(e = e, tau = tau);
+    SM.CircleCirclePort p13(Ra = r, Rb = r, inside = false, animate = false);
+    SM.UnilateralStop1D lp13(e = e, tau = tau);
+    SM.CircleCirclePort p23(Ra = r, Rb = r, inside = false, animate = false);
+    SM.UnilateralStop1D lp23(e = e, tau = tau);
+    Real P[2] = M*hoop.v + m*(b1.v + b2.v + b3.v);
+    Real Lz = M*(hoop.r[1]*hoop.v[2] - hoop.r[2]*hoop.v[1]) + M*R^2*hoop.w + m*(b1.r[1]*b1.v[2] - b1.r[2]*b1.v[1] + b2.r[1]*b2.v[2] - b2.r[2]*b2.v[1] + b3.r[1]*b3.v[2] - b3.r[2]*b3.v[1]) + 0.4*m*r^2*(b1.w + b2.w + b3.w);
+    SI.Energy K = 0.5*M*hoop.v*hoop.v + 0.5*M*R^2*hoop.w^2 + 0.5*m*(b1.v*b1.v + b2.v*b2.v + b3.v*b3.v) + 0.2*m*r^2*(b1.w^2 + b2.w^2 + b3.w^2);
+    Integer wallHits = lw1.nImpacts + lw2.nImpacts + lw3.nImpacts;
+    Integer pairHits = lp12.nImpacts + lp13.nImpacts + lp23.nImpacts;
+  equation
+    connect(hoop.frame_a, w1.circle);
+    connect(b1.frame_a, w1.disk);
+    connect(w1.normal, lw1.flange);
+    connect(hoop.frame_a, w2.circle);
+    connect(b2.frame_a, w2.disk);
+    connect(w2.normal, lw2.flange);
+    connect(hoop.frame_a, w3.circle);
+    connect(b3.frame_a, w3.disk);
+    connect(w3.normal, lw3.flange);
+    connect(b1.frame_a, p12.circle);
+    connect(b2.frame_a, p12.disk);
+    connect(p12.normal, lp12.flange);
+    connect(b1.frame_a, p13.circle);
+    connect(b3.frame_a, p13.disk);
+    connect(p13.normal, lp13.flange);
+    connect(b2.frame_a, p23.circle);
+    connect(b3.frame_a, p23.disk);
+    connect(p23.normal, lp23.flange);
+    annotation(experiment(StopTime = 8, Interval = 1e-3, Tolerance = 1e-10));
+  end BallsInHoop;
   model Drawing "Visual export check: a full-circle CircleCirclePort and a PointCirclePort, both drawn"
     inner PM.PlanarWorld planarWorld(constantGravity = {0, -9.81}, enableAnimation = false);
     PM.Parts.Fixed ground;

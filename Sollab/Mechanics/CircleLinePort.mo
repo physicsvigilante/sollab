@@ -21,11 +21,11 @@ model CircleLinePort "Contact geometry between a circle (disk, wheel) and a line
   SI.Velocity normalSpeed = der(gap);
   Modelica.Blocks.Interfaces.BooleanOutput onSurface = sc >= sMin and sc <= sMax "Disk centre lies over the finite surface: connect to the law's available input";
 protected
-  SI.Position dx = disk.x - line.x;
-  SI.Position dy = disk.y - line.y;
+  // Coordinate differences written out, not as intermediate dx, dy: with those, OMC's default backend reports contact graphs
+  // with two or more independent loops as structurally singular (Pantelides; multi-ball contact, 2026-12-07).
   Real tx = cos(line.phi);
   Real ty = sin(line.phi);
-  SI.Position sc = tx*dx + ty*dy "Centre position along the line";
+  SI.Position sc = tx*(disk.x - line.x) + ty*(disk.y - line.y) "Centre position along the line";
   parameter SI.Length s0 = if sMin > -Modelica.Constants.inf then sMin elseif sMax < Modelica.Constants.inf then sMax - drawLength else -drawLength/2;
   parameter SI.Length s1 = if sMax < Modelica.Constants.inf then sMax else s0 + drawLength;
   Shape surface(shapeType = "box", r = {line.x + s0*tx + drawThickness/2*ty, line.y + s0*ty - drawThickness/2*tx, 0},
@@ -38,7 +38,7 @@ protected
 initial equation
   assert(gap >= -1e-10, "CircleLinePort starts penetrating: check pose, R and outward normal");
 equation
-  gap = -ty*dx + tx*dy - R;
+  gap = -ty*(disk.x - line.x) + tx*(disk.y - line.y) - R;
   normal.s = gap;
   // Rolling coordinate (mech_sb planar_contact_kinematics): its rate is the material slip at the contact point,
   // also on a moving, turning line

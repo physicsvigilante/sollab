@@ -9,6 +9,9 @@
    Brake) run alongside.
 3. DiscImpact (outside and inside, one binary): rough oblique impacts of free spinning disks (Stronge,
    frictionInImpact): momentum, angular momentum, passivity and energy closure.
+4. BallsInHoop: three free balls in a free hoop, every pair able to collide (closed contact loops, which OMC's
+   default backend rejected as structurally singular before the ports wrote their coordinate differences out):
+   builds, both wall and pair impacts occur, momentum, angular momentum and energy (e = 1) are conserved.
 
 Usage: python experiments/contact-circle/verify.py [out_dir]
 """
@@ -140,11 +143,24 @@ def drawing(out):
     print(f"  present in the visual export: {sorted(want)}")
 
 
+def loops(out):
+    nb = build_models(["ContactCircle.BallsInHoop"], [MO], out=out / "loops", stop=8, intervals=8000, tol=1e-10)
+    print("\n5. BallsInHoop (closed contact loops: 3 hoop contacts + 3 pair contacts, elastic)")
+    r = nb.run("loops", observables=("K", "P[1]", "P[2]", "Lz", "wallHits", "pairHits"))
+    walls, pairs = int(r.data["wallHits"][-1]), int(r.data["pairHits"][-1])
+    print(f"  {walls} hoop impacts, {pairs} ball-ball impacts")
+    assert walls >= 5 and pairs >= 1, "both hoop and ball-ball impacts must occur"
+    close("linear momentum", np.r_[r.data["P[1]"] - r.data["P[1]"][0], r.data["P[2]"] - r.data["P[2]"][0]], 0.0, 1e-9)
+    close("angular momentum", r.data["Lz"] - r.data["Lz"][0], 0.0, 1e-9)
+    close("kinetic energy after the impacts (e = 1)", r.data["K"][-1], r.data["K"][0], 1e-6)
+
+
 def main(out):
     drawing(out)
     recess(out)
     spinup(out)
     impacts(out)
+    loops(out)
     print("\nALL CIRCLE-CIRCLE CONTACT BENCHMARKS PASSED.")
 
 

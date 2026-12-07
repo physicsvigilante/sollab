@@ -18,11 +18,11 @@ model PointCirclePort "Contact geometry between a point and a circle carried by 
   SI.Position slip(start = 0, fixed = true) "Accumulated tangential slip";
 protected
   Real sigma = if inside then -1 else 1;
-  SI.Position dx = point.x - circle.x;
-  SI.Position dy = point.y - circle.y;
-  SI.Length r = sqrt(dx^2 + dy^2);
-  Real ex = dx/r "Radial unit vector";
-  Real ey = dy/r;
+  // Coordinate differences written out, not as intermediate dx, dy: with those, OMC's default backend reports contact graphs
+  // with two or more independent loops as structurally singular (Pantelides; multi-ball contact, 2026-12-07).
+  SI.Length r = sqrt((point.x - circle.x)^2 + (point.y - circle.y)^2);
+  Real ex = (point.x - circle.x)/r "Radial unit vector";
+  Real ey = (point.y - circle.y)/r;
   // One literal shapeType: an if-expression on the non-evaluated inside would be dropped from the visual export
   Shape disc(shapeType = "pipecylinder", r = {circle.x, circle.y, -drawDepth/2},
     lengthDirection = {0, 0, 1}, widthDirection = {1, 0, 0}, length = drawDepth,
