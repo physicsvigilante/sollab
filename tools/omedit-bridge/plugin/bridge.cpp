@@ -477,14 +477,18 @@ private:
     if (!f.angle.isEmpty()) {
       double a = 0;
       if (!followValue(s, f.angle, &a, why)) return false;
-      *q = QQuaternion::fromAxisAndAngle(f.axis, float(a*180/M_PI));
+      *q = QQuaternion::fromAxisAndAngle(f.axis, float(std::remainder(a, 2*M_PI)*180/M_PI));  // reduce in double first
     }
     return true;
   }
+  // Same centre and orientation. The distance is not compared: the follow never sets it, so a zoom needs no recapture.
+  // Orientation by sign-invariant quaternion distance, exact 0 for identical poses (1 - |dot| cancels catastrophically
+  // in float32 and failed on ~20% of identical cameras, Neon H1).
   static bool sameCamera(const CameraState &a, const CameraState &b)
   {
-    return (a.center - b.center).lengthSquared() <= 1e-12f*(1 + b.distance*b.distance) && std::abs(a.distance - b.distance) <= 1e-6f*b.distance &&
-           1 - std::abs(QQuaternion::dotProduct(a.orientation.normalized(), b.orientation.normalized())) <= 1e-9f;
+    const QQuaternion qa = a.orientation.normalized(), qb = b.orientation.normalized();
+    return (a.center - b.center).lengthSquared() <= 1e-12f*(1 + b.distance*b.distance) &&
+           qMin((qa - qb).lengthSquared(), (qa + qb).lengthSquared()) <= 1e-10f;
   }
   // Attach the camera to the target frame: centre = p + q(rRel), orientation = q * qRel, the distance stays the user's.
   // A camera the follow did not set (mouse orbit, pan or zoom; animation_camera) is recaptured relative to the target's
@@ -499,7 +503,11 @@ private:
     QQuaternion q;
     QString why;
     if (!v) return;
-    if (!followTarget(s, &p, &q, &why)) { f.error = why; return; }  // reported by state; camera stays
+    if (!followTarget(s, &p, &q, &why)) {  // reported by state; camera stays
+      f.error = why;
+      f.haveLast = false;  // on re-resolution resume rRel/qRel; never recapture against a stale pose (Neon M1)
+      return;
+    }
     f.error.clear();
     CameraState c = cameraOf(v);
     if (!f.captured || (f.haveLast && !sameCamera(c, f.lastCam))) {
@@ -509,6 +517,7 @@ private:
       f.qRel = (rq.inverted()*c.orientation).normalized();
       f.captured = true;
     }
+    f.offset = q.rotatedVector(f.rRel);  // current world offset, reported by state and used by rebuild restores
     CameraState want = c;
     want.center = p + q.rotatedVector(f.rRel);
     want.orientation = (q*f.qRel).normalized();
@@ -817,6 +826,7 @@ private:
     const CameraState cam = cameraOf(q);
     arm(win(w));
     QPointer<QObject> oldScene = win(w).sentinel;
+    applyFollow(w);  // capture a pending user move against the pre-reload pose
     win(w).bridgeReload = true;
     win(w).rebuildPending = false;
     const double t0 = nowMs();
@@ -851,6 +861,7 @@ private:
     s.sentinel = nullptr;
     arm(s);
     s.lastRebuild = QJsonObject{{"generation", s.generation}, {"source", "bridge"}, {"open_ms", tOpen}};
+    s.follow.haveLast = false;  // the camera reset or restored by the reload is not a user move (Neon M1)
     applyFollow(wp);
     QJsonObject o = stateOf(wp);
     o["reload_ms"] = nowMs() - t0;
@@ -886,6 +897,9 @@ private:
       return err("offset needs 3 finite numbers");
     // Co-rotating frame: the object's node rotation (rotate), or an angle variable about an axis (default z).
     f.rotate = a.value("rotate").toBool(false);
+    if (a.contains("angle") && (!a.value("angle").isString() || a.value("angle").toString().isEmpty()))
+      return err("angle needs the name of a result variable (rad)");
+    if (a.contains("axis") && !a.contains("angle")) return err("axis applies only with angle");
     f.angle = a.value("angle").toString();
     if (f.rotate && f.kind != 1) return err("rotate needs an object (for point variables give \"angle\")");
     if (f.rotate && !f.angle.isEmpty()) return err("give either rotate or angle, not both");
@@ -1005,6 +1019,7 @@ private:
       st.distance = float(qMax(1e-6, st.distance / f));
       setCamera(q, st);
     }
+    applyFollow(w);  // recapture a move while following, so the reply's follow.offset is current (Neon H2)
     win(w).cam = cameraOf(q);
     return stateOf(w);
   }

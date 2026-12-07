@@ -590,8 +590,35 @@ def suite():
     e2 = anim_err("animation_follow", className=CLS, variables=body[:2], angle="noSuchAngle")
     e3 = anim_err("animation_follow", className=CLS, variables=body[:2], angle="body21.phi", axis=[0, 0, 0])
     st = anim("animation_state", className=CLS)
+    e4 = anim_err("animation_follow", className=CLS, variables=body[:2], angle="")
+    e5 = anim_err("animation_follow", className=CLS, variables=body[:2], angle=45)
+    e6 = anim_err("animation_follow", className=CLS, variables=body[:2], axis=[0, 1, 0])
+    st = anim("animation_state", className=CLS)
     check("co-rotating: invalid requests are errors and leave the current follow in force",
-          all(e is not None for e in (e1, e2, e3)) and st["follow"].get("angle") == "body21.phi", errors=[e1, e2, e3])
+          all(e is not None for e in (e1, e2, e3, e4, e5, e6)) and st["follow"].get("angle") == "body21.phi",
+          errors=[e1, e2, e3, e4, e5, e6])
+    # Neon camera review H1: an untouched camera is never recaptured, so seeks return the identical camera, and a zoom
+    # (distance only) neither moves nor turns the view.
+    anim("animation_follow", className=CLS, variables=body[:2], angle="body21.phi", offset=[1.5, -0.8, 0])
+    ref = anim("animation_control", className=CLS, time=0.7)["camera"]
+    for k in range(200):
+        anim("animation_control", className=CLS, time=0.05 + 0.0123*k)
+    back = anim("animation_control", className=CLS, time=0.7)["camera"]
+    z = anim("animation_camera", className=CLS, zoom=2)["camera"]
+    check("co-rotating: 200 seeks return the bit-identical camera; a zoom changes only the distance (no recapture)",
+          back["center"] == ref["center"] and back["orientation"] == ref["orientation"]
+          and z["center"] == ref["center"] and z["orientation"] == ref["orientation"] and abs(z["distance"] - ref["distance"]/2) < 1e-6*ref["distance"],
+          ref=ref, back=back, zoomed=z)
+    anim("animation_camera", className=CLS, zoom=0.5)
+    # Neon H2: the reported follow.offset is the current world offset (it turns with the body and includes a pan).
+    def reported_offset_error(state):
+        x, y, _ = point_in_result(path, body, state["time"])
+        actual = [state["camera"]["center"][0] - x, state["camera"]["center"][1] - y, state["camera"]["center"][2]]
+        return max(abs(a - b) for a, b in zip(actual, state["follow"]["offset"]))
+    o_turned = reported_offset_error(anim("animation_control", className=CLS, time=1.9))
+    o_panned = reported_offset_error(anim("animation_camera", className=CLS, pan=[80, -40]))
+    check("follow.offset reports the current world offset (after the body turns, and in the reply to a pan)",
+          o_turned < 1e-4 and o_panned < 1e-4, turned=o_turned, panned=o_panned)
     anim("animation_follow", className=CLS, stop=True)
 
     # --- structural parameter (panel's generic rebuild) -------------------------------------------------------------------
@@ -602,7 +629,11 @@ def suite():
     found = panel.structural_parameters("StructuralBalls", panel.top_level("StructuralBalls", True))
     anim("animation_control", className="StructuralBalls", time=1.1, play=False)
     anim("animation_follow", className="StructuralBalls", variables=["com[1]", "com[2]"])
-    cam0 = anim("animation_state", className="StructuralBalls")["camera"]
+    anim("animation_camera", className="StructuralBalls", pan=[60, -30])  # a user pan must survive the rebuild (Neon H2)
+    st0 = anim("animation_state", className="StructuralBalls")
+    cam0 = st0["camera"]
+    com0 = point_in_result(st0["path"], ["com[1]", "com[2]"], 1.1)
+    pan0 = [cam0["center"][0] - com0[0], cam0["center"][1] - com0[1]]
     src0 = om("getSourceCode", className="StructuralBalls")
     refused = []
     for bad in (0, 5, 2.5, float("nan")):
@@ -626,6 +657,10 @@ def suite():
           and not differs(st["camera"]["orientation"] + [st["camera"]["distance"]], cam0["orientation"] + [cam0["distance"]], 1e-6),
           found=found, objects=st.get("objects"), time=st.get("time"), follow=st.get("follow"), speed=sp)
     check("structural rebuild restores hidden objects", st["hiddenObjects"] == ["ball[1]"], hidden=st["hiddenObjects"])
+    com1 = point_in_result(st["path"], ["com[1]", "com[2]"], st["time"])
+    ek = max(abs(st["camera"]["center"][0] - com1[0] - pan0[0]), abs(st["camera"]["center"][1] - com1[1] - pan0[1]))
+    check("structural rebuild keeps a user pan while following (offset from the target unchanged)", ek < 1e-4 and abs(pan0[0]) + abs(pan0[1]) > 0.01,
+          err=ek, pan=pan0)
     anim("animation_close", className="StructuralBalls")
 
     # --- HTTP framing (Neon review #7) ----------------------------------------------------------------------------------

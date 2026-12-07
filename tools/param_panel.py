@@ -119,6 +119,14 @@ def structural_parameters(model, editable):
             for m, kind, name, low, high in _structural_matches(call("getSourceCode", className=model)) if name not in editable}
 
 
+def set_enabled(widget, on):
+    """Enable or disable a tk or ttk widget; ttk state flags keep a read-only combobox read-only."""
+    if isinstance(widget, ttk.Widget):
+        widget.state(["!disabled"] if on else ["disabled"])
+    else:
+        widget.config(state="normal" if on else "disabled")
+
+
 def _restore_view(model, state, new_stop):
     """Best-effort: camera, time and play state, hidden objects and follow as they were before a rebuild."""
     camera = state["camera"]
@@ -402,6 +410,7 @@ def main():
             status.set("Cached: press a slider to build its solutions at the current baseline, then drag.")
 
     targets = {}
+    followed = {"choice": None}  # target of the frame last applied, so switching frames on it keeps the framing
     frame_kind = tk.StringVar(value="stationary")
     zoom_level = tk.DoubleVar(value=0)
     applied_zoom = 0.0
@@ -410,7 +419,7 @@ def main():
     def update_zoom(_value=None):
         nonlocal zoom_busy
         level = zoom_level.get()
-        if zoom_busy or level == applied_zoom:
+        if rebuilding or zoom_busy or level == applied_zoom:  # no animation window during a structural rebuild
             return
         zoom_busy = True
         factor = 2 ** (level - applied_zoom)
@@ -429,6 +438,8 @@ def main():
     def on_camera(_event=None):
         """Apply the reference frame: stationary, or translating / co-rotating with the chosen target (kept when the
         frame changes)."""
+        if rebuilding:  # no animation window during a structural rebuild
+            return
         kind, choice = frame_kind.get(), camera.get()
         if kind != "stationary" and choice not in targets:
             refresh_camera_choices()
@@ -436,13 +447,19 @@ def main():
             args, label = dict(stop=True), "stationary" if kind == "stationary" else "stationary (choose a target)"
         else:
             translating, rotating = targets[choice]
-            args = rotating if kind == "co-rotating" and rotating else translating
+            args = dict(rotating if kind == "co-rotating" and rotating else translating)
+            if followed.get("choice") == choice:  # same target, other frame: keep the current framing (pan)
+                args["keepOffset"] = True
             label = f"{kind if args is rotating else 'translating'} with {choice}"
             if kind == "co-rotating" and not rotating:
                 label += " (a point has no rotation)"
 
         def done(result):
-            status.set(f"Camera: {label}" if not isinstance(result, Exception) else f"Camera follow failed: {result}")
+            if isinstance(result, Exception):
+                status.set(f"Camera follow failed: {result}")
+                return
+            followed["choice"] = None if args.get("stop") else choice
+            status.set(f"Camera: {label}")
         submit(lambda: call("animation_follow", _url=BRIDGE, className=model, **args), done)
 
     def refresh_camera_choices():
@@ -520,15 +537,20 @@ def main():
         cam.grid(row=row, column=0, columnspan=2, sticky="w", pady=(6, 0))
         ttk.Label(cam, text="Frame").pack(side="left")
         for text, value in (("Stationary", "stationary"), ("Translating", "translating"), ("Co-rotating", "co-rotating")):
-            ttk.Radiobutton(cam, text=text, value=value, variable=frame_kind, command=on_camera).pack(side="left", padx=(6, 0))
+            radio = ttk.Radiobutton(cam, text=text, value=value, variable=frame_kind, command=on_camera)
+            radio.pack(side="left", padx=(6, 0))
+            locked.append(radio)
         ttk.Label(cam, text="  with").pack(side="left")
         camera_box = ttk.Combobox(cam, textvariable=camera, values=[], state="readonly", width=30,
                                   postcommand=refresh_camera_choices)
         camera_box.pack(side="left", padx=(6, 0))
+        locked.append(camera_box)
         camera_box.bind("<<ComboboxSelected>>", lambda _e: (frame_kind.get() != "stationary" or frame_kind.set("translating"), on_camera()))
         ttk.Label(cam, text="Zoom").pack(side="left", padx=(12, 4))
-        ttk.Scale(cam, from_=-2, to=2, variable=zoom_level, command=update_zoom,
-                  orient="horizontal", length=160).pack(side="left")
+        zoom_scale = ttk.Scale(cam, from_=-2, to=2, variable=zoom_level, command=update_zoom,
+                               orient="horizontal", length=160)
+        zoom_scale.pack(side="left")
+        locked.append(zoom_scale)
         row += 1
         apply_button.grid(row=row, column=0, columnspan=2, sticky="ew", pady=(10, 4))
         ttk.Label(frame, textvariable=status, wraplength=480).grid(row=row + 1, column=0, columnspan=2, sticky="w")
@@ -546,7 +568,7 @@ def main():
         rebuilding = True
         preview["want"] = None
         for widget in (*locked, apply_button):
-            widget.config(state="disabled")
+            set_enabled(widget, False)
         status.set(f"Rebuilding with {name} = {value:g} and restoring the animation…")
 
         def done(result):
@@ -567,7 +589,7 @@ def main():
             finally:
                 rebuilding = False
                 for widget in (*locked, apply_button):
-                    widget.config(state="normal")
+                    set_enabled(widget, True)
         overrides = dict(applied)
         submit(lambda: rebuild(model, name, value, overrides), done)
 
