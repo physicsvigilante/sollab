@@ -1,4 +1,4 @@
-# Bridge qualification 2026-12-07 16:09:46: 93/93 passed
+# Bridge qualification 2026-12-07 16:31:14: 93/93 passed
 
 | Check | Result |
 |---|---|
@@ -100,66 +100,66 @@
 
 ```json
 {
- "simulate_s": 13.49,
- "open_ms": 20.320400000000518,
+ "simulate_s": 33.79,
+ "open_ms": 49.92609999999695,
  "frame_grab_ms": [
-  6.44,
-  6.7,
-  5.39,
-  5.67,
-  5.71
+  7.05,
+  5.26,
+  5.79,
+  5.84,
+  7.4
  ],
  "frame_png_ms": [
-  14.88,
-  14.32,
-  14.04,
-  15.4,
-  14.8
+  26.81,
+  20.92,
+  24.58,
+  21.36,
+  20.67
  ],
  "resimulate": [
   {
-   "resimulate_s": 1.57,
-   "reload_s": 0.063,
+   "resimulate_s": 4.382,
+   "reload_s": 0.102,
    "reloadedBy": "bridge"
   },
   {
-   "resimulate_s": 1.619,
-   "reload_s": 0.048,
+   "resimulate_s": 3.411,
+   "reload_s": 0.056,
    "reloadedBy": "bridge"
   },
   {
-   "resimulate_s": 1.508,
-   "reload_s": 0.071,
+   "resimulate_s": 3.155,
+   "reload_s": 0.105,
    "reloadedBy": "bridge"
   }
  ],
  "native_reload_restore": {
   "generation": 2,
-  "restore_ms": 1.0531000000046333,
+  "restore_ms": 3.356500000008964,
   "restoredHidden": 2,
   "restoredPlaying": false,
   "restoredTime": 0.8,
   "source": "omedit"
  },
- "cases_3_s": 2.28,
+ "cases_3_s": 4.34,
  "case_switch_s": [
-  0.085,
-  0.061,
-  0.047,
-  0.05
+  0.102,
+  0.043,
+  0.041,
+  0.045
  ],
- "preview_with_frame_s": 1.063,
+ "preview_with_frame_s": 1.874,
  "preview_timings": {
-  "prepare_s": 0.0166,
-  "simulate_s": 0.9463,
-  "reload_s": 0.0407,
-  "frame_s": 0.0319,
-  "total_s": 1.037
+  "prepare_s": 0.0386,
+  "simulate_s": 1.7351,
+  "reload_s": 0.0563,
+  "frame_s": 0.0373,
+  "total_s": 1.8697
  },
- "structural_rebuild_s": 3.94,
+ "structural_rebuild_s": 7.11,
  "concurrency_counts": {
-  "bridge": 295,
-  "omedit": 138,
+  "bridge": 269,
+  "omedit": 128,
   "resim": 6
  }
 }
