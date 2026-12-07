@@ -36,7 +36,7 @@ protected
   Shape spoke(shapeType = "box", r = {disk.x, disk.y, drawDepth/2}, lengthDirection = {cos(disk.phi), sin(disk.phi), 0},
     widthDirection = {-sin(disk.phi), cos(disk.phi), 0}, length = R, width = R/8, height = 0.01, color = {240, 240, 240}) if animate and drawDisk;
 initial equation
-  assert(gap >= -1e-10, "CircleLinePort starts penetrating: check pose, R and outward normal");
+  assert(gap >= -1e-10 or not onSurface, "CircleLinePort starts penetrating (over the surface): check pose, R and outward normal");
 equation
   gap = -ty*(disk.x - line.x) + tx*(disk.y - line.y) - R;
   normal.s = gap;

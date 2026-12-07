@@ -28,7 +28,7 @@ protected
     lengthDirection = {ny, -nx, 0}, widthDirection = {nx, ny, 0}, length = s1 - s0, width = drawThickness,
     height = drawDepth, color = color) if animate;
 initial equation
-  assert(gap >= -1e-10, "PointLinePort starts behind line: check pose and outward normal");
+  assert(gap >= -1e-10 or not onSurface, "PointLinePort starts behind line (over its span): check pose and outward normal");
 equation
   gap = nx*(point.x - line.x) + ny*(point.y - line.y);
   datum.s = 0;

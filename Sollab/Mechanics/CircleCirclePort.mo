@@ -8,6 +8,7 @@ model CircleCirclePort "Contact geometry between a circle (or circular arc) carr
   parameter SI.Angle thetaMid = 0 "Arc centre direction in the circle frame (e.g. -pi/2: the lower half)";
   parameter SI.Angle halfSpan = Modelica.Constants.pi "Arc half-width (pi: full circle); contact only while the disk is over the arc";
   parameter SI.Length rMin = 1e-9 "Guard against coincident centres";
+  parameter SI.Angle spanTol = 1e-9 "Numerical tolerance of the arc ends (a pose exactly at an end counts as on the arc; not a geometric extension)";
   parameter Boolean animate = true "Draw the circle (or arc) and the disk with a spoke (visual only)" annotation(Evaluate = true);
   parameter Boolean drawSurface = true "Draw the circle or arc" annotation(Evaluate = true);
   parameter Boolean drawDisk = true "Draw the disk (false on all but one port when a disk touches several surfaces)" annotation(Evaluate = true);
@@ -24,7 +25,8 @@ model CircleCirclePort "Contact geometry between a circle (or circular arc) carr
   SI.Velocity normalSpeed = der(gap);
   SI.Position slip(start = 0, fixed = true) "Accumulated slip";
   Modelica.Blocks.Interfaces.BooleanOutput onSurface = halfSpan >= Modelica.Constants.pi - 1e-12 or
-    ex*cos(circle.phi + thetaMid) + ey*sin(circle.phi + thetaMid) >= cos(halfSpan) "Disk lies over the arc: connect to the law's available input";
+    abs(atan2(ey*cos(circle.phi + thetaMid) - ex*sin(circle.phi + thetaMid), ex*cos(circle.phi + thetaMid) + ey*sin(circle.phi + thetaMid)))
+    <= halfSpan + spanTol "Disk lies over the arc (angle from the arc centre direction, exact at every span): connect to the law's available input";
 protected
   Real sigma = if inside then -1 else 1;
   SI.Length Reff = Ra + sigma*Rb "Centre distance at contact";
@@ -51,7 +53,7 @@ protected
     widthDirection = {-sin(disk.phi), cos(disk.phi), 0}, length = Rb, width = Rb/8, height = 0.01, color = {240, 240, 240}) if animate and drawDisk;
 initial equation
   assert(Ra > 0 and Rb >= 0 and Reff > rMin, "CircleCirclePort: needs Ra > 0, Rb >= 0 and, when inside, Rb < Ra");
-  assert(gap >= -1e-10, "CircleCirclePort starts penetrating: check pose, Ra, Rb and inside");
+  assert(gap >= -1e-10 or not onSurface, "CircleCirclePort starts penetrating (over the arc): check pose, Ra, Rb and inside");
 equation
   assert(r > rMin, "CircleCirclePort: the disk centre reached the circle centre");
   gap = sigma*(r - Reff);
