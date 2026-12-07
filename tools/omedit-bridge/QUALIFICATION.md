@@ -1,4 +1,4 @@
-# Bridge qualification 2026-12-07 15:40:59: 90/90 passed
+# Bridge qualification 2026-12-07 16:09:46: 93/93 passed
 
 | Check | Result |
 |---|---|
@@ -84,9 +84,12 @@
 | co-rotating with an object's own rotation (rotate = true on a spinning spoke) | pass |
 | co-rotating continues through a compact preview (the angle variable is kept) | pass |
 | co-rotating: invalid requests are errors and leave the current follow in force | pass |
+| co-rotating: 200 seeks return the bit-identical camera; a zoom changes only the distance (no recapture) | pass |
+| follow.offset reports the current world offset (after the body turns, and in the reply to a pan) | pass |
 | structural rebuild: out-of-range, non-integer and NaN values are refused; model source and animation unchanged | pass |
 | structural rebuild: n detected, rebuilt to 3 balls; time, camera orientation/zoom, follow and overrides restored | pass |
 | structural rebuild restores hidden objects | pass |
+| structural rebuild keeps a user pan while following (offset from the target unchanged) | pass |
 | HTTP framing: aborted requests do not poison later ones; bad Content-Length, huge header and chunked are rejected | pass |
 | concurrency: 6 resimulates while 2 bridge clients and 1 OMEdit MCP client hammer; no errors, OMEdit alive | pass |
 | concurrency: final state consistent (5 hidden rings kept, parameter matches) | pass |
@@ -97,66 +100,66 @@
 
 ```json
 {
- "simulate_s": 11.38,
- "open_ms": 20.81340000000273,
+ "simulate_s": 13.49,
+ "open_ms": 20.320400000000518,
  "frame_grab_ms": [
-  6.35,
-  5.81,
-  6.04,
-  5.03,
-  5.24
+  6.44,
+  6.7,
+  5.39,
+  5.67,
+  5.71
  ],
  "frame_png_ms": [
-  13.73,
-  13.85,
-  16.22,
-  13.82,
-  13.83
+  14.88,
+  14.32,
+  14.04,
+  15.4,
+  14.8
  ],
  "resimulate": [
   {
-   "resimulate_s": 1.623,
-   "reload_s": 0.058,
+   "resimulate_s": 1.57,
+   "reload_s": 0.063,
    "reloadedBy": "bridge"
   },
   {
-   "resimulate_s": 1.477,
-   "reload_s": 0.054,
+   "resimulate_s": 1.619,
+   "reload_s": 0.048,
    "reloadedBy": "bridge"
   },
   {
-   "resimulate_s": 1.469,
-   "reload_s": 0.042,
+   "resimulate_s": 1.508,
+   "reload_s": 0.071,
    "reloadedBy": "bridge"
   }
  ],
  "native_reload_restore": {
   "generation": 2,
-  "restore_ms": 2.010499999996682,
+  "restore_ms": 1.0531000000046333,
   "restoredHidden": 2,
   "restoredPlaying": false,
   "restoredTime": 0.8,
   "source": "omedit"
  },
- "cases_3_s": 2.3,
+ "cases_3_s": 2.28,
  "case_switch_s": [
-  0.1,
-  0.092,
-  0.077,
-  0.075
+  0.085,
+  0.061,
+  0.047,
+  0.05
  ],
- "preview_with_frame_s": 0.97,
+ "preview_with_frame_s": 1.063,
  "preview_timings": {
-  "prepare_s": 0.0041,
-  "simulate_s": 0.8818,
-  "reload_s": 0.0313,
-  "frame_s": 0.0306,
-  "total_s": 0.9676
+  "prepare_s": 0.0166,
+  "simulate_s": 0.9463,
+  "reload_s": 0.0407,
+  "frame_s": 0.0319,
+  "total_s": 1.037
  },
- "structural_rebuild_s": 3.91,
+ "structural_rebuild_s": 3.94,
  "concurrency_counts": {
-  "bridge": 284,
-  "omedit": 134,
+  "bridge": 295,
+  "omedit": 138,
   "resim": 6
  }
 }
