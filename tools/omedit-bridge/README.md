@@ -48,7 +48,7 @@ Typical LLM loop:
 | `animation_camera` | `view` (Side, Front, Top, Isometric), `fit`, `orbit [yaw°, pitch°]`, `pan [dx, dy] px`, `zoom` factor, `set {center, orientation, distance}` (an exact round trip) |
 | `animation_visibility` | `hide` / `show` by Modelica name or prefix (`port[3]`, `marker`), `showAll`, `list`. An unknown name is an error |
 | `animation_layout` | Makes the animation the current tab and maximises it; optionally sizes OMEdit's main window or lowers it behind other windows (do this at once for disposable instances) |
-| `animation_follow` | `object` (a scene object id or prefix), `variables` (`[x, y]` or `[x, y, z]` of the shown result, e.g. `com[1..2]`), `keepOffset` or an explicit `offset`, or `stop` for a stationary camera. `state.follow.active` turns false (with `error`) when the target cannot be resolved in the shown result. A failed follow request leaves the current follow unchanged. Only the camera centre moves, every frame, so orientation and zoom stay as set. It follows through seeks, playback, frames, resimulate, previews and cases |
+| `animation_follow` | The camera's reference frame. **Stationary** (`stop`); **translating** with a target: `object` (a scene object id or prefix) or `variables` (`[x, y]` or `[x, y, z]` of the shown result, e.g. `com[1..2]` or a planar body `ring.r[1..2]`); **co-rotating** with it: `rotate = true` (the object's own rotation: 3-D shapes, spokes) or `angle` = a result angle variable about `axis` (default `[0, 0, 1]`; a planar body: `angle = "ring.phi"`). `keepOffset` or an explicit `offset`. The camera is attached to the frame, so orbit, pan and zoom made while following are kept, and the view at a given time does not depend on how it was reached. `state.follow` reports `frame`, `active` (false with `error` when the target cannot be resolved). A failed request leaves the current follow unchanged. It follows through seeks, playback, frames, resimulate, previews and cases |
 | `animation_frame` | A PNG of the rendered view plus its time, camera and case. `time` gives the frame at that time, then playback returns to where it was. An error, not an empty or squashed image, when the viewer has no size or is a background tab (call `animation_layout`) |
 | `animation_resimulate {className, variables}` | OMEdit's own `resimulate`. Time, play state, camera and hidden objects are kept, and the parameters OMEdit now holds are read back |
 | `animation_preview {className, variables, frame?, full?}` | **Exact on-demand exploration.** Runs a genuine headless simulation and shows it in place, keeping the view, labelled PREVIEW. Two alternating result slots. `full=true` writes the complete result |
@@ -65,7 +65,7 @@ Typical LLM loop:
 **What that gives:**
 - **Interval:** 5 ms, but at least 200 points over the run, never finer than the model's own interval.
 - **Size:** `FreeFloatingRingDisc` 12 MB → 0.27 MB per case. Display error measured there: ≤ 0.3 mm or 0.08° against the 1 ms result. That is not a universal bound: very fast dynamics need a finer model interval.
-- **Followed point variables** are kept in compact results, so follow continues.
+- **Followed point and angle variables** are kept in compact results, so follow continues.
 - **Cleanup:** only one case set and two preview slots are kept per model.
 - **Full results:** `animation_preview full=true` regenerates a complete result exactly.
 
@@ -100,9 +100,13 @@ For heavy models, `animation_cases` remains the bounded cache.
 - **Threading.** Everything runs on OMEdit's GUI thread, like its own MCP server.
   - The plugin never spins an event loop. Requests run strictly one at a time; one that arrives while OMEdit spins its own loop (the first load of a window) is queued.
   - The MCP server serialises tool calls.
-- **Follow.** Qt's `beforeSynchronizing` signal of the viewer's window runs on OMEdit's thread before each frame is assembled, after OMEdit has moved the nodes. The plugin then sets only the camera centre:
-  - for an object, to the scene node's `position` (scene coordinates are Modelica world coordinates);
-  - for a point, to its variables read at the animation time with OMEdit's own `omc_result.dll` (C API; no pinning).
+- **Follow.** Qt's `beforeSynchronizing` signal of the viewer's window runs on OMEdit's thread before each frame is assembled, after OMEdit has moved the nodes. The plugin then attaches the camera to the target frame (position p, orientation q; q = 1 when translating): centre = p + q(r_rel), orientation = q·q_rel, the distance as the user left it.
+  - p: an object's scene-node `position` (scene coordinates are Modelica world coordinates), or point variables read at the animation time with OMEdit's own `omc_result.dll` (C API; no pinning);
+  - q: the node's `rotation` (`rotate`), or an angle variable about an axis (`angle`, `axis`);
+  - r_rel and q_rel are recaptured whenever the camera is not what the follow last set (mouse, `animation_camera`), so user moves are kept; otherwise the pose depends only on the target's pose (absolute, no drift; Neon's measurements in `assessments/camera-frames-2026-12-07`).
+  - "Not what the follow last set" compares centre and orientation only. Orientation uses a sign-invariant quaternion distance, which is exactly zero for identical poses. A zoom changes only the distance, which the follow never sets.
+  - The reported `follow.offset` is the current world offset of the camera centre from the target. A structural rebuild restores the follow from it, so pans and rotations survive.
+  - While the target cannot be resolved (for example a result without its variables), the camera stays put. Once it resolves again, the attachment resumes and is not recaptured against the earlier pose. A reload does not count as a user move.
 
   Nodes are re-found and the reader reopened after every rebuild, so follow continues through reloads.
 - **Restore after rebuilds.** Every OMEdit reload deletes and recreates the scene: time returns to the start, playback pauses, visibility is lost and the title is reset.
@@ -115,6 +119,7 @@ For heavy models, `animation_cases` remains the bounded cache.
 - **The OMEdit share of `resimulate` stays.** OMEdit's Variable Browser reload (about 0.2–0.8 s) is part of every consistent `resimulate`. Only a native OMEdit change (phase 3, deferred) removes it.
 - **One case path per model.** If you press OMEdit's own Re-simulate while a precomputed case is shown, OMEdit opens a second window for its result. Return to `baseline` first, or use `animation_resimulate`.
 - **A locked or sleeping session slows OMEdit.** While the workstation is locked, an open animation window makes `resimulate` and playback much slower (Windows throttles rendering). This applies to OMEdit itself, with or without the bridge.
+- **Orbit near ±90° camera roll.** OMEdit's mouse orbit yaws about world +Y. In a planar XY scene co-rotating near ±90° camera roll, its two orbit axes collapse (OMEdit's own behaviour). Pan and zoom are unaffected.
 - **Visibility is bridge-only.** Hiding uses `Node.visible`. OMEdit's own Shift+right-click "Make Invisible" (transparency) is separate and is not restored after rebuilds.
 
 ## Qualification
@@ -126,7 +131,7 @@ Run it in an **unlocked, active Windows session**. While the workstation is lock
 - preview back to the baseline;
 - the panel's structural rebuild.
 
-The review history (Opus and Neon) is kept outside this repository, in the local `sollab-viewer/assessments/` folders `animation-access-2026-12-06`, `storage-exploration-2026-12-07` and `consolidation-2026-12-07`.
+The review history (Opus and Neon) is kept outside this repository, in the local `sollab-viewer/assessments/` folders `animation-access-2026-12-06`, `storage-exploration-2026-12-07`, `consolidation-2026-12-07` and `camera-frames-2026-12-07`.
 
 | | |
 |---|---|

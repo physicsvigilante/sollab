@@ -517,6 +517,110 @@ def suite():
     e = anim_err("animation_follow", className=CLS, object="noSuchObject")
     check("follow: unknown object is an error", e is not None and "noSuchObject" in e, error=e)
 
+    # --- co-rotating frames (absolute attachment to the target; user camera moves kept) ------------------------------------
+    def qmul(a, b):
+        w1, x1, y1, z1 = a; w2, x2, y2, z2 = b
+        return [w1*w2 - x1*x2 - y1*y2 - z1*z2, w1*x2 + x1*w2 + y1*z2 - z1*y2, w1*y2 - x1*z2 + y1*w2 + z1*x2, w1*z2 + x1*y2 - y1*x2 + z1*w2]
+
+    def rz(phi):
+        return [math.cos(phi/2), 0.0, 0.0, math.sin(phi/2)]
+
+    def rotz(v, phi):
+        c, s_ = math.cos(phi), math.sin(phi)
+        return [c*v[0] - s_*v[1], s_*v[0] + c*v[1], v[2]]
+
+    def qdiff(a, b):  # sign-invariant distance of two unit quaternions
+        return 1 - abs(sum(x*y for x, y in zip(a, b)))
+
+    body = ["body21.r[1]", "body21.r[2]", "body21.phi"]
+    anim("animation_control", className=CLS, time=0.4, play=False)
+    anim("animation_camera", className=CLS, view="Front")
+    c = anim("animation_follow", className=CLS, variables=body[:2], angle="body21.phi", keepOffset=True)
+    path = anim("animation_state", className=CLS)["path"]
+    st1, st2 = (anim("animation_control", className=CLS, time=t) for t in (0.4, 1.7))
+    (x1, y1, f1), (x2, y2, f2) = (point_in_result(path, body, t) for t in (0.4, 1.7))
+    o1 = [st1["camera"]["center"][0] - x1, st1["camera"]["center"][1] - y1, st1["camera"]["center"][2]]
+    o2 = [st2["camera"]["center"][0] - x2, st2["camera"]["center"][1] - y2, st2["camera"]["center"][2]]
+    eo = max(abs(a - b) for a, b in zip(o2, rotz(o1, f2 - f1)))
+    eq = qdiff(st2["camera"]["orientation"], qmul(rz(f2 - f1), st1["camera"]["orientation"]))
+    check("co-rotating planar body (angle = body21.phi): the camera is rigidly attached (offset and view turn with the body)",
+          c["follow"].get("frame") == "co-rotating" and abs(f2 - f1) > 0.1 and eo < 1e-4 and eq < 1e-9
+          and abs(st1["camera"]["distance"] - st2["camera"]["distance"]) < 1e-9, offsetErr=eo, orientationErr=eq, turn=f2 - f1)
+    a = anim("animation_control", className=CLS, time=1.1)["camera"]
+    anim("animation_control", className=CLS, time=2.5)
+    b = anim("animation_control", className=CLS, time=1.1)["camera"]
+    frame(className=CLS, time=0.2)
+    b2 = anim("animation_state", className=CLS)["camera"]
+    # float32 camera state: centres of tens of metres resolve to about 2e-6
+    check("co-rotating: the view at a time does not depend on the path (seek detour, frame(time) round trip)",
+          not differs(a["center"] + [a["distance"]], b["center"] + [b["distance"]], 1e-4) and qdiff(a["orientation"], b["orientation"]) < 1e-7
+          and not differs(a["center"], b2["center"], 1e-4) and qdiff(a["orientation"], b2["orientation"]) < 1e-7, a=a, b=b, afterFrame=b2)
+    anim("animation_camera", className=CLS, pan=[60, 25])  # a user move while co-rotating
+    pa = anim("animation_state", className=CLS)
+    xa, ya, fa = point_in_result(path, body, pa["time"])
+    oa = [pa["camera"]["center"][0] - xa, pa["camera"]["center"][1] - ya, pa["camera"]["center"][2]]
+    pb = anim("animation_control", className=CLS, time=2.0)
+    xb, yb, fb = point_in_result(path, body, 2.0)
+    ob = [pb["camera"]["center"][0] - xb, pb["camera"]["center"][1] - yb, pb["camera"]["center"][2]]
+    ep = max(abs(u - v) for u, v in zip(ob, rotz(oa, fb - fa)))
+    anim("animation_follow", className=CLS, variables=body[:2], keepOffset=True)  # translating
+    anim("animation_camera", className=CLS, pan=[-40, 10])
+    ta = anim("animation_state", className=CLS)
+    xa, ya, _ = point_in_result(path, body, ta["time"])
+    tb = anim("animation_control", className=CLS, time=0.9)
+    xb, yb, _ = point_in_result(path, body, 0.9)
+    et = max(abs((ta["camera"]["center"][0] - xa) - (tb["camera"]["center"][0] - xb)), abs((ta["camera"]["center"][1] - ya) - (tb["camera"]["center"][1] - yb)))
+    check("a user pan while following is kept (co-rotating: it turns with the body; translating: a fixed offset)",
+          ep < 1e-4 and et < 1e-4 and qdiff(ta["camera"]["orientation"], tb["camera"]["orientation"]) < 1e-9, coRotating=ep, translating=et)
+    spoke = anim("animation_follow", className=CLS, object="port[20].spoke", rotate=True)
+    s1, s2 = (anim("animation_control", className=CLS, time=t) for t in (0.6, 1.5))
+    g1, g2 = (point_in_result(path, ["port[20].disk.phi"], t)[0] for t in (0.6, 1.5))
+    es = qdiff(s2["camera"]["orientation"], qmul(rz(g2 - g1), s1["camera"]["orientation"]))
+    check("co-rotating with an object's own rotation (rotate = true on a spinning spoke)",
+          spoke["follow"].get("rotate") is True and abs(g2 - g1) > 0.1 and es < 1e-6, orientationErr=es, turn=g2 - g1)
+    anim("animation_follow", className=CLS, variables=body[:2], angle="body21.phi")
+    pv = anim("animation_preview", className=CLS, variables={"R": 1.62})
+    q1, q2 = (anim("animation_control", className=CLS, time=t) for t in (0.5, 1.8))
+    h1, h2 = (point_in_result(pv["result"], ["body21.phi"], t)[0] for t in (0.5, 1.8))
+    ec = qdiff(q2["camera"]["orientation"], qmul(rz(h2 - h1), q1["camera"]["orientation"]))
+    check("co-rotating continues through a compact preview (the angle variable is kept)",
+          q2["follow"].get("active") is True and ec < 2e-6, orientationErr=ec, follow=q2["follow"])
+    anim("animation_case", className=CLS, case="baseline")
+    e1 = anim_err("animation_follow", className=CLS, variables=body[:2], rotate=True)
+    e2 = anim_err("animation_follow", className=CLS, variables=body[:2], angle="noSuchAngle")
+    e3 = anim_err("animation_follow", className=CLS, variables=body[:2], angle="body21.phi", axis=[0, 0, 0])
+    st = anim("animation_state", className=CLS)
+    e4 = anim_err("animation_follow", className=CLS, variables=body[:2], angle="")
+    e5 = anim_err("animation_follow", className=CLS, variables=body[:2], angle=45)
+    e6 = anim_err("animation_follow", className=CLS, variables=body[:2], axis=[0, 1, 0])
+    st = anim("animation_state", className=CLS)
+    check("co-rotating: invalid requests are errors and leave the current follow in force",
+          all(e is not None for e in (e1, e2, e3, e4, e5, e6)) and st["follow"].get("angle") == "body21.phi",
+          errors=[e1, e2, e3, e4, e5, e6])
+    # Neon camera review H1: an untouched camera is never recaptured, so seeks return the identical camera, and a zoom
+    # (distance only) neither moves nor turns the view.
+    anim("animation_follow", className=CLS, variables=body[:2], angle="body21.phi", offset=[1.5, -0.8, 0])
+    ref = anim("animation_control", className=CLS, time=0.7)["camera"]
+    for k in range(200):
+        anim("animation_control", className=CLS, time=0.05 + 0.0123*k)
+    back = anim("animation_control", className=CLS, time=0.7)["camera"]
+    z = anim("animation_camera", className=CLS, zoom=2)["camera"]
+    check("co-rotating: 200 seeks return the bit-identical camera; a zoom changes only the distance (no recapture)",
+          back["center"] == ref["center"] and back["orientation"] == ref["orientation"]
+          and z["center"] == ref["center"] and z["orientation"] == ref["orientation"] and abs(z["distance"] - ref["distance"]/2) < 1e-6*ref["distance"],
+          ref=ref, back=back, zoomed=z)
+    anim("animation_camera", className=CLS, zoom=0.5)
+    # Neon H2: the reported follow.offset is the current world offset (it turns with the body and includes a pan).
+    def reported_offset_error(state):
+        x, y, _ = point_in_result(path, body, state["time"])
+        actual = [state["camera"]["center"][0] - x, state["camera"]["center"][1] - y, state["camera"]["center"][2]]
+        return max(abs(a - b) for a, b in zip(actual, state["follow"]["offset"]))
+    o_turned = reported_offset_error(anim("animation_control", className=CLS, time=1.9))
+    o_panned = reported_offset_error(anim("animation_camera", className=CLS, pan=[80, -40]))
+    check("follow.offset reports the current world offset (after the body turns, and in the reply to a pan)",
+          o_turned < 1e-4 and o_panned < 1e-4, turned=o_turned, panned=o_panned)
+    anim("animation_follow", className=CLS, stop=True)
+
     # --- structural parameter (panel's generic rebuild) -------------------------------------------------------------------
     import param_panel as panel
     panel.URL, panel.BRIDGE = f"http://127.0.0.1:{OMEDIT}/mcp", f"http://127.0.0.1:{ANIM}/mcp"
@@ -525,7 +629,11 @@ def suite():
     found = panel.structural_parameters("StructuralBalls", panel.top_level("StructuralBalls", True))
     anim("animation_control", className="StructuralBalls", time=1.1, play=False)
     anim("animation_follow", className="StructuralBalls", variables=["com[1]", "com[2]"])
-    cam0 = anim("animation_state", className="StructuralBalls")["camera"]
+    anim("animation_camera", className="StructuralBalls", pan=[60, -30])  # a user pan must survive the rebuild (Neon H2)
+    st0 = anim("animation_state", className="StructuralBalls")
+    cam0 = st0["camera"]
+    com0 = point_in_result(st0["path"], ["com[1]", "com[2]"], 1.1)
+    pan0 = [cam0["center"][0] - com0[0], cam0["center"][1] - com0[1]]
     src0 = om("getSourceCode", className="StructuralBalls")
     refused = []
     for bad in (0, 5, 2.5, float("nan")):
@@ -549,6 +657,10 @@ def suite():
           and not differs(st["camera"]["orientation"] + [st["camera"]["distance"]], cam0["orientation"] + [cam0["distance"]], 1e-6),
           found=found, objects=st.get("objects"), time=st.get("time"), follow=st.get("follow"), speed=sp)
     check("structural rebuild restores hidden objects", st["hiddenObjects"] == ["ball[1]"], hidden=st["hiddenObjects"])
+    com1 = point_in_result(st["path"], ["com[1]", "com[2]"], st["time"])
+    ek = max(abs(st["camera"]["center"][0] - com1[0] - pan0[0]), abs(st["camera"]["center"][1] - com1[1] - pan0[1]))
+    check("structural rebuild keeps a user pan while following (offset from the target unchanged)", ek < 1e-4 and abs(pan0[0]) + abs(pan0[1]) > 0.01,
+          err=ek, pan=pan0)
     anim("animation_close", className="StructuralBalls")
 
     # --- HTTP framing (Neon review #7) ----------------------------------------------------------------------------------

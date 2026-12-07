@@ -38,7 +38,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 from native_toolchain import OM  # noqa: E402  (SOLLAB_OMHOME overrides the pinned install)
 OMBIN = OM / "bin"
-VERSION = "1.3.2"
+VERSION = "1.4.0"
 args = None
 LOCK = threading.Lock()
 LOG = None
@@ -368,10 +368,11 @@ def t_layout(a):
 
 
 def t_follow(a):
-    """Camera follow: an object (scene id or prefix), a point given by result variables (e.g. the centre of mass), or
-    stationary. Only the camera centre moves; it keeps following through resimulate, previews and cases."""
+    """Camera frame: stationary, translating with a target (an object or a point given by result variables), or
+    co-rotating with it (rotate: the object's rotation; angle [+ axis]: a result angle). Keeps following through
+    resimulate, previews and cases; the user's camera moves are kept."""
     cls, w = target_of(a)
-    keys = {k: a[k] for k in ("object", "variables", "stop", "keepOffset", "offset") if k in a}
+    keys = {k: a[k] for k in ("object", "variables", "stop", "keepOffset", "offset", "rotate", "angle", "axis") if k in a}
     if "window" in w:
         keys["path"] = w["window"]  # lets the bridge read point variables also in windows OMEdit opened itself
     st = bridge("follow", **w, **keys)
@@ -454,10 +455,12 @@ def folded_filter(crefs, keep=()):
 
 
 def followed_variables(path):
-    """Point variables the camera follows in the window showing `path` (kept in compact results so follow continues)."""
+    """Result variables the camera follows in the window showing `path` (point variables and a co-rotating frame's angle;
+    kept in compact results so the follow continues)."""
     try:
         if path and shows(path):
-            return bridge("state", window=path).get("follow", {}).get("variables", [])
+            f = bridge("state", window=path).get("follow", {})
+            return f.get("variables", []) + ([f["angle"]] if f.get("angle") else [])
     except ToolError:
         pass
     return []
@@ -752,12 +755,15 @@ TOOLS = {
     "animation_layout": (t_layout, "Make the animation the current tab and maximise it inside OMEdit (bigger frames); optionally resize OMEdit's main window "
                          "[width, height] or move it behind other windows (lower=true).", SCHEMA_CLS | {
         "maximize": {"type": "boolean"}, "mainWindow": {"type": "array", "items": {"type": "integer"}}, "lower": {"type": "boolean"}}, []),
-    "animation_follow": (t_follow, "Camera follows a moving body during playback, seeks, resimulate, previews and cases: object = a "
-                         "scene object id or prefix (e.g. 'ball' or 'rim.wheel'; ids from animation_visibility list=true), or variables = "
-                         "[x, y] or [x, y, z] result variables of a point (e.g. ['com[1]','com[2]'] for the centre of mass); "
-                         "keepOffset keeps the current framing instead of centring; stop=true returns to a stationary camera. Only the "
-                         "centre moves: orientation and zoom stay as set (orbit and zoom still work while following).", SCHEMA_CLS | {
+    "animation_follow": (t_follow, "Camera reference frame, kept through playback, seeks, resimulate, previews and cases. Target: "
+                         "object = a scene object id or prefix (ids from animation_visibility list=true), or variables = [x, y] or "
+                         "[x, y, z] result variables of a point (e.g. ['com[1]','com[2]'], or a planar body ['ring.r[1]','ring.r[2]']). "
+                         "Translating by default; co-rotating with rotate=true (the object's own rotation, e.g. a 3-D body shape or "
+                         "a spoke) or angle = a result angle variable about axis (default [0,0,1]; a planar body: angle='ring.phi'). "
+                         "keepOffset keeps the current framing instead of centring; stop=true returns to a stationary camera. The "
+                         "camera is attached to the frame, so orbit, pan and zoom made while following are kept.", SCHEMA_CLS | {
         "object": {"type": "string"}, "variables": {"type": "array", "items": {"type": "string"}},
+        "rotate": {"type": "boolean"}, "angle": {"type": "string"}, "axis": {"type": "array", "items": {"type": "number"}},
         "keepOffset": {"type": "boolean"}, "offset": {"type": "array", "items": {"type": "number"},
                                                        "description": "explicit camera-centre offset [dx, dy, dz] from the target"},
         "stop": {"type": "boolean"}}, []),
