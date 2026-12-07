@@ -438,6 +438,16 @@ def suite_query_unit_tests() -> None:
         print("CHECK rc6a_n=" + String(rc6a_n) + "\\n");
         print("CHECK rc6a_res=" + String(rc6a_res) + "\\n");
         print("CHECK rc6b_reg=" + String(rc6b_reg) + "\\n");
+
+        // RC7: Extreme IEEE-754 exponent probes (1e-200*x on [1e-130, 1]; 1e308*x^2 - 1e306 on [-0.2, 0.2])
+        (rc7a_n, rc7a_r, rc7a_res) := Sollab.Mechanics.Geometry.Bernstein.solveCubicOnInterval(0.0, 0.0, 1e-200, 0.0, 1e-130, 1.0);
+        (rc7b_n, rc7b_r, rc7b_res) := Sollab.Mechanics.Geometry.Bernstein.solveCubicOnInterval(0.0, 1e308, 0.0, -1e306, -0.2, 0.2);
+        print("CHECK rc7a_n=" + String(rc7a_n) + "\\n");
+        print("CHECK rc7a_res=" + String(rc7a_res) + "\\n");
+        print("CHECK rc7b_n=" + String(rc7b_n) + "\\n");
+        print("CHECK rc7b_res=" + String(rc7b_res) + "\\n");
+        print("CHECK rc7b_r1=" + String(rc7b_r[1], significantDigits=15) + "\\n");
+        print("CHECK rc7b_r2=" + String(rc7b_r[2], significantDigits=15) + "\\n");
     """)
     rc, out, err, dt = run_mos(mos)
     if rc != 0:
@@ -532,7 +542,11 @@ def suite_query_unit_tests() -> None:
 
     assert int(kv["rc6a_n"]) == 0 and kv["rc6a_res"] == "true", kv
     assert kv["rc6b_reg"] == "true", kv
-    print(f"  [PASS] RC6 (sign-off regressions): 1e200*x+1e-200 -> 0 roots resolved; vx=3 swinging vy -> regular [elapsed {dt:.1f}s]")
+    print(f"  [PASS] RC6 (sign-off regressions): 1e200*x+1e-200 -> 0 roots resolved; vx=3 swinging vy -> regular")
+
+    assert int(kv["rc7a_n"]) == 0 and kv["rc7a_res"] == "true", kv
+    assert int(kv["rc7b_n"]) == 2 and kv["rc7b_res"] == "true" and abs(float(kv["rc7b_r1"]) + 0.1) < 1e-13 and abs(float(kv["rc7b_r2"]) - 0.1) < 1e-13, kv
+    print(f"  [PASS] RC7 (extreme IEEE-754): 1e-200*x on [1e-130,1] -> 0 roots; 1e308*x^2-1e306 -> (-0.1,+0.1) [elapsed {dt:.1f}s]")
 
 
 def suite_dae_and_redeclare_gate() -> None:

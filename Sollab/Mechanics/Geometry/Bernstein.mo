@@ -608,10 +608,12 @@ package Bernstein
 
   function solveCubicOnInterval
     "Certified scale-invariant solver for all real roots of P(x) = a3*x^3 + a2*x^2 + a1*x + a0 = 0 on [xMin, xMax].
-     Pre-scales coefficients to prevent discriminant underflow/overflow, decomposes [xMin, xMax] into strictly
-     monotone subintervals via exact critical points of P'(x)=0, certifies each subinterval with pointwise roundoff
-     envelopes (accepting an exact endpoint zero ONLY when errBound == 0), preserves distinct roots across disjoint
-     monotone subintervals, and requires bracket convergence on every refined root."
+     Pre-scales coefficients by cScale = max(|a_i|) to prevent overflow/underflow (e.g. 1e308 and 1e-200),
+     preserves exact unscaled sign at x == 0 when a tiny nonzero constant flushes under extreme dynamic range,
+     guards against flushed-term competition when x != 0, decomposes [xMin, xMax] into strictly monotone
+     subintervals via exact scaled critical points of P'(x)=0, certifies each subinterval with pointwise
+     roundoff envelopes (requiring algebraic zero for exact endpoint zeros), preserves distinct roots across
+     disjoint monotone subintervals, and requires bracket convergence on every refined root."
     input Real a3;
     input Real a2;
     input Real a1;
@@ -624,9 +626,10 @@ package Bernstein
   protected
     Real pts[4];
     Integer nPts = 2;
+    Real cScale, s3, s2, s1, s0;
     Real qA, qB, qC, qMax, qAn, qBn, qCn, disc, qScale, r, x1, x2, tmp, xMag;
     Real vLo, dLo, eLo, vHi, dHi, eHi, xRoot;
-    Boolean conv;
+    Boolean conv, anyFlushed, exactZeroLo, exactZeroHi;
   algorithm
     nRoots := 0;
     roots := zeros(6);
@@ -635,21 +638,27 @@ package Bernstein
       return;
     end if;
 
-    if abs(a3) + abs(a2) + abs(a1) + abs(a0) == 0.0 then
+    cScale := max(max(abs(a3), abs(a2)), max(abs(a1), abs(a0)));
+    if cScale == 0.0 then
       resolved := false;
       return;
     end if;
+    s3 := a3/cScale;
+    s2 := a2/cScale;
+    s1 := a1/cScale;
+    s0 := a0/cScale;
+    anyFlushed := (a3 <> 0.0 and s3 == 0.0) or (a2 <> 0.0 and s2 == 0.0)
+               or (a1 <> 0.0 and s1 == 0.0) or (a0 <> 0.0 and s0 == 0.0);
 
-    // 1. Collect endpoints and all real interior critical points of P'(x) = 3*a3*x^2 + 2*a2*x + a1 = 0.
-    //    Scale ONLY the derivative quadratic by qMax before forming disc so 1e-200 never underflows
-    //    while Step 2 evaluates unscaled (a3..a0) so tiny nonzero terms like 1e-200 alongside 1e200 never flush to 0!
+    // 1. Collect endpoints and all real interior critical points of P'(x) = 3*s3*x^2 + 2*s2*x + s1 = 0
+    //    (max(|s_i|) == 1.0 guarantees 3*s3 and 2*s2 never overflow even for a_i = 1e308!)
     pts[1] := xMin;
     pts[2] := xMax;
     nPts := 2;
 
-    qA := 3.0*a3;
-    qB := 2.0*a2;
-    qC := a1;
+    qA := 3.0*s3;
+    qB := 2.0*s2;
+    qC := s1;
     xMag := max(abs(xMin), abs(xMax));
     qMax := max(abs(qA), max(abs(qB), abs(qC)));
     if qMax > 0.0 then
@@ -659,7 +668,6 @@ package Bernstein
       qScale := max(max(abs(qAn)*xMag*xMag, abs(qBn)*xMag), abs(qCn));
       if qScale > 0.0 then
         if abs(qAn)*xMag*xMag > 1e-14*qScale then
-          // Scaled quadratic derivative: zero underflow/overflow risk
           disc := qBn*qBn - 4.0*qAn*qCn;
           if disc > 0.0 then
             r := sqrt(disc);
@@ -700,38 +708,64 @@ package Bernstein
       end for;
     end for;
 
-    // 2. Certify each strictly monotone subinterval [pts[k], pts[k+1]] using unscaled (a3..a0)
-    //    Interior roots from disjoint open subintervals (pts[k], pts[k+1]) are provably distinct and NEVER merged!
+    // 2. Certify each strictly monotone subinterval [pts[k], pts[k+1]]
     for k in 1:(nPts - 1) loop
-      (vLo, dLo, eLo) := evalCubicWithErr(a3, a2, a1, a0, pts[k]);
-      (vHi, dHi, eHi) := evalCubicWithErr(a3, a2, a1, a0, pts[k + 1]);
+      (vLo, dLo, eLo) := evalCubicWithErr(s3, s2, s1, s0, pts[k]);
+      (vHi, dHi, eHi) := evalCubicWithErr(s3, s2, s1, s0, pts[k + 1]);
+
+      // Preserve exact sign at x == 0 when a tiny nonzero constant flushed during cScale division (e.g. 1e200*x + 1e-200)
+      if pts[k] == 0.0 and a0 <> 0.0 and s0 == 0.0 then
+        vLo := if a0 > 0.0 then 1.0 else -1.0;
+        eLo := 0.0;
+      end if;
+      if pts[k + 1] == 0.0 and a0 <> 0.0 and s0 == 0.0 then
+        vHi := if a0 > 0.0 then 1.0 else -1.0;
+        eHi := 0.0;
+      end if;
+
+      // Guard against flushed-term competition away from x == 0
+      if anyFlushed then
+        if pts[k] <> 0.0 and abs(vLo) <= max(eLo, 1e-280) then
+          eLo := max(eLo, abs(vLo) + 1e-280);
+        end if;
+        if pts[k + 1] <> 0.0 and abs(vHi) <= max(eHi, 1e-280) then
+          eHi := max(eHi, abs(vHi) + 1e-280);
+        end if;
+      end if;
+
+      // An outer endpoint is a certified exact zero ONLY when every polynomial term is algebraically zero there
+      // (never accepts underflow like 1e-200*1e-130 -> 0 or Horner cancellation like 1+1e-16-1 -> 0!)
+      exactZeroLo := (a0 == 0.0) and ((pts[k] == 0.0) or (a1 == 0.0 and a2 == 0.0 and a3 == 0.0));
+      exactZeroHi := (a0 == 0.0) and ((pts[k + 1] == 0.0) or (a1 == 0.0 and a2 == 0.0 and a3 == 0.0));
 
       if (vLo > eLo and vHi > eHi) or (vLo < -eLo and vHi < -eHi) then
         // Strictly monotone & strictly same certified sign => PROVEN 0 roots
       elseif (vLo > eLo and vHi < -eHi) or (vLo < -eLo and vHi > eHi) then
         // Strictly monotone & strictly opposite certified signs => PROVEN 1 unique simple root in (pts[k], pts[k+1])
-        (xRoot, conv) := refineCubicMonotone(a3, a2, a1, a0, pts[k], pts[k + 1], vLo);
-        if not conv then
+        if anyFlushed then
+          // Cannot refine accurately across >1e308 dynamic range without arbitrary precision
           resolved := false;
+        else
+          (xRoot, conv) := refineCubicMonotone(s3, s2, s1, s0, pts[k], pts[k + 1], vLo);
+          if not conv then
+            resolved := false;
+          end if;
+          if nRoots < 6 then
+            nRoots := nRoots + 1;
+            roots[nRoots] := xRoot;
+          end if;
         end if;
-        if nRoots < 6 then
-          nRoots := nRoots + 1;
-          roots[nRoots] := xRoot;
-        end if;
-      elseif vLo == 0.0 and eLo == 0.0 and k == 1 and abs(vHi) > eHi and abs(dLo) > 0.0 then
-        // Provably exact zero (zero roundoff possible, e.g. xMin=0 with a0=0) at outer left endpoint
+      elseif exactZeroLo and k == 1 and abs(vHi) > eHi and abs(dLo) > 0.0 then
         if nRoots < 6 then
           nRoots := nRoots + 1;
           roots[nRoots] := pts[k];
         end if;
-      elseif vHi == 0.0 and eHi == 0.0 and (k + 1) == nPts and abs(vLo) > eLo and abs(dHi) > 0.0 then
-        // Provably exact zero (zero roundoff possible) at outer right endpoint
+      elseif exactZeroHi and (k + 1) == nPts and abs(vLo) > eLo and abs(dHi) > 0.0 then
         if nRoots < 6 then
           nRoots := nRoots + 1;
           roots[nRoots] := pts[k + 1];
         end if;
       else
-        // Endpoint/extremum value lies within roundoff of zero (including Horner cancellation to 0.0 with e > 0): unresolved!
         resolved := false;
         if abs(vLo) <= eLo then
           if (nRoots == 0 or abs(roots[nRoots] - pts[k]) > 1e-13*max(abs(pts[k]), 1e-300)) and nRoots < 6 then
