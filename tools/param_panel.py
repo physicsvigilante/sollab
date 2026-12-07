@@ -383,10 +383,14 @@ def main():
         show(min(range(len(values)), key=lambda i: abs(values[i] - x)))
 
     def on_press(name):
+        if rebuilding:  # no animation window during a structural rebuild; disabled tk.Scale still fires bindings
+            return
         if mode.get() == "cached":
             ensure_cache(name)
 
     def on_release(_name):
+        if rebuilding:
+            return
         if mode.get() == "preview":
             preview["want"] = None
             apply()
@@ -447,10 +451,11 @@ def main():
             args, label = dict(stop=True), "stationary" if kind == "stationary" else "stationary (choose a target)"
         else:
             translating, rotating = targets[choice]
-            args = dict(rotating if kind == "co-rotating" and rotating else translating)
+            co_rotating = kind == "co-rotating" and bool(rotating)
+            args = dict(rotating if co_rotating else translating)
             if followed.get("choice") == choice:  # same target, other frame: keep the current framing (pan)
                 args["keepOffset"] = True
-            label = f"{kind if args is rotating else 'translating'} with {choice}"
+            label = f"{'co-rotating' if co_rotating else 'translating'} with {choice}"
             if kind == "co-rotating" and not rotating:
                 label += " (a point has no rotation)"
 
@@ -468,7 +473,7 @@ def main():
         camera_box["values"] = list(targets)
 
     def run(action, done):
-        apply_button.config(state="disabled")
+        set_enabled(apply_button, False)
         pending = worker.submit(action)
 
         def poll():
@@ -480,7 +485,7 @@ def main():
             except Exception as error:  # noqa: BLE001
                 status.set(f"Stopped: {error}")
             finally:
-                apply_button.config(state="normal")
+                set_enabled(apply_button, True)
         poll()
 
     def build(found):
@@ -563,7 +568,7 @@ def main():
 
     def start_rebuild(name, value):
         nonlocal rebuilding
-        if rebuilding or str(apply_button["state"]) == "disabled":
+        if rebuilding or apply_button.instate(["disabled"]):
             return
         rebuilding = True
         preview["want"] = None
@@ -594,11 +599,13 @@ def main():
         submit(lambda: rebuild(model, name, value, overrides), done)
 
     def apply():
+        if rebuilding:
+            return
         changed = {name: var.get() for name, var in controls.items() if var.get() != applied[name]}
         if not changed:
             status.set("Nothing changed.")
             return
-        if str(apply_button["state"]) == "disabled":  # one at a time; the next release applies the rest
+        if apply_button.instate(["disabled"]):  # one at a time; the next release applies the rest
             return
         status.set("Re-simulating…")
 
