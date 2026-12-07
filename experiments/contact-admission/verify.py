@@ -7,8 +7,9 @@ extending the geometry.
 
 1. Flat finite face (CircleLinePort, s in [0, 1]):
    wrong-side entry (no load, counted), entry exactly at gap 0 and with clearance (impacts at the right times),
-   available at the start (impact), behind at the start and late entry behind, both then reaching the free side
-   (contact admitted from above afterwards), and the useAvailable = false control.
+   available at the start (impact), behind the face over its span at the start (refused), a late entry behind that then
+   reaches the free side (contact admitted from above afterwards), contactStart beyond the span (refused), and the
+   useAvailable = false control.
 2. Catalogue 09 free bowl (frictionless floor): with the real vertical rims the release leaves with zero relative
    horizontal velocity and every return is a grazing recapture (no elastic rebounds, no escape), with and without
    friction; with the former 1 mrad lip the rebounds return but nothing is admitted from behind.
@@ -75,6 +76,18 @@ def flat(out):
     assert r.data["law.blockedEntries"][-1] == 1
     pre = r.time < t_back - 1e-3
     close("  no load while it passed up through the face", np.max(np.abs(r.data["law.N"][pre])), 0, 0)
+
+    # contactStart beyond the span (resting at gap 0 on the face's extension, left of the face): refused, not held mid-air
+    r = nb.run("contact_start_off", params=dict(x0=-0.5, y0=0.1, vx0=1, vy0=0, contactStart=True), allow_fail=True)
+    assert r.returncode != 0 and "contactStart, but the surface is not available" in r.log, r.log[-500:]
+    print("  contactStart beyond the span: refused at initialisation")
+
+    # resting exactly at the upper end of a face tilted 0.37 rad (rounding puts s a hair beyond the end: sTol), sliding down onto it
+    c, sn = math.cos(0.37), math.sin(0.37)
+    r = nb.run("tilted_end", params=dict(facePhi=0.37, x0=c - 0.1*sn, y0=sn + 0.1*c, vx0=0, vy0=0, gy=-9.81, contactStart=True), observables=OBS)
+    k = np.searchsorted(r.time, 0.2)
+    assert np.all(r.data["law.mode"][:k] == 1), "contact must hold while the disk slides down onto the face"
+    close("exact end of a tilted face: contactStart accepted and held", np.max(np.abs(r.data["law.gap"][:k])), 0, 1e-9)
 
     r = nb.run("control", model="ContactAdmission.Unbounded", params=dict(x0=0.25, y0=0.25, vx0=0, vy0=-0.6), observables=OBS)
     close("control (useAvailable = false): impact at t = 0.25", first_impact(r), 0.25, 2e-4)

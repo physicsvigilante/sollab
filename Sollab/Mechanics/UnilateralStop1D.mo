@@ -22,7 +22,7 @@ model UnilateralStop1D "Ideal unilateral contact law on a 1-D gap flange: sustai
   Modelica.Blocks.Interfaces.RealOutput fn(unit = "N") = if pre(mode) == 1 or frictionInImpact and pre(mode) == 2 then N else 0 "Normal force for a friction element (e.g. MSL Brake f_normalized with fn_max = 1): sustained contact, and impacts when frictionInImpact; zero in flight";
   Integer mode(start = if contactStart then 1 else 0, fixed = true) "0 free, 1 sustained contact, 2 impact";
   Integer nImpacts(start = 0, fixed = true) "Completed impacts";
-  Integer blockedEntries(start = 0, fixed = true) "Times the body came over a finite surface from behind it (gap < -gEntry): no contact admitted (useAvailable only)";
+  Integer blockedEntries(start = 0) "Times the body came over a finite surface from behind it (gap < -gEntry): no contact admitted (useAvailable only)";
   SI.Energy work(start = 0, fixed = true) "Work done by the contact force on the bodies (negative = dissipated)";
   discrete SI.Energy Wc(start = 0, fixed = true) "Normal work of the last impact's compression phase (<= 0)";
   discrete Boolean restitution(start = false, fixed = true) "Impact is in its restitution phase";
@@ -41,7 +41,11 @@ protected
   Boolean compEnd = pre(mode) == 2 and not pre(restitution) and gapRate >= 0;
   Boolean restEnd = pre(mode) == 2 and pre(restitution) and work - pre(W0) - pre(Wc) >= -pre(eEff)^2*pre(Wc) "rebound work reached e^2 x compression work";
 initial equation
-  armed = not useAvailable or contactStart or avail and gap >= -gEntry;
+  if useAvailable then
+    armed = avail and (contactStart or gap >= -gEntry);
+    blockedEntries = 0;
+  end if;
+  assert(not contactStart or avail, "UnilateralStop1D: contactStart, but the surface is not available at the start pose (beyond its span); start it free, or check the pose and the surface ends");
   assert(not contactStart or abs(gap) <= gTol and abs(gapRate) <= vEps, "UnilateralStop1D: contactStart needs a closed (|gap| <= gTol), stationary (|gap rate| <= vEps) start; start it free (contactStart = false)");
   assert(not contactStart or N >= -NTol, "UnilateralStop1D starts in contact under tension: start it free (contactStart = false)");
 equation
@@ -57,10 +61,15 @@ equation
   // Free-side admission of a finite (one-sided) surface: a body that comes over the span behind the surface (beyond its end,
   // under a plank, outside a bowl's rim) gets no contact until it is on the free side (gap >= 0) over the span. Judged on the
   // availability edges, and on reaching the free side only while disarmed, so an armed contact sees no extra events.
-  when {avail, not avail, avail and not pre(armed) and not (gap < 0)} then
-    armed = not useAvailable or avail and gap >= -gEntry;
-    blockedEntries = if avail and not pre(avail) and gap < -gEntry then pre(blockedEntries) + 1 else pre(blockedEntries);
-  end when;
+  if useAvailable then
+    when {avail, not avail, avail and not pre(armed) and not (gap < 0)} then
+      armed = avail and gap >= -gEntry;
+      blockedEntries = if avail and not pre(avail) and gap < -gEntry then pre(blockedEntries) + 1 else pre(blockedEntries);
+    end when;
+  else
+    armed = true;
+    blockedEntries = 0;
+  end if;
   assert(not unresolved, "UnilateralStop1D: a rough impact lost compression (N < -NTol) during the impulse - unresolved coupled or Painleve impact, outside this law's scope");
   when {arrive, rest, release, compEnd, restEnd} then
     if arrive then
@@ -125,7 +134,7 @@ impulse path (benchmarked to 1e-6 or better, refining as O(<code>tau</code>), wi
 <code>v_small</code> in the tested range). Conditions of use: a single contact, a positive normal mobility and a regular retained
 constraint set, and no other impact on the same body overlapping the pulse. A rough impact that loses compression during the impulse stops the run with a named message (unresolved coupled or
 Painlev&eacute; impact).</p>
-<p><b>Finite surfaces</b> (<code>useAvailable = true</code>, <code>available</code> from a port's <code>onSurface</code>) are one-sided: a body that comes over the span behind the surface (gap below -<code>gEntry</code>) gets no contact until it is on the free side (gap &ge; 0) over the span; each such entry increments <code>blockedEntries</code> (a surface the model lacks: back, top, rim or floor). This is decided on the availability edges (and, while disarmed, on reaching the free side), so armed contacts see no extra events.</p>
+<p><b>Finite surfaces</b> (<code>useAvailable = true</code>, <code>available</code> from a port's <code>onSurface</code>) are one-sided: a body that comes over the span behind the surface (gap below -<code>gEntry</code>) gets no contact until it is on the free side (gap &ge; 0) over the span; each such entry increments <code>blockedEntries</code> (a surface the model lacks: back, top, rim or floor). This is decided on the availability edges (and, while disarmed, on reaching the free side), so armed contacts see no extra events. <code>gEntry</code> absorbs the solver drift of a grazing return; a grazing return to a vertical edge needs a tight solver tolerance (1e-10 measured; at 1e-6 the drift can exceed <code>gEntry</code>). A <code>contactStart</code> must be over the surface.</p>
 <p>Outside this law's scope: statically indeterminate contact sets (the rigid split is arbitrary), impacts on one body that
 overlap in time (judge overlap by the actual impact phases, see <code>mode</code>), Painlev&eacute; situations. Use compliance (MSL <code>ElastoGap</code>) or the exact
 impulse tools there.</p>

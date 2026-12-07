@@ -5,6 +5,7 @@ model CircleLinePort "Contact geometry between a circle (disk, wheel) and a line
   parameter SI.Radius R = 0.5 "Circle radius about the disk frame origin";
   parameter SI.Length sMin = -Modelica.Constants.inf "Surface start along the line's local x (finite surface: contact only while the centre is over sMin <= s <= sMax)";
   parameter SI.Length sMax = Modelica.Constants.inf "Surface end along the line's local x";
+  parameter SI.Length sTol = 1e-9 "Numerical tolerance of the surface ends (a pose exactly at an end counts as over the surface; not a geometric extension)";
   parameter Boolean animate = true "Draw the surface and the disk with a spoke (visual only)" annotation(Evaluate = true);
   parameter Boolean drawSurface = true "Draw the surface (e.g. false where a separate view already draws it)" annotation(Evaluate = true);
   parameter Boolean drawDisk = true "Draw the disk (false on all but one port when a disk touches several surfaces)" annotation(Evaluate = true);
@@ -19,7 +20,7 @@ model CircleLinePort "Contact geometry between a circle (disk, wheel) and a line
   Modelica.Mechanics.Translational.Interfaces.Flange_b tangent "s = rolling coordinate; der(s) = slip of the disk's material contact point relative to the line's, along the line's local x; force on disk = +tangent.f along it, at the contact point. Leave unconnected for frictionless contact";
   SI.Position gap "Positive on free side (signed clearance from the line)";
   SI.Velocity normalSpeed = der(gap);
-  Modelica.Blocks.Interfaces.BooleanOutput onSurface = sc >= sMin and sc <= sMax "Disk centre lies over the finite surface: connect to the law's available input";
+  Modelica.Blocks.Interfaces.BooleanOutput onSurface = sc >= sMin - sTol and sc <= sMax + sTol "Disk centre lies over the finite surface: connect to the law's available input";
 protected
   // Coordinate differences written out, not as intermediate dx, dy: with those, OMC's default backend reports contact graphs
   // with two or more independent loops as structurally singular (Pantelides; multi-ball contact, 2026-12-07).

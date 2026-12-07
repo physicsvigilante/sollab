@@ -4,6 +4,7 @@ model PointLinePort "Contact geometry between a point and a line carried by a fr
   import Shape = Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape;
   parameter SI.Length sMin = -Modelica.Constants.inf "Surface start along the line's local x (finite surface: contact only where sMin <= s <= sMax)";
   parameter SI.Length sMax = Modelica.Constants.inf "Surface end along the line's local x";
+  parameter SI.Length sTol = 1e-9 "Numerical tolerance of the surface ends (a pose exactly at an end counts as over the surface; not a geometric extension)";
   parameter Boolean animate = true "Draw the surface (visual only)" annotation(Evaluate = true);
   parameter SI.Length drawLength = 2 "Drawn length where the surface is unbounded";
   parameter SI.Length drawThickness = 0.02 "Drawn thickness below the surface";
@@ -16,7 +17,7 @@ model PointLinePort "Contact geometry between a point and a line carried by a fr
   Modelica.Mechanics.Translational.Interfaces.Flange_b tangent "s = position of the point along the line's local x; force on point = +tangent.f along it. Leave unconnected for frictionless contact";
   SI.Position gap "Positive on free side (signed distance from the line)";
   SI.Velocity normalSpeed = der(gap);
-  Modelica.Blocks.Interfaces.BooleanOutput onSurface = tangent.s >= sMin and tangent.s <= sMax "Point lies over the finite surface: connect to the law's available input";
+  Modelica.Blocks.Interfaces.BooleanOutput onSurface = tangent.s >= sMin - sTol and tangent.s <= sMax + sTol "Point lies over the finite surface: connect to the law's available input";
 protected
   // Coordinate differences written out, not as intermediate dx, dy: with those, OMC's default backend reports contact graphs
   // with two or more independent loops as structurally singular (Pantelides; multi-ball contact, 2026-12-07).

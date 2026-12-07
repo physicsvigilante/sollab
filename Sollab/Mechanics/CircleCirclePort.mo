@@ -83,7 +83,7 @@ so the port does no work of its own and conserves angular momentum exactly, also
 <code>Rb = 0</code> reproduces <code>PointCirclePort</code>.</p>
 <p><b>Finite arcs</b> (bowl, recess, dome): <code>thetaMid</code>/<code>halfSpan</code> and
 <code>connect(port.onSurface, law.available)</code> with <code>useAvailable = true</code>; the disk is released when its centre passes an
-arc end (point-of-release idealisation: no pivot about the rim).</p>
+arc end (point-of-release idealisation: no pivot about the rim). Put the ends at the real edges (e.g. <code>halfSpan = pi/2</code> for a recess with vertical rims): a pose exactly at an end is on the arc within <code>spanTol</code>; never extend the arc past a vertical edge, which tilts the release. The surface is one-sided (see <code>UnilateralStop1D</code>). <code>halfSpan</code> is structural (a rebuild to change it).</p>
 <p><b>Ideal rolling against Coulomb friction:</b> a textbook &quot;rolls without slipping&quot; is modelled with a large
 <code>Brake.cgeo</code> (e.g. 1e4) driven by <code>law.fn</code>; check that the brake's heat is near zero. Do not lock the brake with a
 constant input: it would keep gripping after separation. Where the normal force starts at zero (a disk released against a vertical

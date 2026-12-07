@@ -11,13 +11,15 @@ package ContactAdmission "Finite surfaces are one-sided: contact only from the f
     parameter SI.Acceleration gx = 0;
     parameter SI.Acceleration gy = 0;
     parameter Real e = 0.5;
+    parameter Boolean contactStart = false;
+    parameter SI.Angle facePhi = 0 "Face tilt";
     parameter Boolean finite = true "false: the control, an unbounded face with useAvailable = false" annotation(Evaluate = true);
     inner PM.PlanarWorld planarWorld(constantGravity = {gx, gy}, enableAnimation = false);
-    PM.Parts.Fixed face(r = {0, 0}, phi = 0);
+    PM.Parts.Fixed face(r = {0, 0}, phi = facePhi);
     PM.Parts.Body disk(m = 1, I = 0.005, r(start = {x0, y0}, each fixed = true), v(start = {vx0, vy0}, each fixed = true),
       phi(start = 0, fixed = true), w(start = 0, fixed = true), animate = false);
     SM.CircleLinePort port(R = 0.1, sMin = if finite then 0 else -Modelica.Constants.inf, sMax = if finite then 1 else Modelica.Constants.inf, animate = false);
-    SM.UnilateralStop1D law(useAvailable = finite, e = e, tau = 1e-5);
+    SM.UnilateralStop1D law(useAvailable = finite, e = e, tau = 1e-5, contactStart = contactStart);
   equation
     connect(face.frame, port.line);
     connect(disk.frame_a, port.disk);
