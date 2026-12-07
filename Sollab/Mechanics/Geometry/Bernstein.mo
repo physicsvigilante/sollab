@@ -1,6 +1,6 @@
 within Sollab.Mechanics.Geometry;
 package Bernstein
-  "Certified 1-D Bernstein polynomial evaluation, scale-invariant root isolation, and exact closed-form cubic root solver"
+  "Certified 1-D Bernstein polynomial evaluation, BFS scale-invariant quintic isolation, and monotone-certified cubic root solver"
 
   function evalCubic2D "Evaluate a 2-D cubic Bezier curve B(t), B'(t), B''(t) on t in [0, 1]"
     input Real bx[4];
@@ -123,7 +123,7 @@ package Bernstein
 
     for j in 1:6 loop
       magSum := magSum + abs(p[j])*xp;
-      xp := xp*max(xMag, 1.0);
+      xp := xp*xMag;
     end for;
     errBound := 256.0*2.220446049250313e-16*max(magSum, 1e-300);
   end powerToBernstein5;
@@ -261,14 +261,18 @@ package Bernstein
   algorithm
     for it in 1:60 loop
       (val, dval) := evalBernstein5(w, s);
-      if val == 0.0 or (hi - lo) <= 1e-15 then
-        break;
+      if val == 0.0 then
+        sRoot := s;
+        return;
       end if;
       if (flo > 0.0 and val > 0.0) or (flo < 0.0 and val < 0.0) then
         lo := s;
         flo := val;
       else
         hi := s;
+      end if;
+      if (hi - lo) <= 1e-15 then
+        break;
       end if;
       if abs(dval) > 0.0 then
         sNew := s - val/dval;
@@ -285,33 +289,41 @@ package Bernstein
   end refineUniqueRoot5;
 
   function isolateRootsQuintic
-    "Certified scale-invariant isolation of all real roots of degree-5 Bernstein polynomial w0 on [0, 1].
-     Normalizes by max(|w0|) so tolerances never depend on coefficient units.
-     NEVER promotes an uncertain nonzero endpoint coefficient into an exact zero; uses exact deflation ONLY for
-     exact zeros (w == 0) and uses asymmetric golden-ratio splitting when a non-simple/uncertain point hits the midpoint."
+    "Certified scale-invariant BFS isolation of all real roots of degree-5 Bernstein polynomial w0 on [0, 1].
+     Uses a breadth-first queue so simple crossings are isolated before any repeated-root neighborhood consumes
+     split budget, keeps unresolved diagnostic midpoints separate from certified roots, and never promotes an
+     uncertain nonzero endpoint coefficient into an exact root."
     input Real w0[6];
     input Real eps0;
     output Integer nRoots;
     output Real roots[12];
     output Boolean resolved;
   protected
-    constant Integer MAX_STACK = 64;
+    constant Integer Q_CAP = 128;
     constant Integer MAX_SPLITS = 128;
     constant Real GOLDEN_TAU = 0.3819660112501051;
-    Real stA[MAX_STACK];
-    Real stB[MAX_STACK];
-    Real stW[MAX_STACK, 6];
-    Real stEps[MAX_STACK];
-    Integer top = 0;
+    Real qA[Q_CAP];
+    Real qB[Q_CAP];
+    Real qW[Q_CAP, 6];
+    Real qEps[Q_CAP];
+    Integer qHead = 1;
+    Integer qTail = 1;
+    Integer qCount = 0;
     Integer splits = 0;
+
+    // Separate diagnostic buffer for unresolved intervals so repeated-root clusters cannot crowd out certified crossings!
+    Integer nDiag = 0;
+    Real diagRoots[6];
+
     Real wNorm[6], wWork[6], epsNorm, epsWork;
     Real a, b, eps, w[6], wl[6], wr[6];
-    Real mid, sLoc, tRoot, maxAbs, valM, dvalM, step, loP, hiP, floP;
+    Real mid, sLoc, tRoot, maxAbs, valM, dvalM, step, loP, hiP;
     Boolean allSame, oneSimple, hasUnc, allTiny, dup;
     Integer strictVar;
   algorithm
     nRoots := 0;
     roots := zeros(12);
+    diagRoots := zeros(6);
     resolved := true;
 
     maxAbs := 0.0;
@@ -325,7 +337,6 @@ package Bernstein
       return;
     end if;
 
-    // Normalize polynomial & error bound to O(1) for full scale invariance
     for i in 1:6 loop
       wNorm[i] := w0[i]/maxAbs;
     end for;
@@ -345,7 +356,6 @@ package Bernstein
     wWork := wNorm;
     epsWork := epsNorm;
 
-    // Deflate left endpoint ONLY when wWork[1] is EXACTLY zero (never promote an uncertain nonzero value!)
     if wWork[1] == 0.0 then
       nRoots := nRoots + 1;
       roots[nRoots] := 0.0;
@@ -357,7 +367,6 @@ package Bernstein
       end if;
     end if;
 
-    // Deflate right endpoint ONLY when wWork[6] is EXACTLY zero
     if wWork[6] == 0.0 then
       if nRoots < 12 then
         nRoots := nRoots + 1;
@@ -371,18 +380,22 @@ package Bernstein
       end if;
     end if;
 
-    top := 1;
-    stA[1] := 0.0;
-    stB[1] := 1.0;
-    stW[1, :] := wWork;
-    stEps[1] := epsWork;
+    // Enqueue root interval [0, 1] into circular BFS queue
+    qA[1] := 0.0;
+    qB[1] := 1.0;
+    qW[1, :] := wWork;
+    qEps[1] := epsWork;
+    qHead := 1;
+    qTail := 2;
+    qCount := 1;
 
-    while top > 0 loop
-      a := stA[top];
-      b := stB[top];
-      w := stW[top, :];
-      eps := stEps[top];
-      top := top - 1;
+    while qCount > 0 loop
+      a := qA[qHead];
+      b := qB[qHead];
+      w := qW[qHead, :];
+      eps := qEps[qHead];
+      qHead := if qHead == Q_CAP then 1 else qHead + 1;
+      qCount := qCount - 1;
 
       (allSame, oneSimple, hasUnc, strictVar) := countCertifiedVariations5(w, eps);
       if allSame then
@@ -390,9 +403,7 @@ package Bernstein
       elseif oneSimple then
         sLoc := refineUniqueRoot5(w);
         tRoot := a + sLoc*(b - a);
-        // Polish safely inside [a, b] on normalized original wNorm
         loP := a; hiP := b;
-        (floP, dvalM) := evalBernstein5(wNorm, loP);
         for it in 1:4 loop
           (valM, dvalM) := evalBernstein5(wNorm, tRoot);
           if abs(dvalM) > 1e-15 then
@@ -415,19 +426,18 @@ package Bernstein
           nRoots := nRoots + 1;
           roots[nRoots] := tRoot;
         end if;
-      elseif (b - a) <= 1e-11 or splits >= MAX_SPLITS or top + 2 > MAX_STACK then
-        // Cannot certify uniqueness or absence on this surviving interval
+      elseif (b - a) <= 1e-11 or splits >= MAX_SPLITS or qCount + 2 > Q_CAP then
         resolved := false;
         mid := 0.5*(a + b);
         dup := false;
-        for k in 1:nRoots loop
-          if abs(roots[k] - mid) <= 1e-10 then
+        for k in 1:nDiag loop
+          if abs(diagRoots[k] - mid) <= 1e-5 then
             dup := true;
           end if;
         end for;
-        if not dup and nRoots < 12 then
-          nRoots := nRoots + 1;
-          roots[nRoots] := mid;
+        if not dup and nDiag < 6 then
+          nDiag := nDiag + 1;
+          diagRoots[nDiag] := mid;
         end if;
       else
         splits := splits + 1;
@@ -443,7 +453,6 @@ package Bernstein
 
         if abs(wl[6]) <= epsWork then
           if wl[6] == 0.0 and abs(wl[5]) > 4.0*epsWork and abs(wr[2]) > 4.0*epsWork and wl[5]*wr[2] < 0.0 then
-            // Exact certified simple crossing at midpoint: assign one canonical owner and deflate both halves
             dup := false;
             for k in 1:nRoots loop
               if abs(roots[k] - mid) <= 1e-13 then
@@ -458,32 +467,112 @@ package Bernstein
             wr := deflateLeftEnd5(wr);
             epsWork := 6.0*epsWork + 32.0*2.220446049250313e-16*max(maxAbs, 1e-30);
           else
-            // Uncertain or non-simple value at exact midpoint: re-split at asymmetric golden ratio so
-            // any double/uncertain root at 0.5 stays strictly inside one half and never blocks isolating other roots!
             (wl, wr) := splitBernstein5At(w, GOLDEN_TAU);
             mid := a + GOLDEN_TAU*(b - a);
           end if;
         end if;
 
-        top := top + 1;
-        stA[top] := mid;
-        stB[top] := b;
-        stW[top, :] := wr;
-        stEps[top] := epsWork;
+        // Enqueue left then right into BFS queue
+        qA[qTail] := a;
+        qB[qTail] := mid;
+        qW[qTail, :] := wl;
+        qEps[qTail] := epsWork;
+        qTail := if qTail == Q_CAP then 1 else qTail + 1;
+        qCount := qCount + 1;
 
-        top := top + 1;
-        stA[top] := a;
-        stB[top] := mid;
-        stW[top, :] := wl;
-        stEps[top] := epsWork;
+        qA[qTail] := mid;
+        qB[qTail] := b;
+        qW[qTail, :] := wr;
+        qEps[qTail] := epsWork;
+        qTail := if qTail == Q_CAP then 1 else qTail + 1;
+        qCount := qCount + 1;
       end if;
     end while;
+
+    // Append distinct diagnostic midpoints only after all certified simple crossings have been collected
+    for d in 1:nDiag loop
+      dup := false;
+      for k in 1:nRoots loop
+        if abs(roots[k] - diagRoots[d]) <= 1e-6 then
+          dup := true;
+        end if;
+      end for;
+      if not dup and nRoots < 12 then
+        nRoots := nRoots + 1;
+        roots[nRoots] := diagRoots[d];
+      end if;
+    end for;
   end isolateRootsQuintic;
 
+  function evalCubicWithErr "Evaluate P(x) = a3*x^3 + a2*x^2 + a1*x + a0, P'(x), and conservative pointwise roundoff bound"
+    input Real a3;
+    input Real a2;
+    input Real a1;
+    input Real a0;
+    input Real x;
+    output Real val;
+    output Real dval;
+    output Real errBound;
+  protected
+    Real ax = abs(x);
+    Real mag;
+  algorithm
+    val := ((a3*x + a2)*x + a1)*x + a0;
+    dval := (3.0*a3*x + 2.0*a2)*x + a1;
+    mag := abs(a3)*ax*ax*ax + abs(a2)*ax*ax + abs(a1)*ax + abs(a0);
+    errBound := 16.0*2.220446049250313e-16*mag;
+  end evalCubicWithErr;
+
+  function refineCubicMonotone "Safeguarded Newton-bisection for a certified simple root of a monotone cubic on [lo0, hi0]"
+    input Real a3;
+    input Real a2;
+    input Real a1;
+    input Real a0;
+    input Real lo0;
+    input Real hi0;
+    input Real flo0;
+    output Real xRoot;
+  protected
+    Real lo = lo0;
+    Real hi = hi0;
+    Real flo = flo0;
+    Real x = 0.5*(lo0 + hi0);
+    Real val, dval, eb, xNew;
+  algorithm
+    for it in 1:64 loop
+      (val, dval, eb) := evalCubicWithErr(a3, a2, a1, a0, x);
+      if val == 0.0 then
+        xRoot := x;
+        return;
+      end if;
+      if (flo > 0.0 and val > 0.0) or (flo < 0.0 and val < 0.0) then
+        lo := x;
+        flo := val;
+      else
+        hi := x;
+      end if;
+      if (hi - lo) <= 1e-15*max(abs(lo) + abs(hi), 1e-300) then
+        break;
+      end if;
+      if abs(dval) > 0.0 then
+        xNew := x - val/dval;
+      else
+        xNew := 0.5*(lo + hi);
+      end if;
+      if xNew <= lo or xNew >= hi then
+        x := 0.5*(lo + hi);
+      else
+        x := xNew;
+      end if;
+    end for;
+    xRoot := 0.5*(lo + hi);
+  end refineCubicMonotone;
+
   function solveCubicOnInterval
-    "Exact scale-invariant closed-form solver for all real roots of a3*x^3 + a2*x^2 + a1*x + a0 = 0 on [xMin, xMax].
-     Handles linear, quadratic, simple, double, and triple real roots analytically with Newton polishing and
-     strict domain checks (never invents a root when polynomial is strictly nonzero)."
+    "Certified scale-invariant solver for all real roots of P(x) = a3*x^3 + a2*x^2 + a1*x + a0 = 0 on [xMin, xMax].
+     Decomposes [xMin, xMax] into strictly monotone subintervals using the exact quadratic critical points of P'(x)=0,
+     certifies each subinterval via pointwise roundoff envelopes (never promoting uncertain signs near extrema/endpoints
+     to certified roots or non-roots), and sets resolved=false whenever any sign is within roundoff."
     input Real a3;
     input Real a2;
     input Real a1;
@@ -494,9 +583,10 @@ package Bernstein
     output Real roots[6];
     output Boolean resolved;
   protected
-    Real c3, c2, c1, c0, scale, xScale, p, q, disc, u, v, r, phi, t, x, fx, dfx, dx;
-    Real cand[3];
-    Integer nCand = 0;
+    Real pts[4];
+    Integer nPts = 2;
+    Real qA, qB, qC, disc, qScale, r, x1, x2, tmp;
+    Real vLo, dLo, eLo, vHi, dHi, eHi, xRoot;
     Boolean dup;
   algorithm
     nRoots := 0;
@@ -505,107 +595,135 @@ package Bernstein
     if xMax < xMin then
       return;
     end if;
-
-    // Normalize by magnitude on [xMin, xMax] so scaling coefficients by 1e-32 has zero effect!
-    xScale := max(1.0, max(abs(xMin), abs(xMax)));
-    scale := max(max(abs(a3)*xScale*xScale*xScale, abs(a2)*xScale*xScale), max(abs(a1)*xScale, abs(a0)));
-    if scale == 0.0 then
+    if abs(a3) + abs(a2) + abs(a1) + abs(a0) == 0.0 then
       resolved := false;
       return;
     end if;
-    c3 := a3/scale;
-    c2 := a2/scale;
-    c1 := a1/scale;
-    c0 := a0/scale;
 
-    if abs(c3)*xScale*xScale*xScale <= 1e-14 then
-      // Quadratic / linear reduction
-      if abs(c2)*xScale*xScale <= 1e-14 then
-        if abs(c1)*xScale <= 1e-14 then
-          // Constant nonzero polynomial: 0 roots
-          nCand := 0;
-        else
-          nCand := 1;
-          cand[1] := -c0/c1;
-        end if;
-      else
-        disc := c1*c1 - 4.0*c2*c0;
+    // 1. Collect endpoints and all real interior critical points of P'(x) = 3*a3*x^2 + 2*a2*x + a1 = 0
+    pts[1] := xMin;
+    pts[2] := xMax;
+    nPts := 2;
+
+    qA := 3.0*a3;
+    qB := 2.0*a2;
+    qC := a1;
+    qScale := max(max(abs(qA)*max(abs(xMin), abs(xMax))^2, abs(qB)*max(abs(xMin), abs(xMax))), abs(qC));
+    if qScale > 0.0 then
+      if abs(qA)*max(abs(xMin), abs(xMax))^2 > 1e-14*qScale then
+        // Genuine quadratic derivative P'(x) = qA*x^2 + qB*x + qC
+        disc := qB*qB - 4.0*qA*qC;
         if disc > 0.0 then
           r := sqrt(disc);
-          nCand := 2;
-          cand[1] := (-c1 - r)/(2.0*c2);
-          cand[2] := (-c1 + r)/(2.0*c2);
-        elseif disc >= -1e-14*(c1*c1 + abs(c2*c0) + 1e-30) then
-          nCand := 1;
-          cand[1] := -c1/(2.0*c2);
+          // Numerically stable quadratic roots
+          if qB >= 0.0 then
+            x1 := (-qB - r)/(2.0*qA);
+            x2 := if abs(x1) > 0.0 then (2.0*qC)/(-qB - r) else 0.0;
+          else
+            x1 := (-qB + r)/(2.0*qA);
+            x2 := if abs(x1) > 0.0 then (2.0*qC)/(-qB + r) else 0.0;
+          end if;
+          if x1 > xMin and x1 < xMax then
+            nPts := nPts + 1; pts[nPts] := x1;
+          end if;
+          if x2 > xMin and x2 < xMax and abs(x2 - x1) > 1e-15*max(abs(x1) + abs(x2), 1e-300) then
+            nPts := nPts + 1; pts[nPts] := x2;
+          end if;
+        elseif disc >= -16.0*2.220446049250313e-16*(qB*qB + 4.0*abs(qA*qC)) then
+          // Inflection / double critical point x = -qB/(2*qA): include as split point (monotonicity still holds on both sides!)
+          x1 := -qB/(2.0*qA);
+          if x1 > xMin and x1 < xMax then
+            nPts := nPts + 1; pts[nPts] := x1;
+          end if;
         end if;
-      end if;
-    else
-      // Depressed cubic y^3 + p*y + q = 0 with x = y - c2/(3*c3)
-      c2 := c2/c3;
-      c1 := c1/c3;
-      c0 := c0/c3;
-      p := c1 - c2*c2/3.0;
-      q := (2.0*c2*c2*c2 - 9.0*c2*c1 + 27.0*c0)/27.0;
-      disc := 0.25*q*q + (p*p*p)/27.0;
-
-      if disc > 1e-15*max(q*q + abs(p*p*p), 1e-30) then
-        // One real root
-        r := sqrt(disc);
-        t := -0.5*q + r;
-        u := if t >= 0.0 then t^(1.0/3.0) else -((-t)^(1.0/3.0));
-        t := -0.5*q - r;
-        v := if t >= 0.0 then t^(1.0/3.0) else -((-t)^(1.0/3.0));
-        nCand := 1;
-        cand[1] := (u + v) - c2/3.0;
-      elseif disc < -1e-15*max(q*q + abs(p*p*p), 1e-30) then
-        // Three distinct real roots (trigonometric formula)
-        r := 2.0*sqrt(-p/3.0);
-        phi := acos(max(-1.0, min(1.0, (3.0*q)/(p*r))))/3.0;
-        nCand := 3;
-        cand[1] := r*cos(phi) - c2/3.0;
-        cand[2] := r*cos(phi - 2.0*Modelica.Constants.pi/3.0) - c2/3.0;
-        cand[3] := r*cos(phi + 2.0*Modelica.Constants.pi/3.0) - c2/3.0;
-      else
-        // Multiple real root (double or triple): e.g., 2(v - 1)^2(v + 2) -> finds BOTH v = -2 AND v = 1!
-        if abs(p) <= 1e-14*max(abs(c2*c2) + 1.0, 1.0) then
-          nCand := 1;
-          cand[1] := -c2/3.0;
-        else
-          u := if -0.5*q >= 0.0 then (-0.5*q)^(1.0/3.0) else -((0.5*q)^(1.0/3.0));
-          nCand := 2;
-          cand[1] := 2.0*u - c2/3.0;
-          cand[2] := -u - c2/3.0;
+      elseif abs(qB)*max(abs(xMin), abs(xMax)) > 1e-14*qScale then
+        // Quadratic P(x): single critical point x = -qC / qB
+        x1 := -qC/qB;
+        if x1 > xMin and x1 < xMax then
+          nPts := nPts + 1; pts[nPts] := x1;
         end if;
       end if;
     end if;
 
-    // Polish each real root on normalized original coefficients and filter strictly to [xMin, xMax]
-    for i in 1:nCand loop
-      x := cand[i];
-      for it in 1:6 loop
-        fx := (((a3/scale)*x + (a2/scale))*x + (a1/scale))*x + (a0/scale);
-        dfx := (3.0*(a3/scale)*x + 2.0*(a2/scale))*x + (a1/scale);
-        if abs(dfx) > 1e-14 then
-          dx := fx/dfx;
-          x := x - dx;
-          if abs(dx) <= 1e-15*max(1.0, abs(x)) then
-            break;
-          end if;
-        else
-          break;
+    // Sort pts[1..nPts] ascending (at most 4 elements)
+    for i in 1:(nPts - 1) loop
+      for j in (i + 1):nPts loop
+        if pts[j] < pts[i] then
+          tmp := pts[i]; pts[i] := pts[j]; pts[j] := tmp;
         end if;
       end for;
-      if x >= xMin and x <= xMax then
+    end for;
+
+    // 2. Certify each monotone subinterval [pts[k], pts[k+1]] via pointwise roundoff envelopes
+    for k in 1:(nPts - 1) loop
+      (vLo, dLo, eLo) := evalCubicWithErr(a3, a2, a1, a0, pts[k]);
+      (vHi, dHi, eHi) := evalCubicWithErr(a3, a2, a1, a0, pts[k + 1]);
+
+      if (vLo > eLo and vHi > eHi) or (vLo < -eLo and vHi < -eHi) then
+        // Strictly monotone & strictly same certified sign at both ends => PROVEN 0 roots on [pts[k], pts[k+1]]
+      elseif (vLo > eLo and vHi < -eHi) or (vLo < -eLo and vHi > eHi) then
+        // Strictly monotone & strictly opposite certified signs => PROVEN 1 unique simple root in (pts[k], pts[k+1])
+        xRoot := refineCubicMonotone(a3, a2, a1, a0, pts[k], pts[k + 1], vLo);
         dup := false;
         for j in 1:nRoots loop
-          if abs(roots[j] - x) <= 1e-12*max(1.0, abs(x)) then
+          if abs(roots[j] - xRoot) <= 1e-13*max(abs(xMin) + abs(xMax), 1e-300) then
             dup := true;
           end if;
         end for;
         if not dup and nRoots < 6 then
           nRoots := nRoots + 1;
-          roots[nRoots] := x;
+          roots[nRoots] := xRoot;
+        end if;
+      elseif vLo == 0.0 and k == 1 and abs(vHi) > eHi and abs(dLo) > 0.0 then
+        // Exact simple root at outer left endpoint xMin with strictly nonzero opposite end on monotone segment
+        dup := false;
+        for j in 1:nRoots loop
+          if abs(roots[j] - pts[k]) <= 1e-13*max(abs(xMin) + abs(xMax), 1e-300) then
+            dup := true;
+          end if;
+        end for;
+        if not dup and nRoots < 6 then
+          nRoots := nRoots + 1;
+          roots[nRoots] := pts[k];
+        end if;
+      elseif vHi == 0.0 and (k + 1) == nPts and abs(vLo) > eLo and abs(dHi) > 0.0 then
+        // Exact simple root at outer right endpoint xMax with strictly nonzero opposite end on monotone segment
+        dup := false;
+        for j in 1:nRoots loop
+          if abs(roots[j] - pts[k + 1]) <= 1e-13*max(abs(xMin) + abs(xMax), 1e-300) then
+            dup := true;
+          end if;
+        end for;
+        if not dup and nRoots < 6 then
+          nRoots := nRoots + 1;
+          roots[nRoots] := pts[k + 1];
+        end if;
+      else
+        // Endpoint/extremum value lies within roundoff of zero (e.g. near-double root at critical point): cannot certify count!
+        resolved := false;
+        if abs(vLo) <= eLo then
+          dup := false;
+          for j in 1:nRoots loop
+            if abs(roots[j] - pts[k]) <= 1e-12*max(abs(xMin) + abs(xMax), 1e-300) then
+              dup := true;
+            end if;
+          end for;
+          if not dup and nRoots < 6 then
+            nRoots := nRoots + 1;
+            roots[nRoots] := pts[k];
+          end if;
+        end if;
+        if abs(vHi) <= eHi then
+          dup := false;
+          for j in 1:nRoots loop
+            if abs(roots[j] - pts[k + 1]) <= 1e-12*max(abs(xMin) + abs(xMax), 1e-300) then
+              dup := true;
+            end if;
+          end for;
+          if not dup and nRoots < 6 then
+            nRoots := nRoots + 1;
+            roots[nRoots] := pts[k + 1];
+          end if;
         end if;
       end if;
     end for;

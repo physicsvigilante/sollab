@@ -379,6 +379,42 @@ def suite_query_unit_tests() -> None:
         r_r10 := Sollab.Mechanics.Geometry.CubicSpline2D.project(sp_r10, {{1.1, 0.0}}, 0.2, 0.0);
         print("CHECK r10_status=" + String(r_r10.status) + "\\n");
         print("CHECK r10_cands=" + String(r_r10.candidateCount) + "\\n");
+
+        // =====================================================================
+        // Astra v1-A Re-Check Regressions (RC1..RC5)
+        // =====================================================================
+        // RC1: Periodic spline with tiny knot span u in [0, 8e-12] queried at exact t=1/32 of span 1
+        sp_rc1 := Sollab.Mechanics.Geometry.CubicSpline2D.Spec(
+          nSpans=4, uKnots={{0.0, 2e-12, 4e-12, 6e-12, 8e-12}},
+          Bx={{{{1.0, 1.0, 0.5, 0.0}}, {{0.0, -0.5, -1.0, -1.0}}, {{-1.0, -1.0, -0.5, 0.0}}, {{0.0, 0.5, 1.0, 1.0}}}},
+          By={{{{0.0, 0.5, 1.0, 1.0}}, {{1.0, 1.0, 0.5, 0.0}}, {{0.0, -0.5, -1.0, -1.0}}, {{-1.0, -1.0, -0.5, 0.0}}}},
+          side=1.0, periodic=true);
+        r_rc1 := Sollab.Mechanics.Geometry.CubicSpline2D.project(sp_rc1, {{0.9985504150390625, 0.0468597412109375}}, 0.0, 0.0);
+        print("CHECK rc1_status=" + String(r_rc1.status) + "\\n");
+        print("CHECK rc1_boundary=" + String(r_rc1.boundary) + "\\n");
+        print("CHECK rc1_u=" + String(r_rc1.u, significantDigits=15) + "\\n");
+        print("CHECK rc1_dist=" + String(r_rc1.dist, significantDigits=15) + "\\n");
+
+        // RC2: Cubic/quadratic near-double roots MUST return resolved=false (never certify wrong count)
+        (rc2a_n, rc2a_r, rc2a_res) := Sollab.Mechanics.Geometry.Bernstein.solveCubicOnInterval(1.0, 0.0, -3.0, 2.000000000000001, 0.0, 2.0);
+        (rc2b_n, rc2b_r, rc2b_res) := Sollab.Mechanics.Geometry.Bernstein.solveCubicOnInterval(1.0, 0.0, -3.0, 1.999999999999999, 0.0, 2.0);
+        (rc2c_n, rc2c_r, rc2c_res) := Sollab.Mechanics.Geometry.Bernstein.solveCubicOnInterval(0.0, 1.0, -2.0, 1.000000000000001, 0.0, 2.0);
+        print("CHECK rc2a_res=" + String(rc2a_res) + "\\n");
+        print("CHECK rc2b_res=" + String(rc2b_res) + "\\n");
+        print("CHECK rc2c_res=" + String(rc2c_res) + "\\n");
+
+        // RC3: Micro-scale cubic (1, 0, 0, -1e-24) on [5e-9, 2e-8] -> exact certified root 1e-8
+        (rc3_n, rc3_r, rc3_res) := Sollab.Mechanics.Geometry.Bernstein.solveCubicOnInterval(1.0, 0.0, 0.0, -1e-24, 5e-9, 2e-8);
+        print("CHECK rc3_n=" + String(rc3_n) + "\\n");
+        print("CHECK rc3_res=" + String(rc3_res) + "\\n");
+        print("CHECK rc3_x=" + String(rc3_r[1], significantDigits=15) + "\\n");
+
+        // RC4: Quintic 1000*(t-0.5)^2*(t-0.8) = {-200, 10, 40, -10, -40, 50}: BFS finds simple crossing 0.8 AND marks unresolved
+        (rc4_n, rc4_r, rc4_res) := Sollab.Mechanics.Geometry.Bernstein.isolateRootsQuintic({{-200.0, 10.0, 40.0, -10.0, -40.0, 50.0}}, 0.0);
+        print("CHECK rc4_n=" + String(rc4_n) + "\\n");
+        print("CHECK rc4_res=" + String(rc4_res) + "\\n");
+        print("CHECK rc4_r1=" + String(rc4_r[1], significantDigits=15) + "\\n");
+        print("CHECK rc4_r2=" + String(rc4_r[2], significantDigits=15) + "\\n");
     """)
     rc, out, err, dt = run_mos(mos)
     if rc != 0:
@@ -451,7 +487,19 @@ def suite_query_unit_tests() -> None:
     print("  [PASS] R9 (open circle c={1e10,-5}): OFF_SPAN / OPEN (no false snap)")
 
     assert kv["r10_status"].endswith("AMBIGUOUS") and int(kv["r10_cands"]) == 65, kv
-    print(f"  [PASS] R10 (260-span 65-loop periodic spline): AMBIGUOUS, exact candidateCount={kv['r10_cands']} (no 64 cap) [elapsed {dt:.1f}s]")
+    print(f"  [PASS] R10 (260-span 65-loop periodic spline): AMBIGUOUS, exact candidateCount={kv['r10_cands']} (no 64 cap)")
+
+    assert kv["rc1_status"].endswith("QUALIFIED") and kv["rc1_boundary"].endswith("INTERIOR"), kv
+    assert abs(float(kv["rc1_u"]) - 6.25e-14) < 1e-24 and float(kv["rc1_dist"]) < 1e-14, kv
+    print(f"  [PASS] RC1 (tiny-knot periodic spline uSpan=8e-12, t=1/32): QUALIFIED/INTERIOR, u={float(kv['rc1_u']):.6e}, dist={float(kv['rc1_dist']):.2e}")
+
+    assert kv["rc2a_res"] == "false" and kv["rc2b_res"] == "false" and kv["rc2c_res"] == "false", kv
+    assert int(kv["rc3_n"]) == 1 and kv["rc3_res"] == "true" and abs(float(kv["rc3_x"]) - 1e-8) < 1e-20, kv
+    print(f"  [PASS] RC2/RC3 (monotone-certified cubic): near-double roots unresolved; micro-scale root x={float(kv['rc3_x']):.12e} certified")
+
+    rc4_roots = [float(kv["rc4_r1"]), float(kv["rc4_r2"])]
+    assert kv["rc4_res"] == "false" and int(kv["rc4_n"]) >= 2 and any(abs(x - 0.8) < 1e-12 for x in rc4_roots), kv
+    print(f"  [PASS] RC4 (BFS quintic 1000(t-0.5)^2(t-0.8)): found simple crossing 0.8 (roots={rc4_roots}) with resolved=false [elapsed {dt:.1f}s]")
 
 
 def suite_dae_and_redeclare_gate() -> None:

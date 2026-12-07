@@ -51,6 +51,14 @@ package CubicSpline2D
   algorithm
     regular := true;
 
+    // Certified Bernstein convex-hull fast path: B'(t) lies inside the convex hull of (vx0..vx2, vy0..vy2),
+    // so if either velocity component is bounded strictly away from zero across all 3 hodograph control points,
+    // |B'(t)|/h > regTol holds provably over the entire continuous span [0, 1]!
+    if min(vx0, min(vx1, vx2)) > h*regTol or max(vx0, max(vx1, vx2)) < -h*regTol
+       or min(vy0, min(vy1, vy2)) > h*regTol or max(vy0, max(vy1, vy2)) < -h*regTol then
+      return;
+    end if;
+
     // Always test span endpoints t = 0 and t = 1
     for k in 1:2 loop
       (qx, qy, dqx, dqy, ddqx, ddqy) := B.evalCubic2D(bx, by, if k == 1 then 0.0 else 1.0);
@@ -244,7 +252,8 @@ package CubicSpline2D
     uMax := spec.uKnots[spec.nSpans + 1];
     uSpan := uMax - uMin;
     loadThresh := max(0.0, R + loadMargin);
-    uDedupTol := 1e-13*max(1.0, uSpan);
+    // Purely span-proportional deduplication tolerance (no absolute floor, safe for arbitrarily tiny uSpan!)
+    uDedupTol := 1e-13*uSpan;
 
     // 1. Valid upper bound from all knot endpoints (tightens AABB pruning safely)
     for k in 1:spec.nSpans loop
@@ -302,7 +311,8 @@ package CubicSpline2D
         for r in 1:nT loop
           tR := tRoots[r];
           uR := spec.uKnots[k] + tR*h;
-          isSeam := spec.periodic and (abs(uR - uMin) <= uDedupTol or abs(uR - uMax) <= uDedupTol);
+          // Canonicalize to periodic seam ONLY when the root truly sits at a seam span endpoint (tR <= 1e-13 on span 1 or tR >= 1 - 1e-13 on last span)
+          isSeam := spec.periodic and ((k == 1 and tR <= 1e-13) or (k == spec.nSpans and tR >= 1.0 - 1e-13));
           if isSeam then
             uR := uMin;
           end if;
