@@ -165,11 +165,23 @@ struct Win {
   QJsonObject lastRebuild;
   bool bridgeReload = false;  // a reload started by the bridge itself restores explicitly
   bool rebuildPending = false;  // the old scene was destroyed (OMEdit is reloading); restore once the new one exists
-  struct Follow {               // camera follow: only the camera centre moves; orientation and distance stay the user's
+  struct Follow {               // camera follow: a translating or co-rotating frame attached to a target
     int kind = 0;               // 0 stationary, 1 a scene object (id or prefix), 2 point variables of the shown result
     QString object;
     QStringList variables;      // x, y[, z] in world coordinates (the scene's coordinates)
-    QVector3D offset;           // camera centre minus target (keepOffset), else zero
+    QVector3D offset;           // camera centre minus target when the follow started (world), for reporting
+    bool rotate = false;        // co-rotate with the object's scene-node rotation
+    QString angle;              // or co-rotate by this result variable (rad) about axis (planar bodies: X.phi about z)
+    QVector3D axis{0, 0, 1};
+    // Absolute attachment: centre = p + q(rRel), orientation = q * qRel (q = 1 when translating); the distance stays the
+    // user's. rRel/qRel are recaptured whenever the camera is not what the follow last set (mouse, animation_camera).
+    QVector3D rRel;
+    QQuaternion qRel;
+    bool captured = false;
+    QVector3D lastP;            // target pose and camera of the last application
+    QQuaternion lastQ;
+    CameraState lastCam;
+    bool haveLast = false;
     QPointer<QObject> node;     // resolved scene node; re-resolved after every rebuild
     void *reader = nullptr;     // omc_result handle on the shown result; reopened when the result changes
     QString readerPath;
@@ -419,56 +431,92 @@ private:
 
   // ---- camera follow ------------------------------------------------------------------------------------------------
   // The target point in scene (= Modelica world) coordinates, as OMEdit shows it at the current animation time.
-  bool followTarget(Win &s, QVector3D *p, QString *why = nullptr)
+  // The shown result, opened through omc_result (point variables and the angle of a co-rotating frame).
+  bool followReader(Win &s, QString *why)
   {
     Win::Follow &f = s.follow;
+    const ResultApi &api = resultApi();
+    if (!api.ok()) { if (why) *why = "omc_result.dll is not available"; return false; }
+    if (s.path.isEmpty()) { if (why) *why = "the bridge does not know this window's result file (pass \"path\")"; return false; }
+    if (!f.reader || f.readerPath != s.path || f.readerGeneration != s.generation) {
+      if (f.reader) api.close(f.reader);
+      f.reader = api.open(s.path.toUtf8().constData(), nullptr);
+      f.readerPath = s.path;
+      f.readerGeneration = s.generation;
+      if (!f.reader) { if (why) *why = "cannot read " + s.path; return false; }
+    }
+    return true;
+  }
+  bool followValue(Win &s, const QString &name, double *v, QString *why)
+  {
+    if (!followReader(s, why)) return false;
+    if (resultApi().valueAt(s.follow.reader, name.toUtf8().constData(), clockOf(s.w).t, v)) return true;
+    if (why) *why = name + " is not readable in " + s.path;
+    return false;
+  }
+  // Target position p and orientation q of the followed frame (q = 1 for a translating frame).
+  bool followTarget(Win &s, QVector3D *p, QQuaternion *q, QString *why = nullptr)
+  {
+    Win::Follow &f = s.follow;
+    *q = QQuaternion();
     if (f.kind == 1) {
       if (!f.node)
         for (QObject *n : sceneNodes(viewerOf(s.w)))
           if (matches(n->objectName(), f.object)) { f.node = n; break; }
       if (!f.node) { if (why) *why = "no object matches " + f.object; return false; }
       *p = f.node->property("position").value<QVector3D>();
-      return true;
-    }
-    if (f.kind == 2) {
-      const ResultApi &api = resultApi();
-      if (!api.ok()) { if (why) *why = "omc_result.dll is not available"; return false; }
-      if (s.path.isEmpty()) { if (why) *why = "the bridge does not know this window's result file (pass \"path\")"; return false; }
-      if (!f.reader || f.readerPath != s.path || f.readerGeneration != s.generation) {
-        if (f.reader) api.close(f.reader);
-        f.reader = api.open(s.path.toUtf8().constData(), nullptr);
-        f.readerPath = s.path;
-        f.readerGeneration = s.generation;
-        if (!f.reader) { if (why) *why = "cannot read " + s.path; return false; }
-      }
-      const double t = clockOf(s.w).t;
+      if (f.rotate) *q = f.node->property("rotation").value<QQuaternion>().normalized();
+    } else if (f.kind == 2) {
       double v[3] = {0, 0, 0};
       for (int i = 0; i < f.variables.size(); ++i)
-        if (!api.valueAt(f.reader, f.variables[i].toUtf8().constData(), t, &v[i])) {
-          if (why) *why = f.variables[i] + " is not readable in " + s.path;
-          return false;
-        }
+        if (!followValue(s, f.variables[i], &v[i], why)) return false;
       *p = QVector3D(float(v[0]), float(v[1]), float(v[2]));
-      return true;
+    } else {
+      return false;
     }
-    return false;
+    if (!f.angle.isEmpty()) {
+      double a = 0;
+      if (!followValue(s, f.angle, &a, why)) return false;
+      *q = QQuaternion::fromAxisAndAngle(f.axis, float(a*180/M_PI));
+    }
+    return true;
   }
-  // Move only the camera centre (orientation and distance stay as the user left them).
+  static bool sameCamera(const CameraState &a, const CameraState &b)
+  {
+    return (a.center - b.center).lengthSquared() <= 1e-12f*(1 + b.distance*b.distance) && std::abs(a.distance - b.distance) <= 1e-6f*b.distance &&
+           1 - std::abs(QQuaternion::dotProduct(a.orientation.normalized(), b.orientation.normalized())) <= 1e-9f;
+  }
+  // Attach the camera to the target frame: centre = p + q(rRel), orientation = q * qRel, the distance stays the user's.
+  // A camera the follow did not set (mouse orbit, pan or zoom; animation_camera) is recaptured relative to the target's
+  // pose at that moment, so user moves are kept; otherwise the pose depends only on the target's pose (deterministic).
   void applyFollow(QWidget *w)
   {
     Win &s = win(w);
-    if (!s.follow.kind || s.bridgeReload || s.rebuildPending || !visualization(w)) return;
-    QQuickWidget *q = viewerOf(w);
+    Win::Follow &f = s.follow;
+    if (!f.kind || s.bridgeReload || s.rebuildPending || !visualization(w)) return;
+    QQuickWidget *v = viewerOf(w);
     QVector3D p;
+    QQuaternion q;
     QString why;
-    if (!q) return;
-    if (!followTarget(s, &p, &why)) { s.follow.error = why; return; }  // reported by state; camera stays
-    s.follow.error.clear();
-    CameraState c = cameraOf(q);
-    const QVector3D want = p + s.follow.offset;
-    if ((c.center - want).lengthSquared() < 1e-14f) return;
-    c.center = want;
-    setCamera(q, c);
+    if (!v) return;
+    if (!followTarget(s, &p, &q, &why)) { f.error = why; return; }  // reported by state; camera stays
+    f.error.clear();
+    CameraState c = cameraOf(v);
+    if (!f.captured || (f.haveLast && !sameCamera(c, f.lastCam))) {
+      const QVector3D rp = f.haveLast ? f.lastP : p;
+      const QQuaternion rq = f.haveLast ? f.lastQ : q;
+      f.rRel = rq.inverted().rotatedVector(c.center - rp);
+      f.qRel = (rq.inverted()*c.orientation).normalized();
+      f.captured = true;
+    }
+    CameraState want = c;
+    want.center = p + q.rotatedVector(f.rRel);
+    want.orientation = (q*f.qRel).normalized();
+    if (!sameCamera(c, want) || c.center != want.center) setCamera(v, want);
+    f.lastP = p;
+    f.lastQ = q;
+    f.lastCam = cameraOf(v);
+    f.haveLast = true;
   }
   // Every frame of the viewer: runs on the GUI thread before the scene is synchronised for rendering, after OMEdit has
   // moved the nodes for this frame, so the camera moves in the same frame (also for frames grabbed by the bridge).
@@ -576,6 +624,9 @@ private:
     if (f.kind == 1) fo["object"] = f.object;
     if (f.kind == 2) fo["variables"] = QJsonArray::fromStringList(f.variables);
     if (f.kind) {
+      fo["frame"] = f.rotate || !f.angle.isEmpty() ? "co-rotating" : "translating";
+      if (f.rotate) fo["rotate"] = true;
+      if (!f.angle.isEmpty()) { fo["angle"] = f.angle; fo["axis"] = v3(f.axis); }
       fo["offset"] = v3(f.offset);
       fo["active"] = f.error.isEmpty();
       if (!f.error.isEmpty()) fo["error"] = f.error;
@@ -833,14 +884,30 @@ private:
     if (a.contains("offset") && (off.size() != 3 || !std::isfinite(off[0].toDouble(NAN)) || !std::isfinite(off[1].toDouble(NAN)) ||
                                  !std::isfinite(off[2].toDouble(NAN))))
       return err("offset needs 3 finite numbers");
+    // Co-rotating frame: the object's node rotation (rotate), or an angle variable about an axis (default z).
+    f.rotate = a.value("rotate").toBool(false);
+    f.angle = a.value("angle").toString();
+    if (f.rotate && f.kind != 1) return err("rotate needs an object (for point variables give \"angle\")");
+    if (f.rotate && !f.angle.isEmpty()) return err("give either rotate or angle, not both");
+    if (a.contains("axis")) {
+      const QJsonArray ax = a.value("axis").toArray();
+      if (ax.size() != 3) return err("axis needs 3 numbers");
+      f.axis = QVector3D(float(ax[0].toDouble(NAN)), float(ax[1].toDouble(NAN)), float(ax[2].toDouble(NAN)));
+      if (!std::isfinite(f.axis.x()) || !std::isfinite(f.axis.y()) || !std::isfinite(f.axis.z()) || f.axis.length() < 1e-6f)
+        return err("axis needs 3 finite numbers, not all zero");
+      f.axis.normalize();
+    }
     // Validate the new target without disturbing the current follow; switch only when it resolves.
     Win::Follow old = s.follow;
     s.follow = f;
     QVector3D p;
+    QQuaternion qb;
     QString why;
-    bool ok = followTarget(s, &p, &why);
-    if (ok && f.kind == 2)
-      for (const QString &v : s.follow.variables)
+    bool ok = followTarget(s, &p, &qb, &why);
+    QStringList names = s.follow.variables;
+    if (!s.follow.angle.isEmpty()) names << s.follow.angle;
+    if (ok && s.follow.reader)
+      for (const QString &v : names)
         if (!resultApi().has(s.follow.reader, v.toUtf8().constData())) { ok = false; why = v + " is not a variable of the shown result"; break; }
     if (!ok) {
       if (s.follow.reader && resultApi().ok()) resultApi().close(s.follow.reader);
@@ -848,8 +915,12 @@ private:
       return err(why);
     }
     if (old.reader && resultApi().ok()) resultApi().close(old.reader);
+    const CameraState c = cameraOf(q);
     if (a.contains("offset")) s.follow.offset = QVector3D(float(off[0].toDouble()), float(off[1].toDouble()), float(off[2].toDouble()));
-    else s.follow.offset = a.value("keepOffset").toBool(false) ? cameraOf(q).center - p : QVector3D();
+    else s.follow.offset = a.value("keepOffset").toBool(false) ? c.center - p : QVector3D();
+    s.follow.rRel = qb.inverted().rotatedVector(s.follow.offset);  // the offset and the view are fixed in the target's frame
+    s.follow.qRel = (qb.inverted()*c.orientation).normalized();
+    s.follow.captured = true;
     hookFrames(s);
     applyFollow(w);
     return stateOf(w);

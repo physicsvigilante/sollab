@@ -16,7 +16,9 @@ Built from the model's own Modelica declarations, with no per-model code:
   re-simulate (e.g. an array size) gets its own control and an explicit "Rebuild" button. Rebuilding edits that literal in
   OMEdit's copy of the model (save it in OMEdit to keep it), recompiles, and restores time, play state, camera, follow and
   the applied parameter values.
-- **Camera.** Zoom, stay stationary, follow a scene object, or follow a point variable (e.g. `com[1..2]`).
+- **Camera.** Reference frame: Stationary, Translating or Co-rotating with a target, a planar body (co-rotating by its
+  angle), a scene object (by its own rotation) or a point such as `com[1..2]` (translating only). Orbit, pan and zoom
+  made while following are kept; a Zoom slider.
 
 Needs OMEdit started with the animation bridge (`tools/omedit-bridge/launch-omedit-1.28-dev.ps1 -Bridge`). Without it,
 the panel falls back to plain OMEdit `resimulate`.
@@ -132,6 +134,7 @@ def _restore_view(model, state, new_stop):
     follow = state.get("follow", {})
     if follow.get("mode") in ("object", "variables"):
         target = {"object": follow["object"]} if follow["mode"] == "object" else {"variables": follow["variables"]}
+        target.update({k: follow[k] for k in ("rotate", "angle", "axis") if k in follow})
         try:
             call("animation_follow", _url=BRIDGE, className=model, offset=follow.get("offset", [0, 0, 0]), **target)
         except RuntimeError:
@@ -187,13 +190,25 @@ def rebuild(model, name, value, overrides):
 
 
 def follow_choices(model):
-    """{label: animation_follow arguments}: stationary, scene objects (each object id and its top-level component) and
-    point variables (top-level time-varying arrays of exactly 2 or 3 elements in the result, e.g. com[1..2])."""
-    choices = {"Stationary": dict(stop=True)}
+    """{label: (translating args, co-rotating args or None)} for animation_follow:
+    - body: planar bodies in the result (X.r[1], X.r[2] and X.phi): the point, co-rotating by the angle X.phi
+      (also bodies drawn with symmetric shapes, or not drawn at all);
+    - object: scene objects (each object id and its top-level component), co-rotating with the object's own rotation;
+    - point: top-level time-varying arrays of exactly 2 or 3 elements (e.g. com[1..2]); translating only."""
+    choices = {}
+    try:
+        names = set(json.loads(call("getSimulationResultVariables", className=model, filter=r"^.+\.(r\[[12]\]|phi)$")))
+        for n in sorted(names):
+            if n.endswith(".phi") and f"{n[:-4]}.r[1]" in names and f"{n[:-4]}.r[2]" in names:
+                body = n[:-4]
+                point = dict(variables=[f"{body}.r[1]", f"{body}.r[2]"])
+                choices[f"body: {body}"] = (point, dict(point, angle=f"{body}.phi"))
+    except (OSError, RuntimeError, ValueError):
+        pass
     try:
         ids = json.loads(call("animation_visibility", _url=BRIDGE, className=model, list=True)).get("objectIds", [])
         for obj in sorted({re.split(r"[.\[]", i, 1)[0] for i in ids} | set(ids)):
-            choices[f"object: {obj}"] = dict(object=obj)
+            choices[f"object: {obj}"] = (dict(object=obj), dict(object=obj, rotate=True))
     except (OSError, RuntimeError, ValueError):
         pass
     try:
@@ -204,7 +219,7 @@ def follow_choices(model):
             arrays.setdefault(base, set()).add(int(idx.rstrip("]")))
         for base, idx in sorted(arrays.items()):
             if idx in ({1, 2}, {1, 2, 3}) and f"{base}[1]" not in parameters:
-                choices[f"point: {base}"] = dict(variables=[f"{base}[{i}]" for i in sorted(idx)])
+                choices[f"point: {base}"] = (dict(variables=[f"{base}[{i}]" for i in sorted(idx)]), None)
     except (OSError, RuntimeError, ValueError):
         pass
     return choices
@@ -236,7 +251,7 @@ def main():
     initial_mode = "preview" if options.preview else "live"
     mode = tk.StringVar(value=initial_mode)
     density = tk.IntVar(value=33)        # cached solutions per slider
-    camera = tk.StringVar(value="Stationary")
+    camera = tk.StringVar(value="")
     controls, applied, bounds = {}, {}, {}
     locked = []                          # widgets disabled while a structural rebuild runs
     rebuilding = False
@@ -386,7 +401,8 @@ def main():
             preview["want"] = None
             status.set("Cached: press a slider to build its solutions at the current baseline, then drag.")
 
-    targets = {"Stationary": dict(stop=True)}
+    targets = {}
+    frame_kind = tk.StringVar(value="stationary")
     zoom_level = tk.DoubleVar(value=0)
     applied_zoom = 0.0
     zoom_busy = False
@@ -411,11 +427,22 @@ def main():
         submit(lambda: call("animation_camera", _url=BRIDGE, className=model, zoom=factor), done)
 
     def on_camera(_event=None):
-        choice = camera.get()
-        args = targets.get(choice, dict(stop=True))
+        """Apply the reference frame: stationary, or translating / co-rotating with the chosen target (kept when the
+        frame changes)."""
+        kind, choice = frame_kind.get(), camera.get()
+        if kind != "stationary" and choice not in targets:
+            refresh_camera_choices()
+        if kind == "stationary" or choice not in targets:
+            args, label = dict(stop=True), "stationary" if kind == "stationary" else "stationary (choose a target)"
+        else:
+            translating, rotating = targets[choice]
+            args = rotating if kind == "co-rotating" and rotating else translating
+            label = f"{kind if args is rotating else 'translating'} with {choice}"
+            if kind == "co-rotating" and not rotating:
+                label += " (a point has no rotation)"
 
         def done(result):
-            status.set(f"Camera: {choice}" if not isinstance(result, Exception) else f"Camera follow failed: {result}")
+            status.set(f"Camera: {label}" if not isinstance(result, Exception) else f"Camera follow failed: {result}")
         submit(lambda: call("animation_follow", _url=BRIDGE, className=model, **args), done)
 
     def refresh_camera_choices():
@@ -491,11 +518,14 @@ def main():
         row += 1
         cam = ttk.Frame(frame)
         cam.grid(row=row, column=0, columnspan=2, sticky="w", pady=(6, 0))
-        ttk.Label(cam, text="Camera").pack(side="left")
-        camera_box = ttk.Combobox(cam, textvariable=camera, values=["Stationary"], state="readonly", width=40,
+        ttk.Label(cam, text="Frame").pack(side="left")
+        for text, value in (("Stationary", "stationary"), ("Translating", "translating"), ("Co-rotating", "co-rotating")):
+            ttk.Radiobutton(cam, text=text, value=value, variable=frame_kind, command=on_camera).pack(side="left", padx=(6, 0))
+        ttk.Label(cam, text="  with").pack(side="left")
+        camera_box = ttk.Combobox(cam, textvariable=camera, values=[], state="readonly", width=30,
                                   postcommand=refresh_camera_choices)
         camera_box.pack(side="left", padx=(6, 0))
-        camera_box.bind("<<ComboboxSelected>>", on_camera)
+        camera_box.bind("<<ComboboxSelected>>", lambda _e: (frame_kind.get() != "stationary" or frame_kind.set("translating"), on_camera()))
         ttk.Label(cam, text="Zoom").pack(side="left", padx=(12, 4))
         ttk.Scale(cam, from_=-2, to=2, variable=zoom_level, command=update_zoom,
                   orient="horizontal", length=160).pack(side="left")

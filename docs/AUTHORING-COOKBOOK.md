@@ -60,7 +60,7 @@ Quick-reference index of recurring authoring pitfalls, the one-line rule, and th
    - `animation_frame`: the rendered picture, optionally at a given time;
    - `animation_control`: time, play, speed;
    - `animation_camera`: views, orbit, zoom, exact pose;
-   - `animation_follow`: follow a body or a point such as the centre of mass, or return to a stationary camera;
+   - `animation_follow`: the camera's reference frame: stationary, translating with a body or a point (e.g. the centre of mass), or co-rotating with a body (`angle = "ring.phi"` for a planar body, `rotate = true` for an object's own rotation); the panel offers the same as Frame and Target;
    - `animation_visibility`: hide or show objects by Modelica name.
 5. **Change parameters without recompiling.** Expose top-level scalar `parameter`s **without** `Evaluate = true` or structural array dependencies, and bind both physics and visual dimensions to them. Then choose:
    - `animation_resimulate(className, variables)`: OMEdit's exact `resimulate`. The Variable Browser, plots and animation agree, and the view keeps its time, play state, camera, follow and hidden objects.
