@@ -17,13 +17,13 @@ if arrive then
 All runs verify exit code, solver identity (`LOG_SOLVER`), effective parameter overrides, full time-grid endpoints/monotonicity/coverage (`_check_grid`), bracketed interpolation, and finite observables, and clean up temporary build files automatically when invoked with no arguments.
 
 1. **Catalogue 09 free bowl bottom-start (`v0 = 7.5`, `tau = 1e-4`, CVODE and DASSL):**
-   Eliminates the 813-impact CVODE / 17-impact DASSL micro-bounce burst on tangential rim re-entry; captures plastically in 1 impact within `1.1*tau`, `blockedEntries == 0`, CVODE vs DASSL relative agreement `<= 1e-4` (`2.6e-5` on `heat@2s`, `5.6e-5` on `cyl.w@1.65s`, `5.0e-5` on `slip@1.65s`), and energy + friction heat drift `<= 5e-6 J`.
+   Eliminates the 813-impact CVODE / 17-impact DASSL micro-bounce burst on tangential rim re-entry; captures plastically in 1 impact within `1.1*tau`, `blockedEntries == 0`, CVODE vs DASSL relative agreement `<= 1e-4` (`2.6e-6` relative / `2.61e-5 J` absolute on `heat@2s`, `5.6e-5` on `cyl.w@1.65s`, `5.0e-5` on `slip@1.65s`), and energy + friction heat drift `<= 5e-6 J`.
 2. **Gravity bouncing-ball sequences (`e = 0.5, 0.9`; `tau = 1e-5, 1e-4, 1e-3`; `vRest = 1e-3, 1e-5`; `h0 = 1, 1e-4`):**
-   Preserves every resolved bounce with $t_{\text{fl}}/\tau > 1$ and captures strictly at $t_{\text{fl}}/\tau < 1$ (or `-gapRate < vRest`). Explicitly asserts `nSub == 0` when captured below $t_{\text{fl}}/\tau = 1$ (`e05_t1e3`, `e09_t1e3`, `e09_t1e4_vr1e5`) and explicitly asserts the analytically expected `nSub == 1` on `e05_t1e4` where $t_{\text{fl}}/\tau = 1.07$ falls in the narrow $1 < t_{\text{fl}}/\tau \le (1-e)/e = 2$ submerged exit-offset band.
+   Preserves every resolved bounce with $t_{\text{fl}}/\tau > 1$ and captures strictly at $t_{\text{fl}}/\tau < 1$ (or `-gapRate < vRest`). Explicitly asserts `nSub == 0` when captured below $t_{\text{fl}}/\tau = 1$ (`e05_t1e3`, `e09_t1e3`, `e09_t1e4_vr1e5`) and explicitly asserts the analytically expected `nSub == 1` on `e05_t1e4` where $t_{\text{fl}}/\tau = 1.07$ falls in the $1 < t_{\text{fl}}/\tau \le 2(1-e)/e = 2$ submerged exit-offset band.
 3. **Zero-gravity slow rebounds (`g = 0`, `vy0 = -2e-3 m/s`, `e = 0.5, 0.9`):**
    Never triggers when `gapAcc_free == 0`.
 4. **Concave arc & convex cylinder shallow impacts (`g = 0, 9.81`; `e = 1.0, 0.9, 0.5`):**
-   Verifies event-paired pre-impact `(v_in, a_in)` and $t_{\text{fl}}/\tau$ on both sides of the boundary: rebounds cleanly at $t_{\text{fl}}/\tau = 1.10\text{–}1.22$ (`alpha = 0.04 deg`), captures plastically in 1 impact at $t_{\text{fl}}/\tau \le 0.61$ (`alpha <= 0.02 deg`), and never falsely captures convex impacts (`gapAcc_free > 0`, `nImpacts == 1`).
+   Verifies event-paired pre-impact `(v_in, a_in)` and $t_{\text{fl}}/\tau$ on both sides of the boundary: rebounds cleanly at $t_{\text{fl}}/\tau = 1.10\text{–}1.22$ (`alpha = 0.04°` for `e = 1.0, 0.9`; `alpha = 0.08°` for `e = 0.5`), captures plastically in 1 impact at $t_{\text{fl}}/\tau \le 0.61$ (`alpha = 0.02°` for `e = 1.0, 0.9`; `alpha = 0.04°` for `e = 0.5`), and never falsely captures convex impacts (`gapAcc_free > 0`, `nImpacts == 1`).
 
 ## Run
 

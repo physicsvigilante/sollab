@@ -1,24 +1,25 @@
 """Grazing-return capture qualification for Sollab.Mechanics.UnilateralStop1D.
 
-Verifies the exact scale-free one-pulse flight-duration criterion inside `if arrive then`:
+Verifies the scale-free local frozen-acceleration flight-time criterion inside `if arrive then`:
     eEff = if 2*eCand*(-gapRate) < -gapAcc*tau then 0 else eCand;
 
 Covers all dedicated checks in assessments/rim-reentry-2026-12-07/NEON-GRAZING.md §4:
 1. Catalogue 09 free bowl bottom-start (v0 = 7.5, tau = 1e-4, CVODE and DASSL):
    1 plastic capture (no chatter), zero blockedEntries, sustained contact within 1.1*tau,
-   6-digit CVODE/DASSL agreement on heat@2s, cyl.w@1.65s, slip@1.65s, and energy+heat conservation.
+   CVODE/DASSL agreement <= 1e-4 relative on heat@2s, cyl.w@1.65s, slip@1.65s, and energy+heat conservation.
 2. Gravity bouncing-ball sequences (e = 0.5 and 0.9, tau = 1e-5/1e-4/1e-3, vRest = 1e-3 and 1e-5, h0 = 1 and 1e-4):
-   preserves every resolved bounce with t_flight > tau, captures strictly at t_flight < tau (or vRest),
-   zero submerged rebounds.
+   preserves every resolved bounce with t_fl/tau > 1, captures strictly at t_fl/tau < 1 (or vRest),
+   and explicitly asserts the single analytically expected submerged rebound on e05_t1e4 (1 < t_fl/tau <= 2*(1-e)/e).
 3. Zero-gravity slow elastic and partially-elastic rebounds (e = 0.5 and 0.9, vy0 = -2e-3 m/s):
    never falsely captured when gapAcc_free = 0.
 4. Concave arc (inside = true, g = 0 and 9.81, e = 1.0/0.9/0.5) and convex cylinder (inside = false):
-   tracks the exact t_flight = tau boundary on concave arcs (rebounds at 1.10-1.22 tau, captures <= 0.61 tau)
+   tracks the exact t_fl/tau = 1 boundary on concave arcs (rebounds at 1.10-1.22 tau, captures <= 0.61 tau)
    and never falsely captures shallow convex impacts (gapAcc_free > 0).
 
 Usage: python experiments/contact-grazing/verify.py [out_dir]
 """
 import math
+import re
 import subprocess
 import sys
 import tempfile
@@ -63,8 +64,11 @@ def run_solver(nb, label, *, model, solver="dassl", params=None, stop=None, step
     log_path.write_text(log, encoding="utf8")
     require_overrides_applied(log)
     assert proc.returncode == 0 and "simulation finished successfully" in log, log[-1000:]
-    # Independently verify the requested integration method actually ran
-    assert solver.lower() in log.lower(), f"{label}: requested solver {solver!r} not confirmed in solver log"
+    # Independently verify the requested integration method from OMC's structured LOG_SOLVER identity record
+    found_solvers = [m.lower() for m in re.findall(r"LOG_SOLVER\s*\|[^\r\n]*recognized solver:\s*([A-Za-z0-9_+-]+)", log)]
+    assert found_solvers and set(found_solvers) == {solver.lower()}, (
+        f"{label}: expected solver {solver!r}, LOG_SOLVER reported {found_solvers!r}"
+    )
     if params:
         require_effective_overrides(mat, params)
     time, read = read_trajectory(mat)
@@ -154,7 +158,7 @@ def suite_bounce_and_zerog(out):
     # (label, params, stop, step, expect_nImp, expect_nClr, expect_nSub, check_tfl_lt_tau)
     cases = [
         ("e05_t1e5", dict(e=0.5, tau=1e-5, vRest=1e-3, h0=1.0, g=9.81), 2.0, 1e-4, 13, 12, 0, False),
-        # At e=0.5, pulse exit offset -(1-e)*u*tau/2 exceeds rise (e*u)^2/(2*a) in the narrow band 1 < t_fl/tau <= (1-e)/e = 2
+        # At e=0.5, pulse exit offset -(1-e)*u*tau/2 exceeds rise (e*u)^2/(2*a) in the band 1 < t_fl/tau <= 2*(1-e)/e = 2
         # (here t_fl/tau = 1.07 > 1, so the single submerged rebound is expected and asserted explicitly).
         ("e05_t1e4", dict(e=0.5, tau=1e-4, vRest=1e-3, h0=1.0, g=9.81), 2.0, 1e-4, 12, 11, 1, False),
         ("e05_t1e3", dict(e=0.5, tau=1e-3, vRest=1e-3, h0=1.0, g=9.81), 2.0, 1e-4, 9, 8, 0, True),
