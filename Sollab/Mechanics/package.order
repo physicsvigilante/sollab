@@ -7,5 +7,6 @@ CircleLinePort
 CircleCirclePort
 PlanarCurvePort
 SphereSurfacePort
+CircularVGroovePort3D
 UnilateralStop1D
 CompliantStop1D
