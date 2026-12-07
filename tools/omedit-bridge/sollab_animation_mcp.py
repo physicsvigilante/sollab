@@ -38,7 +38,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 from native_toolchain import OM  # noqa: E402  (SOLLAB_OMHOME overrides the pinned install)
 OMBIN = OM / "bin"
-VERSION = "1.3.1"
+VERSION = "1.3.2"
 args = None
 LOCK = threading.Lock()
 LOG = None
@@ -731,10 +731,10 @@ def t_status(a):
 
 SCHEMA_CLS = {"className": {"type": "string", "description": "Model whose result is animated (default: the active animation window)"}}
 TOOLS = {
-    "animation_status": (t_status, "Bridge and OMEdit status: build pinning, open animation windows, precomputed-case sessions.", {}, []),
+    "animation_status": (t_status, "Bridge and OMEdit status: build pinning, ready (OMEdit's main window is shown; opening is refused before), open animation windows, precomputed-case sessions.", {}, []),
     "animation_open": (t_open, "Open OMEdit's native 3D animation for the model's current simulation result (simulate it first with "
                        "OMEdit's simulate tool; the model needs -d=visxml, e.g. annotation(__OpenModelica_commandLineOptions=\"-d=visxml\")). "
-                       "No recompilation.", {"className": {"type": "string"}}, ["className"]),
+                       "No recompilation. Shows OMEdit's Plotting perspective if hidden and makes the window the current tab.", {"className": {"type": "string"}}, ["className"]),
     "animation_close": (t_close, "Close the model's animation window.", SCHEMA_CLS, []),
     "animation_state": (t_state, "Animation state: time, start/stop time, playing, speed, repeat, camera, objects, hidden objects, "
                         "which case is shown, and whether OMEdit's Variable Browser matches it.", SCHEMA_CLS, []),
@@ -749,7 +749,7 @@ TOOLS = {
                              "like port[3] or marker). Unknown names are an error. list=true returns all object ids.", SCHEMA_CLS | {
         "hide": {"type": "array", "items": {"type": "string"}}, "show": {"type": "array", "items": {"type": "string"}},
         "showAll": {"type": "boolean"}, "list": {"type": "boolean"}}, []),
-    "animation_layout": (t_layout, "Maximise the animation pane inside OMEdit (bigger frames); optionally resize OMEdit's main window "
+    "animation_layout": (t_layout, "Make the animation the current tab and maximise it inside OMEdit (bigger frames); optionally resize OMEdit's main window "
                          "[width, height] or move it behind other windows (lower=true).", SCHEMA_CLS | {
         "maximize": {"type": "boolean"}, "mainWindow": {"type": "array", "items": {"type": "integer"}}, "lower": {"type": "boolean"}}, []),
     "animation_follow": (t_follow, "Camera follows a moving body during playback, seeks, resimulate, previews and cases: object = a "
@@ -762,7 +762,7 @@ TOOLS = {
                                                        "description": "explicit camera-centre offset [dx, dy, dz] from the target"},
         "stop": {"type": "boolean"}}, []),
     "animation_frame": (t_frame, "Rendered frame of the OMEdit animation as an image, with its time, camera and case. With time: the "
-                        "frame at that time, after which playback returns where it was (restore=false leaves it there).", SCHEMA_CLS | {
+                        "frame at that time, after which playback returns where it was (restore=false leaves it there). An error, not an empty or squashed image, when the viewer has no size or is a background tab (call animation_layout).", SCHEMA_CLS | {
         "time": {"type": "number"}, "restore": {"type": "boolean"}, "maxWidth": {"type": "integer", "description": "default 1280"}}, []),
     "animation_resimulate": (t_resimulate, "Change parameters and re-simulate with OMEdit's own resimulate (no recompilation); the open "
                              "animation keeps its time, play state, camera and hidden objects. All variables are validated first. "

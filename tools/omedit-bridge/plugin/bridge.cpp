@@ -641,13 +641,16 @@ private:
     if (op == "layout") {
       // Maximise the animation sub-window inside OMEdit; optionally size OMEdit's main window ([w, h]) and keep it
       // behind other windows (for disposable instances).
+      showPlotting();
+      QWidget *main = nullptr;
       for (QWidget *x : QApplication::topLevelWidgets())
         if (x->inherits("MainWindow")) {
+          main = x;
           const QJsonArray sz = a.value("mainWindow").toArray();
           if (sz.size() == 2) { x->showNormal(); x->resize(sz[0].toInt(), sz[1].toInt()); }
-          if (a.value("lower").toBool()) x->lower();
         }
       showWindow(w, a.value("maximize").toBool(true));
+      if (main && a.value("lower").toBool()) main->lower();  // last, so nothing above re-raises it
       return stateOf(w);
     }
     return err("unknown op " + op);
@@ -968,6 +971,10 @@ private:
     if (q->width() < 2 || q->height() < 2)  // an empty image is not a frame
       return err(QString("the animation viewer is not visible (%1x%2): show OMEdit's Plotting perspective, un-minimise the window, or use layout")
                    .arg(q->width()).arg(q->height()));
+    if (auto *sub = qobject_cast<QMdiSubWindow *>(w->parentWidget()))  // a background tab is not laid out: a squashed strip
+      if (QMdiArea *m = sub->mdiArea())
+        if (m->viewMode() == QMdiArea::TabbedView && m->currentSubWindow() != sub)
+          return err("this animation is a background tab in OMEdit; call layout (or open) to make it the current tab first");
     const Clock before = clockOf(w);
     const bool at = a.contains("time");
     if (at) {

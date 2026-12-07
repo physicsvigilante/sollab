@@ -690,6 +690,18 @@ def fresh_open():
     png = base64.b64decode(f.get("png", ""))
     check("fresh OMEdit (no simulate yet): open switches to Plotting and frames are real images",
           s.get("ok") and f.get("ok") and len(png) > 2000 and f["frameSize"][0] > 600, frameSize=f.get("frameSize"), error=f.get("error"))
+    # a second result opens as the current tab; the first becomes a background tab
+    other = d / "Second_res.mat"
+    shutil.copy(d / "StructuralBalls_res.mat", other)
+    shutil.copy(d / "StructuralBalls_visual.xml", d / "Second_visual.xml")
+    br("open", path=str(other))
+    bg = br("frame", window=path)
+    br("layout", window=path, lower=True)
+    fg = br("frame", window=path)
+    check("frame of a background tab is an error (not a squashed image); after layout it is a real frame",
+          not bg.get("ok") and "background tab" in bg.get("error", "") and fg.get("ok") and fg["frameSize"][0] > 600,
+          background=bg.get("error"), after=fg.get("frameSize"))
+    br("close", window=str(other))
     br("close", window=path)
 
 
