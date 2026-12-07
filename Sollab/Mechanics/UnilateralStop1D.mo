@@ -73,7 +73,9 @@ equation
   assert(not unresolved, "UnilateralStop1D: a rough impact lost compression (N < -NTol) during the impulse - unresolved coupled or Painleve impact, outside this law's scope");
   when {arrive, rest, release, compEnd, restEnd} then
     if arrive then
-      eEff = eCand; mode = 2; aImp = -(1 + eEff)*gapRate/tau; W0 = work; Wc = 0; restitution = false;
+      // Capture grazing/sub-resolution arrivals whose free rebound flight time 2*e*(-gapRate)/(-gapAcc) < tau
+      eEff = if 2*eCand*(-gapRate) < -gapAcc*tau then 0 else eCand;
+      mode = 2; aImp = -(1 + eEff)*gapRate/tau; W0 = work; Wc = 0; restitution = false;
       gRef = pre(gRef); nImpacts = pre(nImpacts); unresolved = pre(unresolved);
     elseif rest then
       eEff = 0; mode = 1; aImp = 0; W0 = pre(W0); Wc = pre(Wc); restitution = false;
@@ -112,7 +114,7 @@ work (Stronge's energetic restitution). The model's own equations carry the impu
 For a frictionless impact at constant mobility this equals Newton's v<sup>+</sup> = -e&middot;v<sup>-</sup>, lasts <code>tau</code>
 and leaves an exit gap (1-e)/2&middot;v<sup>-</sup>&middot;tau relative to impact onset; with friction or changing mobility
 <code>tau</code> is a nominal clock and the duration can differ. A completed energetic impact with dissipative friction does no
-net positive normal work. Arrivals slower than <code>vRest</code> are captured plastically; after a plastic capture the position
+net positive normal work. Arrivals slower than <code>vRest</code>, or whose free-flight rebound duration <code>2*e*(-gapRate)/(-gapAcc_free)</code> under an inward free acceleration (<code>gapAcc_free &lt; 0</code>) is shorter than one impact duration <code>tau</code>, are captured plastically; after a plastic capture the position
 offset is kept as the contact reference. Position and impulse carry an O(<code>tau</code>) error, so size <code>tau</code> on the
 most demanding observable and check <code>tau</code>/10 when an impact result matters. A contact pulled in tension during the impact drops out, so a coupled
 contact that should separate does. <code>work</code> includes the (small) drift-stabilisation work.</p>
