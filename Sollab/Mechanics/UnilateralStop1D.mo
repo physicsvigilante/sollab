@@ -35,8 +35,8 @@ protected
   discrete Boolean unresolved(start = false, fixed = true);
   discrete Boolean armed(fixed = false) "A finite surface is one-sided: contact is admitted only once the body is on its free side over the span";
   Real eCand = if -gapRate < vRest then 0 else e "Restitution an arrival would get";
-  Boolean arrive = avail and pre(armed) and pre(mode) == 0 and gap < 0 and gapRate < -vEps and gapAcc < -(1 + eCand)*gapRate/tau;
-  Boolean rest = avail and pre(armed) and pre(mode) == 0 and abs(gapRate) <= vEps and (gap < 0 and gapAcc < -aEps or gap < pre(gRef) - gTol) "closing at rest, or creeping inward past the gap budget";
+  Boolean arrive = avail and (if useAvailable then pre(armed) else true) and pre(mode) == 0 and gap < 0 and gapRate < -vEps and gapAcc < -(1 + eCand)*gapRate/tau;
+  Boolean rest = avail and (if useAvailable then pre(armed) else true) and pre(mode) == 0 and abs(gapRate) <= vEps and (gap < 0 and gapAcc < -aEps or gap < pre(gRef) - gTol) "closing at rest, or creeping inward past the gap budget";
   Boolean release = pre(mode) <> 0 and (N < -NTol or not avail);
   Boolean compEnd = pre(mode) == 2 and not pre(restitution) and gapRate >= 0;
   Boolean restEnd = pre(mode) == 2 and pre(restitution) and work - pre(W0) - pre(Wc) >= -pre(eEff)^2*pre(Wc) "rebound work reached e^2 x compression work";
