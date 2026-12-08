@@ -41,6 +41,7 @@ protected
   SI.Position py = cy - R*qr.n[2];
   Boolean loadedInvalid;
   Boolean unresolvedQuery;
+  discrete Boolean invalidInactiveTransition(start = false, fixed = true);
   Real availSign "Real +/-1 indicator so OMC/DASSL generates exact state-event zero-crossings on availability transitions";
   Real exactSign "Real +/-1 indicator for explicit state events between exact geometry and certified unloaded inactive branch";
   function statusToSign
@@ -104,14 +105,20 @@ equation
   exactSign = statusToExactSign(qr.status);
   exactBranch = (exactSign >= 0.0);
 
-  // UNRESOLVED never certifies separation; loaded AMBIGUOUS/DEGENERATE always fails closed regardless of opt-outs.
+  // UNRESOLVED never certifies separation; AMBIGUOUS/DEGENERATE fails closed unless strictly separated on the FREE side
+  // (signed d > R + loadMargin, unsigned dist > R + loadMargin, secondDist > R + loadMargin) and entering from gap > 0.
   unresolvedQuery = (qr.status == GT.Status.UNRESOLVED);
   loadedInvalid = (qr.status == GT.Status.AMBIGUOUS or qr.status == GT.Status.DEGENERATE)
-                  and (qr.dist <= R + loadMargin or qr.secondDist <= R + loadMargin);
+                  and (qr.d <= R + loadMargin or qr.dist <= R + loadMargin or qr.secondDist <= R + loadMargin);
+  when not exactBranch and pre(exactBranch) then
+    invalidInactiveTransition = pre(invalidInactiveTransition) or (pre(gap) <= 0.0);
+  end when;
   assert(not unresolvedQuery,
     "PlanarCurvePort: UNRESOLVED geometry query (root isolation incomplete; cannot certify separation or contact)");
   assert(not loadedInvalid,
     "PlanarCurvePort: ambiguous or degenerate potentially loaded contact (split opposing walls into separate features or verify radius/curvature)");
+  assert(not invalidInactiveTransition,
+    "PlanarCurvePort: refused transition from non-positive signed gap (gap <= 0) onto inactive singular/ambiguous branch");
   assert(exactBranch or (abs(normal.f) <= 1e-9 and abs(tangent.f) <= 1e-9),
     "PlanarCurvePort: nonzero load on inactive singular/ambiguous branch (connect port.available to stop.available with useAvailable = true)");
 
@@ -143,9 +150,11 @@ equation
 <code>CompliantStop1D</code>), differentiable <code>tangent</code> slip flange (compatible with MSL
 <code>Brake</code>), and zero-crossing <code>available</code> status.</p>
 <p>Unloaded certified focal/medial-axis singularities (<code>AMBIGUOUS</code>/<code>DEGENERATE</code>
-with <code>dist &gt; R + loadMargin</code> and <code>secondDist &gt; R + loadMargin</code>) transition
+with certified free-side signed clearance <code>d &gt; R + loadMargin</code>,
+<code>dist &gt; R + loadMargin</code>, <code>secondDist &gt; R + loadMargin</code>, and
+<code>pre(gap) &gt; 0</code> on any transition from an exact branch) transition
 via explicit state events to a mutually consistent force-free inactive coordinate without invoking
 singular derivatives on <code>BaseCurve2D</code>. Any <code>UNRESOLVED</code> query or potentially
-loaded singular/ambiguous query fails closed.</p>
+loaded / compressed singular or ambiguous query fails closed.</p>
 </html>"));
 end PlanarCurvePort;

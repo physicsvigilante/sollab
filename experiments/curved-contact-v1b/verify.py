@@ -42,7 +42,11 @@ def run_models_in_pkg(
     pkg_mo: str,
     runs: list[dict],
 ) -> dict[str, tuple[int, str, list[dict[str, float]]]]:
-    """Build and simulate one or more models from a single temporary package inside a self-cleaning TemporaryDirectory."""
+    """Build and simulate one or more models from a single temporary package inside a self-cleaning TemporaryDirectory.
+
+    Always verifies compilation (buildModel -> .exe) separately BEFORE execution for every model,
+    including expect_fail=True cases, so flatten/compile errors can never pass as physical refusals.
+    """
     results: dict[str, tuple[int, str, list[dict[str, float]]]] = {}
     with tempfile.TemporaryDirectory(prefix="sollab-v1b-") as td:
         td_path = Path(td)
@@ -63,26 +67,38 @@ def run_models_in_pkg(
             solver = cfg.get("solver", "dassl")
             tol = cfg.get("tolerance", 1e-8)
             expect_fail = cfg.get("expect_fail", False)
+            expect_phase = cfg.get("expect_phase", None)  # "init" or "runtime"
+            expect_msg = cfg.get("expect_msg", None)
 
+            # Phase A: Always verify clean buildModel -> <tag>.exe first (even for expect_fail=True!)
             mos = textwrap.dedent(f"""\
                 loadModel(Modelica, {{"4.1.0"}});
                 loadFile("{ nt.PM.as_posix() }");
                 loadFile("{ (REPO / 'Sollab' / 'package.mo').as_posix() }");
                 loadFile("{ mo_path.as_posix() }");
-                res := simulate({mname}, startTime=0.0, stopTime={stop_t}, numberOfIntervals={intervals},
-                  method="{solver}", tolerance={tol}, outputFormat="mat", fileNamePrefix="{tag}",
-                  simflags="-lv=LOG_SOLVER");
-                print("MESSAGES=" + res.messages + "\\n");
-                print("ERR=" + getErrorString() + "\\n");
+                ok := buildModel({mname}, startTime=0.0, stopTime={stop_t}, numberOfIntervals={intervals},
+                  method="{solver}", tolerance={tol}, outputFormat="mat", fileNamePrefix="{tag}");
+                print("BUILD_ERR=" + getErrorString() + "\\n");
             """)
             mos_path = td_path / f"{tag}.mos"
             mos_path.write_text(mos, encoding="utf-8")
-            p = subprocess.run([str(OMC), str(mos_path)], cwd=str(td_path), env=env, capture_output=True, text=True, timeout=240)
-            log = p.stdout + "\n" + p.stderr
+            pb = subprocess.run([str(OMC), str(mos_path)], cwd=str(td_path), env=env, capture_output=True, text=True, timeout=240)
+            build_log = pb.stdout + "\n" + pb.stderr
+            exe_path = td_path / f"{tag}.exe"
+            assert pb.returncode == 0 and exe_path.exists() and "Failed to build model" not in build_log, (
+                f"{tag}: buildModel failed (rc={pb.returncode}, exe={exe_path.exists()})\n{build_log[-1400:]}"
+            )
+
+            # Phase B: Execute the compiled binary directly
             mat_path = td_path / f"{tag}_res.mat"
+            pr = subprocess.run(
+                [str(exe_path), "-r", mat_path.name, "-lv=LOG_SOLVER"],
+                cwd=str(td_path), env=env, capture_output=True, text=True, timeout=180,
+            )
+            log = pr.stdout + "\n" + pr.stderr
             rows: list[dict[str, float]] = []
             if not expect_fail:
-                assert p.returncode == 0, f"{tag}: OMC rc={p.returncode}\n{log[-1400:]}"
+                assert pr.returncode == 0, f"{tag}: runtime rc={pr.returncode}\n{log[-1400:]}"
                 assert "The simulation finished successfully." in log, f"{tag}: simulation did not succeed\n{log[-1400:]}"
                 m_sol = re.search(r"recognized solver:\s*(\w+)", log, re.IGNORECASE)
                 solver_id = m_sol.group(1).lower() if m_sol else "unknown"
@@ -90,7 +106,25 @@ def run_models_in_pkg(
                 assert mat_path.exists(), f"{tag}: missing MAT result"
                 rows = nt.load_mat(mat_path)
                 assert abs(rows[-1]["time"] - stop_t) < 1e-6, f"{tag}: horizon {rows[-1]['time']} != {stop_t}"
-            results[tag] = (p.returncode, log, rows)
+            else:
+                assert pr.returncode != 0, f"{tag}: expected refusal but executable returned 0\n{log[-1200:]}"
+                assert "The simulation finished successfully." not in log, f"{tag}: expected refusal but simulation succeeded"
+                assert "The initialization problem is inconsistent" not in log, (
+                    f"{tag}: failed via inconsistent initialization equations instead of diagnostic assertion\n{log[-1200:]}"
+                )
+                assert expect_msg, f"{tag}: expect_fail=True must declare an exact expect_msg diagnostic"
+                assert expect_msg in log, f"{tag}: missing expected diagnostic {expect_msg!r}\n{log[-1200:]}"
+                if expect_phase == "init":
+                    assert "during initialization" in log, f"{tag}: expected initialization refusal\n{log[-1200:]}"
+                elif expect_phase == "runtime":
+                    assert "during initialization" not in log, f"{tag}: refused during initialization instead of runtime\n{log[-1200:]}"
+                    m_t = re.search(r"The following assertion has been violated at time\s+([0-9eE.+-]+)", log)
+                    assert m_t is not None and float(m_t.group(1)) > 0.0, (
+                        f"{tag}: expected runtime assertion at time > 0\n{log[-1200:]}"
+                    )
+                else:
+                    raise AssertionError(f"{tag}: expect_phase must be 'init' or 'runtime', got {expect_phase!r}")
+            results[tag] = (pr.returncode, log, rows)
     return results
 
 
@@ -655,7 +689,9 @@ def suite_3_recovery_grooves_and_fail_closed() -> None:
         {"model": "V1BSuite3.Test3DVRegCreep", "tag": "creep3d", "stop_time": 2.0, "intervals": 500},
         {"model": "V1BSuite3.Test3DSymmetricVGroove", "tag": "vgroove", "stop_time": 1.0, "intervals": 500},
         {"model": "V1BSuite3.Test3DCurvedVGrooveSeam", "tag": "curved_vg", "stop_time": 0.6, "intervals": 600},
-        {"model": "V1BSuite3.TestFailClosedAmbiguity", "tag": "ambig_fail", "stop_time": 0.05, "intervals": 10, "expect_fail": True},
+        {"model": "V1BSuite3.TestFailClosedAmbiguity", "tag": "ambig_fail", "stop_time": 0.05, "intervals": 10,
+         "expect_fail": True, "expect_phase": "init",
+         "expect_msg": "SphereSurfacePort: ambiguous or degenerate potentially loaded contact"},
     ])
 
     # 3a: Circle recovery
@@ -959,11 +995,60 @@ def suite_5_v11_hardening_probes() -> None:
           import T = Modelica.Mechanics.Translational;
           import B = Modelica.Blocks.Sources;
 
-          // Probe 1a: CompliantStop1D(gEntry=1e-3) repeated entry across gap = -gEntry/2 (-0.5 mm) has ZERO energy jump (h = gap + gEntry > 0)
+          model HorizontalSpring2D
+            parameter Real k = 160.0;
+            input Real x_pos;
+            PM.Interfaces.Frame_b frame_b;
+          equation
+            frame_b.fx = k*x_pos;
+            frame_b.fy = 0.0;
+            frame_b.t = 0.0;
+          end HorizontalSpring2D;
+
+          model PoseDriver2D
+            input Real x_in;
+            input Real y_in;
+            input Real phi_in;
+            PM.Interfaces.Frame_b frame_b;
+          equation
+            frame_b.x = x_in; frame_b.y = y_in; frame_b.phi = phi_in;
+          end PoseDriver2D;
+
+          model PoseDriver3D
+            input Real r_in[3];
+            MB.Interfaces.Frame_b frame_b;
+          equation
+            frame_b.r_0 = r_in;
+            frame_b.R = MB.Frames.nullRotation();
+          end PoseDriver3D;
+
+          // Probe 1a-i: CompliantStop1D(gEntry=1e-3) repeated availability exit/re-entry across x=0 at exact gap = -gEntry/2 (-0.5 mm)
+          // verifies U_before = U_after = 0 identically across >= 3 availability acquisitions (zero compensating energy)
+          model Probe1aRepeatedEntry
+            parameter Real kx = 160.0;
+            inner PM.PlanarWorld planarWorld(constantGravity={0, 0}, enableAnimation=false);
+            PM.Parts.Fixed fixed(r={0, 0});
+            PM.Parts.Body disk(m=1.0, I=0.005,
+              r(start={-0.08, 0.1 - 0.0005}, each fixed=true),
+              v(start={0.0, 0.0}, each fixed=true),
+              phi(start=0.0, fixed=true), w(start=0.0, fixed=true), animate=false);
+            HorizontalSpring2D hSpring(k=kx, x_pos=disk.r[1]);
+            SM.PlanarCurvePort port(redeclare package Geom = G.Line2D,
+              spec=G.Line2D.Spec(p0={0, 0}, dir={1, 0}, uMin=0.0, uMax=2.0, side=1.0), R=0.1);
+            SM.CompliantStop1D stop(c=2e4, d=0.0, useAvailable=true, gEntry=1e-3);
+            Real E_raw = 0.5*disk.m*(disk.v*disk.v) + 0.5*kx*disk.r[1]^2 + stop.storedEnergy;
+          equation
+            connect(hSpring.frame_b, disk.frame_a);
+            connect(fixed.frame, port.track);
+            connect(disk.frame_a, port.disk);
+            connect(port.normal, stop.flange);
+            connect(port.available, stop.available);
+          end Probe1aRepeatedEntry;
+
+          // Probe 1a-ii: Acquisition across x=0 at gap = -gEntry/2 (h = +0.5e-3 > 0) followed by elastic bounce into h < 0
           model Probe1aShiftedClearanceZeroEnergy
             inner PM.PlanarWorld planarWorld(constantGravity={0, -9.81}, enableAnimation=false);
             PM.Parts.Fixed fixed(r={0, 0});
-            // Starts off-span (x=-0.1, y=0.1 - 0.0005), enters span x>=0 at t=0.1 with gap=-0.5e-3 (h=+0.5e-3 > 0), falls onto surface & bounces!
             PM.Parts.Body disk(m=1.0, I=0.005,
               r(start={-0.1, 0.1 - 0.0005 + 0.5*9.81*0.01}, each fixed=true),
               v(start={1.0, 0.0}, each fixed=true),
@@ -1225,49 +1310,156 @@ def suite_5_v11_hardening_probes() -> None:
 
           model Probe7aFrictionlessImpact extends Probe7aSpatialImpactFlag(rough=false); end Probe7aFrictionlessImpact;
           model Probe7aRoughImpact extends Probe7aSpatialImpactFlag(rough=true); end Probe7aRoughImpact;
+
+          // R1 (2-D): Pro's ExteriorSingularityWithCompression — compressed exterior Circle2D approaching center (0,0)
+          // MUST fail closed BEFORE switching to inactive proxy (never silently discard ~7.2 J stored energy!)
+          model ProbeR1ExteriorSingularity2D
+            inner PM.PlanarWorld planarWorld(constantGravity={0, 0}, enableAnimation=false);
+            PM.Parts.Fixed fixed(r={0, 0});
+            PoseDriver2D drv(x_in=if time < 0.2 then 0.2 - time else 0.0, y_in=0.0, phi_in=0.0);
+            SM.PlanarCurvePort port(redeclare package Geom = G.Circle2D,
+              spec=G.Circle2D.Spec(center={0,0}, radius=0.1, uMin=-Modelica.Constants.pi, uMax=Modelica.Constants.pi, side=-1.0, periodic=true),
+              R=0.02, loadMargin=0.005);
+            SM.CompliantStop1D stop(c=1000.0, d=0.0, useAvailable=true);
+          equation
+            connect(fixed.frame, port.track);
+            connect(drv.frame_b, port.disk);
+            connect(port.normal, stop.flange);
+            connect(port.available, stop.available);
+          end ProbeR1ExteriorSingularity2D;
+
+          // R1 (3-D): Compressed inverted Paraboloid3D(side=-1) approaching focus (0,0,1) from below (signed d < 0)
+          // MUST fail closed BEFORE switching to inactive proxy!
+          model ProbeR1ExteriorSingularity3D
+            inner MB.World world(g=0.0, n={0, 0, -1}, enableAnimation=false);
+            MB.Parts.Fixed fixed(r={0, 0, 0});
+            PoseDriver3D drv(r_in={0.0, 0.0, if time < 0.15 then -0.2 + 8.0*time else 1.0});
+            SM.SphereSurfacePort port(redeclare package Geom = G.Paraboloid3D,
+              spec=G.Paraboloid3D.Spec(a=0.5, b=0.5, uMin=-2.0, uMax=2.0, vMin=-2.0, vMax=2.0, side=-1.0),
+              R=0.05, loadMargin=0.01, mu=0.0);
+            SM.CompliantStop1D stop(c=1000.0, d=0.0, useAvailable=true);
+          equation
+            connect(fixed.frame_b, port.surface);
+            connect(drv.frame_b, port.sphere);
+            connect(port.normal, stop.flange);
+            connect(port.available, stop.available);
+          end ProbeR1ExteriorSingularity3D;
+
+          // R2a: CompliantStop1D blockNegativeEntry=true with useAvailable=false MUST fail cleanly at initialization
+          model ProbeR2aBlockWithoutAvailability
+            T.Sources.Position pos;
+            B.Constant g0(k=-0.001);
+            SM.CompliantStop1D stop(c=1e5, d=0.0, useAvailable=false, blockNegativeEntry=true, contactStart=false, gEntry=0.0);
+          equation
+            connect(g0.y, pos.s_ref);
+            connect(pos.flange, stop.flange);
+          end ProbeR2aBlockWithoutAvailability;
+
+          // R2a-uni: UnilateralStop1D blockNegativeEntry=true with useAvailable=false MUST fail cleanly at initialization
+          model ProbeR2aUniBlockWithoutAvailability
+            T.Sources.Position pos;
+            B.Constant g0(k=0.1);
+            SM.UnilateralStop1D stop(useAvailable=false, blockNegativeEntry=true, contactStart=false);
+          equation
+            connect(g0.y, pos.s_ref);
+            connect(pos.flange, stop.flange);
+          end ProbeR2aUniBlockWithoutAvailability;
+
+          // R2b: Declared initial preload contactStart=true with useAvailable=false MUST work cleanly (N=100 N, U=0.05 J)
+          model ProbeR2bDeclaredPreloadNoAvail
+            T.Sources.Position pos;
+            B.Constant g0(k=-0.001);
+            SM.CompliantStop1D stop(c=1e5, d=0.0, useAvailable=false, blockNegativeEntry=false, contactStart=true, gEntry=0.0);
+          equation
+            connect(g0.y, pos.s_ref);
+            connect(pos.flange, stop.flange);
+          end ProbeR2bDeclaredPreloadNoAvail;
+
+          // R2c: Undeclared preload contactStart=false with useAvailable=false MUST fail via diagnostic assert (NOT inconsistent init!)
+          model ProbeR2cUndeclaredPreloadNoAvail
+            T.Sources.Position pos;
+            B.Constant g0(k=-0.001);
+            SM.CompliantStop1D stop(c=1e5, d=0.0, useAvailable=false, blockNegativeEntry=false, contactStart=false, gEntry=0.0);
+          equation
+            connect(g0.y, pos.s_ref);
+            connect(pos.flange, stop.flange);
+          end ProbeR2cUndeclaredPreloadNoAvail;
         end V1BSuite5;
     """)
 
     res = run_models_in_pkg(pkg, [
+        {"model": "V1BSuite5.Probe1aRepeatedEntry", "tag": "p1a_rep", "stop_time": 1.6, "intervals": 1600, "tolerance": 1e-9},
         {"model": "V1BSuite5.Probe1aShiftedClearanceZeroEnergy", "tag": "p1a", "stop_time": 0.4, "intervals": 800, "tolerance": 1e-9},
-        {"model": "V1BSuite5.Probe1bUnmatchedLateralRefused", "tag": "p1b", "stop_time": 0.2, "intervals": 100, "expect_fail": True},
+        {"model": "V1BSuite5.Probe1bUnmatchedLateralRefused", "tag": "p1b", "stop_time": 0.2, "intervals": 100,
+         "expect_fail": True, "expect_phase": "runtime",
+         "expect_msg": "CompliantStop1D: negative acquisition (gap + gEntry < 0) refused by default policy"},
         {"model": "V1BSuite5.Probe1cPreloadShifted", "tag": "p1c", "stop_time": 0.2, "intervals": 200, "tolerance": 1e-9},
-        {"model": "V1BSuite5.Probe2aRefused", "tag": "p2a", "stop_time": 0.2, "intervals": 100, "expect_fail": True},
+        {"model": "V1BSuite5.Probe2aRefused", "tag": "p2a", "stop_time": 0.2, "intervals": 100,
+         "expect_fail": True, "expect_phase": "runtime",
+         "expect_msg": "UnilateralStop1D: negative finite-surface acquisition (gap < -gEntry) refused by default policy"},
         {"model": "V1BSuite5.Probe2bExplicitBlocked", "tag": "p2b", "stop_time": 0.2, "intervals": 200},
         {"model": "V1BSuite5.Probe2cScaled10x", "tag": "p2c", "stop_time": 0.3, "intervals": 300, "tolerance": 1e-9},
         {"model": "V1BSuite5.Probe3PlasticThenPullRelease", "tag": "p3", "stop_time": 1.0, "intervals": 1000, "tolerance": 1e-9},
-        {"model": "V1BSuite5.Probe4aPlasticDropRimRefused", "tag": "p4a", "stop_time": 1.5, "intervals": 1500, "tolerance": 1e-10, "expect_fail": True},
+        {"model": "V1BSuite5.Probe4aPlasticDropRimRefused", "tag": "p4a", "stop_time": 1.5, "intervals": 1500, "tolerance": 1e-10,
+         "expect_fail": True, "expect_phase": "runtime",
+         "expect_msg": "UnilateralStop1D: negative finite-surface acquisition (gap < -gEntry) refused by default policy"},
         {"model": "V1BSuite5.Probe4bFineGrazingBounded", "tag": "p4b", "stop_time": 4.0, "intervals": 4000, "tolerance": 1e-10},
         {"model": "V1BSuite5.Probe6aRigidCenterDrop2D", "tag": "p6a", "stop_time": 0.7, "intervals": 700, "tolerance": 1e-9},
         {"model": "V1BSuite5.Probe6bParaboloidFocusDrop3D", "tag": "p6b", "stop_time": 0.7, "intervals": 700, "tolerance": 1e-9},
-        {"model": "V1BSuite5.Probe6cLoadedInactiveRefused", "tag": "p6c", "stop_time": 0.05, "intervals": 10, "expect_fail": True},
-        {"model": "V1BSuite5.Probe6dInvalidFnRefused", "tag": "p6d", "stop_time": 0.05, "intervals": 10, "expect_fail": True},
+        {"model": "V1BSuite5.Probe6cLoadedInactiveRefused", "tag": "p6c", "stop_time": 0.05, "intervals": 10,
+         "expect_fail": True, "expect_phase": "init",
+         "expect_msg": "PlanarCurvePort: nonzero load on inactive singular/ambiguous branch"},
+        {"model": "V1BSuite5.Probe6dInvalidFnRefused", "tag": "p6d", "stop_time": 0.05, "intervals": 10,
+         "expect_fail": True, "expect_phase": "init",
+         "expect_msg": "SphereSurfacePort: external fn must vanish in flight"},
         {"model": "V1BSuite5.Probe7aFrictionlessImpact", "tag": "p7a_f", "stop_time": 0.15, "intervals": 300, "tolerance": 1e-9},
         {"model": "V1BSuite5.Probe7aRoughImpact", "tag": "p7a_r", "stop_time": 0.15, "intervals": 300, "tolerance": 1e-9},
+        {"model": "V1BSuite5.ProbeR1ExteriorSingularity2D", "tag": "r1_2d", "stop_time": 0.25, "intervals": 500, "tolerance": 1e-9,
+         "expect_fail": True, "expect_phase": "runtime",
+         "expect_msg": "PlanarCurvePort: ambiguous or degenerate potentially loaded contact"},
+        {"model": "V1BSuite5.ProbeR1ExteriorSingularity3D", "tag": "r1_3d", "stop_time": 0.25, "intervals": 500, "tolerance": 1e-9,
+         "expect_fail": True, "expect_phase": "runtime",
+         "expect_msg": "SphereSurfacePort: ambiguous or degenerate potentially loaded contact"},
+        {"model": "V1BSuite5.ProbeR2aBlockWithoutAvailability", "tag": "r2a_cmp", "stop_time": 0.05, "intervals": 10,
+         "expect_fail": True, "expect_phase": "init",
+         "expect_msg": "CompliantStop1D: blockNegativeEntry = true requires useAvailable = true"},
+        {"model": "V1BSuite5.ProbeR2aUniBlockWithoutAvailability", "tag": "r2a_uni", "stop_time": 0.05, "intervals": 10,
+         "expect_fail": True, "expect_phase": "init",
+         "expect_msg": "UnilateralStop1D: blockNegativeEntry = true requires useAvailable = true"},
+        {"model": "V1BSuite5.ProbeR2bDeclaredPreloadNoAvail", "tag": "r2b", "stop_time": 0.05, "intervals": 20},
+        {"model": "V1BSuite5.ProbeR2cUndeclaredPreloadNoAvail", "tag": "r2c", "stop_time": 0.05, "intervals": 10,
+         "expect_fail": True, "expect_phase": "init",
+         "expect_msg": "CompliantStop1D: negative acquisition (gap + gEntry < 0) at initialization refused by default policy"},
     ])
 
-    # Probe 1a/1b/1c
+    # Probe 1a-i/1a-ii/1b/1c
+    r1a_rep = res["p1a_rep"][2]
+    av1a_rep = col(r1a_rep, "port.available") > 0.5
+    n_acq1a = int(np.sum((~av1a_rep[:-1]) & av1a_rep[1:]))
+    dE1a_rep = float(np.max(np.abs(col(r1a_rep, "E_raw") - r1a_rep[0]["E_raw"])))
+    assert n_acq1a >= 3 and float(np.max(col(r1a_rep, "stop.storedEnergy"))) == 0.0 and r1a_rep[-1]["stop.exitEnergyLost"] == 0.0 and dE1a_rep < 1e-6, (
+        f"Probe 1a-i repeated entry failed: n_acq={n_acq1a}, maxU={np.max(col(r1a_rep, 'stop.storedEnergy'))}, dE={dE1a_rep}"
+    )
     r1a = res["p1a"][2]
     E1a = col(r1a, "E_raw")
     dE1a = float(np.max(np.abs(E1a - E1a[0])))
     assert float(np.max(col(r1a, "stop.N"))) > 10.0 and r1a[-1]["stop.exitEnergyLost"] == 0.0 and dE1a < 1e-5, (
-        f"Probe 1a failed: dE={dE1a}, maxN={np.max(col(r1a, 'stop.N'))}"
+        f"Probe 1a-ii bounce failed: dE={dE1a}, maxN={np.max(col(r1a, 'stop.N'))}, exitLost={r1a[-1]['stop.exitEnergyLost']}"
     )
-    _, log1b, _ = res["p1b"]
-    assert "The simulation finished successfully." not in log1b and "refused" in log1b.lower(), f"Probe 1b not refused:\n{log1b[-800:]}"
     r1c = res["p1c"][2]
     dE1c = float(np.max(np.abs(col(r1c, "E_tot") - r1c[0]["E_tot"])))
     assert abs(r1c[-1]["stop.N"] - 9.81) < 1e-3 and dE1c < 1e-6
-    print(f"  [PASS] Probe 1 Shifted clearance & strict refusal: zero-jump dE={dE1a:.2e} J, UnmatchedLateral refused, preload N={r1c[-1]['stop.N']:.3f} N")
+    print(
+        f"  [PASS] Probe 1 Shifted clearance & strict refusal: {n_acq1a} repeated acquisitions at -gEntry/2 (U=0, dE={dE1a_rep:.2e} J), "
+        f"elastic bounce dE={dE1a:.2e} J, UnmatchedLateral refused at runtime, preload N={r1c[-1]['stop.N']:.3f} N"
+    )
 
     # Probe 2a/2b/2c
-    _, log2a, _ = res["p2a"]
-    assert "The simulation finished successfully." not in log2a and "refused" in log2a.lower(), f"Probe 2a not refused:\n{log2a[-800:]}"
     r2b = res["p2b"][2]
     assert int(round(r2b[-1]["stop.blockedEntries"])) == 1 and float(np.max(np.abs(col(r2b, "stop.N")))) == 0.0
     r2c = res["p2c"][2]
     assert int(round(r2c[-1]["stop.nImpacts"])) >= 1 and int(round(r2c[-1]["stop.blockedEntries"])) == 0
-    print("  [PASS] Probe 2 Deep front-side overlap (refused by default / blocked when opted in) + 10x scaled immutable gEntry")
+    print("  [PASS] Probe 2 Deep front-side overlap (runtime refusal by default / blocked when opted in) + 10x scaled immutable gEntry")
 
     # Probe 3: Post-plastic sustained contact -> clean single tension release, zero chatter
     r3 = res["p3"][2]
@@ -1278,12 +1470,16 @@ def suite_5_v11_hardening_probes() -> None:
     )
     print(f"  [PASS] Probe 3 Post-plastic tension release: clean single 1->0 transition (0 chatter), lifted to y={r3[-1]['disk.r[2]']:.3f} m")
 
-    # Probe 4: Grazing / plastic rim return
-    _, log4a, _ = res["p4a"]
-    assert "The simulation finished successfully." not in log4a and "refused" in log4a.lower(), f"Probe 4a plastic drop rim return not refused:\n{log4a[-800:]}"
+    # Probe 4: Grazing / plastic rim return (finite-horizon bounded penetration & measured sustained work)
     r4b = res["p4b"][2]
-    assert int(round(r4b[-1]["stop.blockedEntries"])) == 0 and float(np.max(col(r4b, "disk.r[2]"))) > 0.0
-    print(f"  [PASS] Probe 4 Bowl rim return: 5 cm plastic drop refused fail-closed; fine tau=1e-5 bounded within maxPenetration=5e-4 m")
+    over4b = col(r4b, "port.available") > 0.5
+    max_pen4b = max(0.0, float(-np.min(col(r4b, "stop.gap")[over4b])))
+    max_work4b = float(np.max(np.abs(col(r4b, "stop.work"))))
+    assert int(round(r4b[-1]["stop.blockedEntries"])) == 0 and float(np.max(col(r4b, "disk.r[2]"))) > 0.0 and max_pen4b <= 5e-4
+    print(
+        f"  [PASS] Probe 4 Bowl rim return: oblique plastic drop refused at runtime; 4 s finite-horizon tau=1e-5 "
+        f"maxPen={max_pen4b:.2e} m (<= 5e-4), max|work|={max_work4b:.2e} J"
+    )
 
     # Probe 6: Unloaded singularities + loaded inactive/invalid fn refusal
     r6a = res["p6a"][2]
@@ -1292,13 +1488,9 @@ def suite_5_v11_hardening_probes() -> None:
     r6b = res["p6b"][2]
     dE6b = float(np.max(np.abs(col(r6b, "E_bal"))))
     assert int(round(r6b[-1]["stop.nImpacts"])) >= 1 and dE6b < 1e-5, f"Probe 6b failed: imp={r6b[-1]['stop.nImpacts']}, dE={dE6b}"
-    _, log6c, _ = res["p6c"]
-    assert "The simulation finished successfully." not in log6c and "zero load" in log6c.lower(), f"Probe 6c not refused:\n{log6c[-800:]}"
-    _, log6d, _ = res["p6d"]
-    assert "The simulation finished successfully." not in log6d and "actualnormalload" in log6d.lower(), f"Probe 6d not refused:\n{log6d[-800:]}"
     print(
         f"  [PASS] Probe 6 Unloaded singularities & guards: Circle2D center drop dE={dE6a:.2e} J, "
-        f"Paraboloid3D focus drop dE={dE6b:.2e} J, loaded inactive & bogus fn refused"
+        f"Paraboloid3D focus drop dE={dE6b:.2e} J, loaded inactive & bogus fn refused at init"
     )
 
     # Probe 7a: SpatialFrictionImpactFlag
@@ -1313,6 +1505,15 @@ def suite_5_v11_hardening_probes() -> None:
     print(
         f"  [PASS] Probe 7a Spatial frictionInImpact flag: frictionInImpact=false -> max|Ft|=0, heat=0, vx={r7f[-1]['sphere.v_0[1]']:.6f}; "
         f"rough=true -> heat={r7r[-1]['port.heat']:.3f} J, vx={r7r[-1]['sphere.v_0[1]']:.3f} m/s"
+    )
+
+    # R1 & R2 targeted native witnesses
+    r2b_noav = res["r2b"][2]
+    assert abs(r2b_noav[0]["stop.N"] - 100.0) < 1e-9 and abs(r2b_noav[0]["stop.storedEnergy"] - 0.05) < 1e-9
+    print(
+        "  [PASS] R1/R2 Targeted witnesses: 2-D & 3-D compressed exterior singularities refused at runtime; "
+        "blockNegativeEntry without useAvailable refused at init; declared preload N=100.0 N / U=0.0500 J; "
+        "undeclared preload refused cleanly via diagnostic assert (no inconsistent init)"
     )
 
 

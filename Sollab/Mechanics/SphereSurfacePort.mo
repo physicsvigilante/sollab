@@ -67,6 +67,7 @@ protected
   Real Ft[3], F_onSphere_s[3], F_onSphere_0[3];
   Boolean loadedInvalid;
   Boolean unresolvedQuery;
+  discrete Boolean invalidInactiveTransition(start = false, fixed = true);
   Real availSign "Real +/-1 indicator so OMC/DASSL generates exact state-event zero-crossings on availability transitions";
   Real exactSign "Real +/-1 indicator for explicit state events between exact geometry and certified unloaded inactive branch";
   function statusToSign
@@ -106,14 +107,20 @@ equation
   exactSign = statusToExactSign(qr.status);
   exactBranch = (exactSign >= 0.0);
 
-  // UNRESOLVED never certifies separation; loaded AMBIGUOUS/DEGENERATE always fails closed regardless of opt-outs.
+  // UNRESOLVED never certifies separation; AMBIGUOUS/DEGENERATE fails closed unless strictly separated on the FREE side
+  // (signed d > R + loadMargin, unsigned dist > R + loadMargin, secondDist > R + loadMargin) and entering from gap > 0.
   unresolvedQuery = (qr.status == GT.Status.UNRESOLVED);
   loadedInvalid = (qr.status == GT.Status.AMBIGUOUS or qr.status == GT.Status.DEGENERATE)
-                  and (qr.dist <= R + loadMargin or qr.secondDist <= R + loadMargin);
+                  and (qr.d <= R + loadMargin or qr.dist <= R + loadMargin or qr.secondDist <= R + loadMargin);
+  when not exactBranch and pre(exactBranch) then
+    invalidInactiveTransition = pre(invalidInactiveTransition) or (pre(gap) <= 0.0);
+  end when;
   assert(not unresolvedQuery,
     "SphereSurfacePort: UNRESOLVED geometry query (root isolation incomplete; cannot certify separation or contact)");
   assert(not loadedInvalid,
     "SphereSurfacePort: ambiguous or degenerate potentially loaded contact (split opposing flanks into separate features or verify radius/curvature)");
+  assert(not invalidInactiveTransition,
+    "SphereSurfacePort: refused transition from non-positive signed gap (gap <= 0) onto inactive singular/ambiguous branch");
   assert(exactBranch or abs(normal.f) <= 1e-9,
     "SphereSurfacePort: nonzero normal load on inactive singular/ambiguous branch (connect port.available to stop.available with useAvailable = true)");
 
@@ -164,8 +171,10 @@ governs whether friction acts during impacts; <code>heat</code> is held (<code>d
 during frictionless impacts. Automatic mode (<code>useFnInput = false</code>) applies always-on
 friction from <code>actualNormalLoad = max(0, normal.f)</code> regardless of a connected rigid
 stop's <code>frictionInImpact</code> flag.</p>
-<p>Unloaded certified focal/medial-axis singularities transition via explicit state events to a
-mutually consistent force-free inactive coordinate; any <code>UNRESOLVED</code> or loaded
-singular/ambiguous query fails closed.</p>
+<p>Unloaded certified focal/medial-axis singularities (requiring free-side signed clearance
+<code>d &gt; R + loadMargin</code>, <code>dist &gt; R + loadMargin</code>,
+<code>secondDist &gt; R + loadMargin</code>, and <code>pre(gap) &gt; 0</code> on transitions)
+transition via explicit state events to a mutually consistent force-free inactive coordinate;
+any <code>UNRESOLVED</code> or potentially loaded/compressed singular or ambiguous query fails closed.</p>
 </html>"));
 end SphereSurfacePort;

@@ -5,7 +5,7 @@ model UnilateralStop1D "Ideal unilateral contact law on a 1-D gap flange: sustai
   parameter Real e(min = 0, max = 1) = 0 "Coefficient of restitution (energetic, Stronge: rebound work = e^2 x compression work; equals Newton's ratio on the gap rate for frictionless impacts)";
   parameter Boolean frictionInImpact = false "= true: fn carries the normal force through impacts too, so a friction element on the tangent flange acts during the impulse (rough impact)";
   parameter Boolean useAvailable = false "= true: enable the available input (e.g. from a finite surface's onSurface)" annotation(Evaluate = true);
-  parameter Boolean blockNegativeEntry = false "= false (default): refuse negative finite-surface acquisition (gap < -gEntry, including at t = 0 when not contactStart); = true: explicit one-sided-sheet policy (block until gap >= 0 while available, counting blockedEntries)";
+  parameter Boolean blockNegativeEntry = false "= false (default): refuse negative finite-surface acquisition (gap < -gEntry, including at t = 0 when not contactStart); = true (requires useAvailable = true): explicit one-sided-sheet policy (block until gap >= 0 while available, counting blockedEntries)";
   parameter Boolean contactStart = false "= true: start in sustained contact (the start pose must have gap = 0 and zero gap rate)";
   parameter SI.Time tau = 1e-5 "Nominal impact duration (exact for a frictionless impact at constant mobility; a rough impact can last somewhat longer): time resolution of the regularised impact";
   parameter SI.Velocity vRest = 1e-3 "Arrival speeds below this are captured plastically (ends bounce sequences)";
@@ -48,13 +48,13 @@ initial equation
     armed = avail and (contactStart or gap >= -gEntry);
     blockedEntries = 0;
     refusedNegativeEntry = avail and not contactStart and gap < -gEntry and not blockNegativeEntry;
-  else
-    refusedNegativeEntry = false;
   end if;
+  assert(useAvailable or not blockNegativeEntry,
+    "UnilateralStop1D: blockNegativeEntry = true requires useAvailable = true (one-sided-sheet policy applies only to finite surfaces)");
   assert(not contactStart or avail, "UnilateralStop1D: contactStart, but the surface is not available at the start pose (beyond its span); start it free, or check the pose and the surface ends");
   assert(not contactStart or abs(gap) <= gTol and abs(gapRate) <= vEps, "UnilateralStop1D: contactStart needs a closed (|gap| <= gTol), stationary (|gap rate| <= vEps) start; start it free (contactStart = false)");
   assert(not contactStart or N >= -NTol, "UnilateralStop1D starts in contact under tension: start it free (contactStart = false)");
-  assert(not refusedNegativeEntry, "UnilateralStop1D: negative finite-surface acquisition (gap < -gEntry) at initialization refused by default policy (check pose/gEntry or explicitly select blockNegativeEntry = true for a one-sided sheet)");
+  assert(not (useAvailable and refusedNegativeEntry), "UnilateralStop1D: negative finite-surface acquisition (gap < -gEntry) at initialization refused by default policy (check pose/gEntry or explicitly select blockNegativeEntry = true for a one-sided sheet)");
 equation
   connect(available, avail);
   if not useAvailable then

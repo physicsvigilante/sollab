@@ -19,7 +19,7 @@ package ContactAdmission "Finite surfaces are one-sided: contact only from the f
     PM.Parts.Body disk(m = 1, I = 0.005, r(start = {x0, y0}, each fixed = true), v(start = {vx0, vy0}, each fixed = true),
       phi(start = 0, fixed = true), w(start = 0, fixed = true), animate = false);
     SM.CircleLinePort port(R = 0.1, sMin = if finite then 0 else -Modelica.Constants.inf, sMax = if finite then 1 else Modelica.Constants.inf, animate = false);
-    SM.UnilateralStop1D law(useAvailable = finite, blockNegativeEntry = true, e = e, tau = 1e-5, contactStart = contactStart);
+    SM.UnilateralStop1D law(useAvailable = finite, blockNegativeEntry = finite, e = e, tau = 1e-5, contactStart = contactStart);
   equation
     connect(face.frame, port.line);
     connect(disk.frame_a, port.disk);

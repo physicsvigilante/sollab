@@ -7,7 +7,7 @@ model CompliantStop1D
   parameter Real c(unit = "N/m", min = 0) = 1e5 "Normal contact stiffness";
   parameter Real d(unit = "N.s/m", min = 0) = 50.0 "Normal contact damping";
   parameter Boolean useAvailable = false "= true: enable the available input (e.g. from a finite surface port)" annotation(Evaluate = true);
-  parameter Boolean blockNegativeEntry = false "= false (default): refuse negative acquisition (gap + gEntry < 0) except declared initial preload; = true: explicit one-sided-sheet policy (block until gap + gEntry >= 0 while available)";
+  parameter Boolean blockNegativeEntry = false "= false (default): refuse negative acquisition (gap + gEntry < 0) except declared initial preload; = true (requires useAvailable = true): explicit one-sided-sheet policy (block until gap + gEntry >= 0 while available)";
   parameter Boolean contactStart = false "= true: admit a declared initial preload (gap(0) + gEntry < 0 while available) with initial elastic energy U0 = 0.5*c*(gap(0) + gEntry)^2; not a runtime entry exception";
   parameter SI.Length gEntry(min = 0) = 0.0 "Fixed clearance deadband epsilon (>= 0): contact onset shifted uniformly to h = gap + gEntry < 0 so every ordinary acquisition at h >= 0 creates zero elastic energy (U_before = U_after = 0)";
   parameter SI.Length maxPenetration(min = 0) = 0.0 "Optional immutable penetration budget (> 0 asserts -h <= maxPenetration while active)";
@@ -34,13 +34,15 @@ initial equation
   if useAvailable then
     armed = avail and (contactStart or h >= 0.0);
     blockedEntries = 0;
+    refusedNegativeEntry = avail and not contactStart and h < 0.0 and not blockNegativeEntry;
   end if;
-  refusedNegativeEntry = avail and not contactStart and h < 0.0 and not blockNegativeEntry;
   exitEnergyLost = 0.0;
+  assert(useAvailable or not blockNegativeEntry,
+    "CompliantStop1D: blockNegativeEntry = true requires useAvailable = true (one-sided-sheet policy applies only to finite surfaces)");
   assert(not contactStart or avail,
     "CompliantStop1D: contactStart = true, but the surface is not available at the start pose");
-  assert(not refusedNegativeEntry,
-    "CompliantStop1D: negative acquisition (gap + gEntry < 0) at initialization refused by default policy (set contactStart = true for a declared preload, adjust pose/gEntry, or explicitly select blockNegativeEntry = true for a one-sided sheet)");
+  assert(contactStart or not avail or h >= 0.0 or (useAvailable and blockNegativeEntry),
+    "CompliantStop1D: negative acquisition (gap + gEntry < 0) at initialization refused by default policy (set contactStart = true for a declared preload, adjust pose/gEntry, or use useAvailable = true with blockNegativeEntry = true for a one-sided sheet)");
 equation
   connect(available, avail);
   if not useAvailable then
