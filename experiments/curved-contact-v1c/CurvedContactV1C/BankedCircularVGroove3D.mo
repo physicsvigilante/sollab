@@ -34,9 +34,9 @@ model BankedCircularVGroove3D
     v_0(start = {-v2Launch*sin(u2Start), v2Launch*cos(u2Start), 0.0}, each fixed = true),
     angles_fixed = true, w_0_fixed = true, enforceStates = true, animation = false);
 
-  // Composable two-flank 3-D circular V-groove ports (share Rc, alpha with CircularVGrooveView)
-  SM.CircularVGroovePort3D g1(Rc = Rc, alpha = alpha, R = R, mu = mu, vReg = 1e-3);
-  SM.CircularVGroovePort3D g2(Rc = Rc, alpha = alpha, R = R, mu = mu, vReg = 1e-3);
+  // Composable two-flank 3-D circular V-groove ports (share Rc, alpha with CircularVGrooveView; explicit fn wire)
+  SM.CircularVGroovePort3D g1(Rc = Rc, alpha = alpha, R = R, mu = mu, vReg = 1e-3, useFnInput = true);
+  SM.CircularVGroovePort3D g2(Rc = Rc, alpha = alpha, R = R, mu = mu, vReg = 1e-3, useFnInput = true);
   SM.CompliantStop1D s1Out(c = 8e4, d = 120.0, useAvailable = true);
   SM.CompliantStop1D s1In(c = 8e4, d = 120.0, useAvailable = true);
   SM.CompliantStop1D s2Out(c = 8e4, d = 120.0, useAvailable = true);
@@ -64,12 +64,12 @@ equation
   der(pairHeat) = pairGap.lossPower;
 
   connect(fixed.frame_b, g1.surface); connect(sphere1.frame_a, g1.sphere);
-  connect(g1.outerNormal, s1Out.flange); connect(g1.outerAvailable, s1Out.available);
-  connect(g1.innerNormal, s1In.flange); connect(g1.innerAvailable, s1In.available);
+  connect(g1.outerNormal, s1Out.flange); connect(g1.outerAvailable, s1Out.available); connect(s1Out.fn, g1.outerFn);
+  connect(g1.innerNormal, s1In.flange); connect(g1.innerAvailable, s1In.available); connect(s1In.fn, g1.innerFn);
 
   connect(fixed.frame_b, g2.surface); connect(sphere2.frame_a, g2.sphere);
-  connect(g2.outerNormal, s2Out.flange); connect(g2.outerAvailable, s2Out.available);
-  connect(g2.innerNormal, s2In.flange); connect(g2.innerAvailable, s2In.available);
+  connect(g2.outerNormal, s2Out.flange); connect(g2.outerAvailable, s2Out.available); connect(s2Out.fn, g2.outerFn);
+  connect(g2.innerNormal, s2In.flange); connect(g2.innerAvailable, s2In.available); connect(s2In.fn, g2.innerFn);
 
   connect(sphere1.frame_a, pairLink.frame_a); connect(sphere2.frame_a, pairLink.frame_b);
   connect(pairLink.flange_a, pairGap.flange_a); connect(pairLink.flange_b, pairGap.flange_b);

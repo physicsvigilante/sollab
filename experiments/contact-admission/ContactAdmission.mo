@@ -19,7 +19,7 @@ package ContactAdmission "Finite surfaces are one-sided: contact only from the f
     PM.Parts.Body disk(m = 1, I = 0.005, r(start = {x0, y0}, each fixed = true), v(start = {vx0, vy0}, each fixed = true),
       phi(start = 0, fixed = true), w(start = 0, fixed = true), animate = false);
     SM.CircleLinePort port(R = 0.1, sMin = if finite then 0 else -Modelica.Constants.inf, sMax = if finite then 1 else Modelica.Constants.inf, animate = false);
-    SM.UnilateralStop1D law(useAvailable = finite, e = e, tau = 1e-5, contactStart = contactStart);
+    SM.UnilateralStop1D law(useAvailable = finite, blockNegativeEntry = true, e = e, tau = 1e-5, contactStart = contactStart);
   equation
     connect(face.frame, port.line);
     connect(disk.frame_a, port.disk);
@@ -48,7 +48,7 @@ package ContactAdmission "Finite surfaces are one-sided: contact only from the f
       phi(start = 0, fixed = true), w(start = -v0/Rb, fixed = true), animate = false);
     SM.CircleCirclePort recess(Ra = Ra, Rb = Rb, inside = true, thetaMid = -Modelica.Constants.pi/2 + lip/2,
       halfSpan = Modelica.Constants.pi/2 + lip/2, animate = false) "left end exactly at the start pose (the real rim)";
-    SM.UnilateralStop1D law(contactStart = true, useAvailable = true, e = 1, tau = 1e-4);
+    SM.UnilateralStop1D law(contactStart = true, useAvailable = true, blockNegativeEntry = (lip > 0), e = 1, tau = 1e-4);
     Modelica.Mechanics.Translational.Components.Brake brake(mu_pos = [0, 1; 1, 1], cgeo = mu, peak = 1, fn_max = 1);
     SI.Position xRel = cyl.r[1] - carrier.r[1];
     SI.Velocity vxRel = cyl.v[1] - carrier.v[1];

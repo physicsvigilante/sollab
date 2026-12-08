@@ -10,7 +10,7 @@ model SpinningParaboloidBowl3D
 
   parameter Real aCurv(unit = "1/m", min = 0.25, max = 1.5) = 0.45 "x^2 bowl curvature coefficient (reshapes physics & 3-D mesh live)";
   parameter Real bCurv(unit = "1/m", min = 0.25, max = 1.5) = 0.85 "y^2 bowl curvature coefficient (reshapes physics & 3-D mesh live)";
-  parameter SI.Length rimHeight(min = 0.35, max = 1.0) = 0.55 "Bowl rim height H (reshapes physics & 3-D mesh live)";
+  parameter SI.Length heightScale(min = 0.35, max = 1.0) = 0.55 "Axis-edge rim height H (corners reach 2*H on the rectangular Paraboloid3D chart; reshapes physics & 3-D mesh live)";
   parameter SI.AngularVelocity omegaBowl(min = -5.0, max = 5.0) = 2.0 "Constant bowl spin rate about +z";
   parameter Real mu(min = 0.0, max = 0.8) = 0.25 "Isotropic 2-D tangent-plane Coulomb friction coefficient";
   parameter SI.Radius R = 0.08 "Sphere radius [m]";
@@ -29,17 +29,18 @@ model SpinningParaboloidBowl3D
     v_0(start = {0.0, 0.0, 0.0}, each fixed = true),
     angles_fixed = true, w_0_fixed = true, enforceStates = true, animation = false);
 
-  // Physics and ParaboloidView share the exact same (aCurv, bCurv, rimHeight) knobs
+  // Physics and ParaboloidView share the exact same (aCurv, bCurv, heightScale) rectangular chart knobs,
+  // and spatial Coulomb friction uses the explicit law-governed fn wire (useFnInput = true).
   SM.SphereSurfacePort port(
     redeclare package Geom = G.Paraboloid3D,
     spec = G.Paraboloid3D.Spec(
       a = aCurv, b = bCurv,
-      uMin = -sqrt(rimHeight/aCurv), uMax = sqrt(rimHeight/aCurv),
-      vMin = -sqrt(rimHeight/bCurv), vMax = sqrt(rimHeight/bCurv)),
-    R = R, mu = mu, vReg = 1e-3);
+      uMin = -sqrt(heightScale/aCurv), uMax = sqrt(heightScale/aCurv),
+      vMin = -sqrt(heightScale/bCurv), vMax = sqrt(heightScale/bCurv)),
+    R = R, mu = mu, vReg = 1e-3, useFnInput = true);
   SM.CompliantStop1D stop(c = 6e4, d = 60.0, useAvailable = true);
 
-  V.ParaboloidView bowlView(a = aCurv, b = bCurv, rimHeight = rimHeight) if animate;
+  V.ParaboloidView bowlView(a = aCurv, b = bCurv, heightScale = heightScale) if animate;
   V.SphereView sphereView(R = R) if animate;
 
   // Camera-follow & exact energy-ledger observables
@@ -57,6 +58,7 @@ equation
   connect(sphere.frame_a, port.sphere);
   connect(port.normal, stop.flange);
   connect(port.available, stop.available);
+  connect(stop.fn, port.fn);
   connect(rev.frame_b, bowlView.frame_a);
   connect(sphere.frame_a, sphereView.frame_a);
 

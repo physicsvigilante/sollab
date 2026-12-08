@@ -136,7 +136,7 @@ def suite_1_compliant_admission_and_energy() -> None:
             SM.SphereSurfacePort port(redeclare package Geom = G.Plane3D,
               spec=G.Plane3D.Spec(p0={0,0,0}, e1={1,0,0}, e2={0,1,0}, uMin=0.0, uMax=2.0, vMin=-1.0, vMax=1.0, side=1.0),
               R=0.1, mu=0.0);
-            SM.CompliantStop1D stop(c=2e4, d=40.0, useAvailable=true);
+            SM.CompliantStop1D stop(c=2e4, d=40.0, useAvailable=true, blockNegativeEntry=true);
             Real E = 0.5*sphere.m*(sphere.v_0*sphere.v_0) + sphere.m*9.81*sphere.r_0[3];
           equation
             connect(fixed.frame_b, port.surface);
@@ -345,7 +345,7 @@ def suite_2_moving_rotating_and_3d_dynamics() -> None:
               angles_fixed=true, w_0_fixed=true, enforceStates=true, animation=false);
             SM.SphereSurfacePort port(redeclare package Geom = G.Paraboloid3D,
               spec=G.Paraboloid3D.Spec(a=0.5, b=0.8, uMin=-2.0, uMax=2.0, vMin=-2.0, vMax=2.0),
-              R=0.05, mu=0.3, vReg=1e-3);
+              R=0.05, mu=0.3, vReg=1e-3, useFnInput=true);
             SM.UnilateralStop1D stop(useAvailable=true, e=0.8, tau=tau);
             Real E_sphere = 0.5*sphere.m*(sphere.v_0*sphere.v_0)
                           + 0.5*(0.004*(sphere.w_a*sphere.w_a))
@@ -359,6 +359,7 @@ def suite_2_moving_rotating_and_3d_dynamics() -> None:
             connect(sphere.frame_a, port.sphere);
             connect(port.normal, stop.flange);
             connect(port.available, stop.available);
+            connect(stop.fn, port.fn);
           end Test3DSpinningBowlRigid;
 
           model Test3DSpinningBowlRigidTau10
@@ -378,7 +379,7 @@ def suite_2_moving_rotating_and_3d_dynamics() -> None:
               angles_fixed=true, w_0_fixed=true, enforceStates=true, animation=false);
             SM.SphereSurfacePort port(redeclare package Geom = G.Paraboloid3D,
               spec=G.Paraboloid3D.Spec(a=0.5, b=0.8, uMin=-2.0, uMax=2.0, vMin=-2.0, vMax=2.0),
-              R=0.05, mu=0.3, vReg=1e-3);
+              R=0.05, mu=0.3, vReg=1e-3, useFnInput=true);
             SM.CompliantStop1D stop(c=cNorm, d=80.0, useAvailable=true);
             Real E_sphere = 0.5*sphere.m*(sphere.v_0*sphere.v_0)
                           + 0.5*(0.004*(sphere.w_a*sphere.w_a))
@@ -392,6 +393,7 @@ def suite_2_moving_rotating_and_3d_dynamics() -> None:
             connect(sphere.frame_a, port.sphere);
             connect(port.normal, stop.flange);
             connect(port.available, stop.available);
+            connect(stop.fn, port.fn);
           end Test3DSpinningBowlCompliant;
 
           // 2c: Freely floating & tumbling 6-DOF elliptic paraboloid bowl + sphere (exact 3-D P, L, E+heat!)
@@ -412,7 +414,7 @@ def suite_2_moving_rotating_and_3d_dynamics() -> None:
               angles_fixed=true, enforceStates=true, animation=false);
             SM.SphereSurfacePort port(redeclare package Geom = G.Paraboloid3D,
               spec=G.Paraboloid3D.Spec(a=0.6, b=0.9, uMin=-2.0, uMax=2.0, vMin=-2.0, vMax=2.0),
-              R=R, mu=0.4, vReg=1e-3);
+              R=R, mu=0.4, vReg=1e-3, useFnInput=true);
             SM.CompliantStop1D stop(c=5e4, d=40.0, useAvailable=true);
             Real P[3] = mB*bowl.v_0 + mS*sphere.v_0;
             Real LB_0[3] = Frames.resolve1(bowl.frame_a.R, {IB1*bowl.w_a[1], IB2*bowl.w_a[2], IB3*bowl.w_a[3]});
@@ -426,6 +428,7 @@ def suite_2_moving_rotating_and_3d_dynamics() -> None:
             connect(sphere.frame_a, port.sphere);
             connect(port.normal, stop.flange);
             connect(port.available, stop.available);
+            connect(stop.fn, port.fn);
           end Test3DFreeTumblingBowl;
         end V1BSuite2;
     """)
@@ -538,13 +541,13 @@ def suite_3_recovery_grooves_and_fail_closed() -> None:
             inner MB.World world(g=9.81, n={0, 0, -1}, enableAnimation=false);
             MB.Parts.Fixed fixed(r={0, 0, 0});
             MB.Parts.Body sphere(m=1.0, I_11=1e6, I_22=1e6, I_33=1e6,
-              r_0(start={0.0, 0.0, 0.1/cos(theta)}, each fixed=true),
+              r_0(start={0.0, 0.0, 0.1/cos(theta) + 1e-4}, each fixed=true),
               v_0(start={0.0, 0.0, 0.0}, each fixed=true),
               angles_fixed=true, w_0_fixed=true, enforceStates=true, animation=false);
             SM.SphereSurfacePort port(redeclare package Geom = G.Plane3D,
               spec=G.Plane3D.Spec(p0={0,0,0}, e1={cos(theta), 0, -sin(theta)}, e2={0, 1, 0},
                 uMin=-10.0, uMax=10.0, vMin=-10.0, vMax=10.0, side=1.0),
-              R=0.1, mu=mu, vReg=vReg);
+              R=0.1, mu=mu, vReg=vReg, useFnInput=true);
             SM.CompliantStop1D stop(c=1e5, d=400.0, useAvailable=true);
             Real vAlong = sphere.v_0[1]*cos(theta) - sphere.v_0[3]*sin(theta);
           equation
@@ -552,6 +555,7 @@ def suite_3_recovery_grooves_and_fail_closed() -> None:
             connect(sphere.frame_a, port.sphere);
             connect(port.normal, stop.flange);
             connect(port.available, stop.available);
+            connect(stop.fn, port.fn);
           end Test3DVRegCreep;
 
           // 3c: 3-D inclined symmetric V-groove rolling acceleration a = g*sin(slope)/(1 + 2/(5*cos^2(alpha)))
@@ -566,10 +570,10 @@ def suite_3_recovery_grooves_and_fail_closed() -> None:
               angles_fixed=true, w_0_fixed=true, enforceStates=true, animation=false);
             SM.SphereSurfacePort leftFlank(redeclare package Geom = G.Plane3D,
               spec=G.Plane3D.Spec(p0={0,0,0}, e1={1,0,0}, e2={0,-cos(alpha),sin(alpha)}, uMin=-2, uMax=10, vMin=0, vMax=1, side=-1.0),
-              R=R, mu=0.5, vReg=1e-4);
+              R=R, mu=0.5, vReg=1e-4, useFnInput=true);
             SM.SphereSurfacePort rightFlank(redeclare package Geom = G.Plane3D,
               spec=G.Plane3D.Spec(p0={0,0,0}, e1={1,0,0}, e2={0,cos(alpha),sin(alpha)}, uMin=-2, uMax=10, vMin=0, vMax=1, side=1.0),
-              R=R, mu=0.5, vReg=1e-4);
+              R=R, mu=0.5, vReg=1e-4, useFnInput=true);
             SM.CompliantStop1D sL(c=2e5, d=300.0, useAvailable=true);
             SM.CompliantStop1D sR(c=2e5, d=300.0, useAvailable=true);
             Real ax = der(sphere.v_0[1]);
@@ -578,10 +582,12 @@ def suite_3_recovery_grooves_and_fail_closed() -> None:
             connect(sphere.frame_a, leftFlank.sphere);
             connect(leftFlank.normal, sL.flange);
             connect(leftFlank.available, sL.available);
+            connect(sL.fn, leftFlank.fn);
             connect(fixed.frame_b, rightFlank.surface);
             connect(sphere.frame_a, rightFlank.sphere);
             connect(rightFlank.normal, sR.flange);
             connect(rightFlank.available, sR.available);
+            connect(sR.fn, rightFlank.fn);
           end Test3DSymmetricVGroove;
 
           // 3d: 3-D curved banked circular-arc V-groove (2x CircularArcFlank3D, periodicU=true) crossing u=+-pi
@@ -599,11 +605,11 @@ def suite_3_recovery_grooves_and_fail_closed() -> None:
             SM.SphereSurfacePort outerFlank(redeclare package Geom = G.CircularArcFlank3D,
               spec=G.CircularArcFlank3D.Spec(Rc=Rc, radialSign=1.0, alpha=alpha,
                 uMin=-Modelica.Constants.pi, uMax=Modelica.Constants.pi, vMin=0.0, vMax=0.5, side=-1.0, periodicU=true),
-              R=R, mu=0.2, vReg=1e-3);
+              R=R, mu=0.2, vReg=1e-3, useFnInput=true);
             SM.SphereSurfacePort innerFlank(redeclare package Geom = G.CircularArcFlank3D,
               spec=G.CircularArcFlank3D.Spec(Rc=Rc, radialSign=-1.0, alpha=alpha,
                 uMin=-Modelica.Constants.pi, uMax=Modelica.Constants.pi, vMin=0.0, vMax=0.5, side=1.0, periodicU=true),
-              R=R, mu=0.2, vReg=1e-3);
+              R=R, mu=0.2, vReg=1e-3, useFnInput=true);
             SM.CompliantStop1D sOut(c=1e5, d=150.0, useAvailable=true);
             SM.CompliantStop1D sIn(c=1e5, d=150.0, useAvailable=true);
             Real E_mech = 0.5*m*(sphere.v_0*sphere.v_0) + 0.5*(0.4*m*R^2)*(sphere.w_a*sphere.w_a) + m*9.81*sphere.r_0[3];
@@ -614,10 +620,12 @@ def suite_3_recovery_grooves_and_fail_closed() -> None:
             connect(sphere.frame_a, outerFlank.sphere);
             connect(outerFlank.normal, sOut.flange);
             connect(outerFlank.available, sOut.available);
+            connect(sOut.fn, outerFlank.fn);
             connect(fixed.frame_b, innerFlank.surface);
             connect(sphere.frame_a, innerFlank.sphere);
             connect(innerFlank.normal, sIn.flange);
             connect(innerFlank.available, sIn.available);
+            connect(sIn.fn, innerFlank.fn);
           end Test3DCurvedVGrooveSeam;
 
           // 3e: Fail-closed loaded ambiguity (CE-2 off-center dual overlap) MUST abort via assert!
@@ -694,7 +702,7 @@ def suite_3_recovery_grooves_and_fail_closed() -> None:
 
     # 3e: Fail-closed loaded ambiguity assertion
     _, log_amb, _ = res["ambig_fail"]
-    assert "The simulation finished successfully." not in log_amb and "ambiguous, degenerate, or unresolved" in log_amb.lower(), (
+    assert "The simulation finished successfully." not in log_amb and "ambiguous or degenerate" in log_amb.lower(), (
         f"Expected fail-closed ambiguity assertion!\n{log_amb[-1000:]}"
     )
     print("  [PASS] 3e Fail-closed CE-2 loaded ambiguity: aborted cleanly with diagnostic assertion")
@@ -806,7 +814,7 @@ def suite_4_extra_engineering_gates() -> None:
               angles_fixed=true, enforceStates=true, animation=false);
             SM.SphereSurfacePort port(redeclare package Geom = G.Paraboloid3D,
               spec=G.Paraboloid3D.Spec(a=0.5, b=0.8, uMin=-2.0, uMax=2.0, vMin=-2.0, vMax=2.0),
-              R=R, mu=0.35, vReg=1e-3);
+              R=R, mu=0.35, vReg=1e-3, useFnInput=true);
             SM.CompliantStop1D stop(c=5e4, d=40.0, useAvailable=true);
             Real P_sphere = Frames.resolve1(port.sphere.R, port.sphere.f)*der(port.sphere.r_0)
                           + port.sphere.t*Frames.angularVelocity2(port.sphere.R);
@@ -821,6 +829,7 @@ def suite_4_extra_engineering_gates() -> None:
             connect(sphere.frame_a, port.sphere);
             connect(port.normal, stop.flange);
             connect(port.available, stop.available);
+            connect(stop.fn, port.fn);
           end Test3DWrenchPower;
 
           // 4d: Warm -override targets for PlanarCurvePort and SphereSurfacePort
@@ -939,6 +948,374 @@ def suite_4_extra_engineering_gates() -> None:
             print(f"  [PASS] 4d Warm -override ({prefix}: {pname}={v0}->{v1}): applied & effective |d({watch_var})|={diff:.4f} m")
 
 
+def suite_5_v11_hardening_probes() -> None:
+    print("\n5. v1.1 Hardening Acceptance Probes (Strict Passivity, Refusal Policies, Hysteresis, Singularities & Spatial fn)")
+    pkg = textwrap.dedent("""\
+        package V1BSuite5
+          import PM = PlanarMechanics;
+          import MB = Modelica.Mechanics.MultiBody;
+          import SM = Sollab.Mechanics;
+          import G = Sollab.Mechanics.Geometry;
+          import T = Modelica.Mechanics.Translational;
+          import B = Modelica.Blocks.Sources;
+
+          // Probe 1a: CompliantStop1D(gEntry=1e-3) repeated entry across gap = -gEntry/2 (-0.5 mm) has ZERO energy jump (h = gap + gEntry > 0)
+          model Probe1aShiftedClearanceZeroEnergy
+            inner PM.PlanarWorld planarWorld(constantGravity={0, -9.81}, enableAnimation=false);
+            PM.Parts.Fixed fixed(r={0, 0});
+            // Starts off-span (x=-0.1, y=0.1 - 0.0005), enters span x>=0 at t=0.1 with gap=-0.5e-3 (h=+0.5e-3 > 0), falls onto surface & bounces!
+            PM.Parts.Body disk(m=1.0, I=0.005,
+              r(start={-0.1, 0.1 - 0.0005 + 0.5*9.81*0.01}, each fixed=true),
+              v(start={1.0, 0.0}, each fixed=true),
+              phi(start=0.0, fixed=true), w(start=0.0, fixed=true), animate=false);
+            SM.PlanarCurvePort port(redeclare package Geom = G.Line2D,
+              spec=G.Line2D.Spec(p0={0, 0}, dir={1, 0}, uMin=0.0, uMax=2.0, side=1.0), R=0.1);
+            SM.CompliantStop1D stop(c=2e4, d=0.0, useAvailable=true, gEntry=1e-3);
+            Real E_raw = 0.5*disk.m*(disk.v*disk.v) + disk.m*9.81*disk.r[2] + stop.storedEnergy;
+          equation
+            connect(fixed.frame, port.track);
+            connect(disk.frame_a, port.disk);
+            connect(port.normal, stop.flange);
+            connect(port.available, stop.available);
+          end Probe1aShiftedClearanceZeroEnergy;
+
+          // Probe 1b: UnmatchedLateralEntry2D (gap = -0.01 < -gEntry = 0) refused fail-closed under default blockNegativeEntry=false
+          model Probe1bUnmatchedLateralRefused
+            inner PM.PlanarWorld planarWorld(constantGravity={0, 0}, enableAnimation=false);
+            PM.Parts.Fixed fixed(r={0, 0});
+            PM.Parts.Body disk(m=1.0, I=0.005,
+              r(start={-0.05, 0.09}, each fixed=true),
+              v(start={1.0, 0.0}, each fixed=true),
+              phi(start=0.0, fixed=true), w(start=0.0, fixed=true), animate=false);
+            SM.PlanarCurvePort port(redeclare package Geom = G.Line2D,
+              spec=G.Line2D.Spec(p0={0, 0}, dir={1, 0}, uMin=0.0, uMax=1.0, side=1.0), R=0.1);
+            SM.CompliantStop1D stop(c=1e3, d=0.0, useAvailable=true);
+          equation
+            connect(fixed.frame, port.track);
+            connect(disk.frame_a, port.disk);
+            connect(port.normal, stop.flange);
+            connect(port.available, stop.available);
+          end Probe1bUnmatchedLateralRefused;
+
+          // Probe 1c: Initial preload contactStart=true with shifted clearance gEntry=1e-3
+          model Probe1cPreloadShifted
+            inner PM.PlanarWorld planarWorld(constantGravity={0, -9.81}, enableAnimation=false);
+            PM.Parts.Fixed fixed(r={0, 0});
+            // Static equilibrium at h = gap + gEntry = -mg/c -> gap = -mg/c - gEntry
+            PM.Parts.Body disk(m=1.0, I=0.005,
+              r(start={0.5, 0.1 - 9.81/2e4 - 1e-3}, each fixed=true),
+              v(start={0.0, 0.0}, each fixed=true),
+              phi(start=0.0, fixed=true), w(start=0.0, fixed=true), animate=false);
+            SM.PlanarCurvePort port(redeclare package Geom = G.Line2D,
+              spec=G.Line2D.Spec(p0={0, 0}, dir={1, 0}, uMin=0.0, uMax=1.0, side=1.0), R=0.1);
+            SM.CompliantStop1D stop(c=2e4, d=50.0, useAvailable=true, gEntry=1e-3, contactStart=true);
+            Real E_tot = 0.5*disk.m*(disk.v*disk.v) + disk.m*9.81*disk.r[2] + stop.storedEnergy + stop.heat;
+          equation
+            connect(fixed.frame, port.track);
+            connect(disk.frame_a, port.disk);
+            connect(port.normal, stop.flange);
+            connect(port.available, stop.available);
+          end Probe1cPreloadShifted;
+
+          // Probe 2a/2b: Deep front-side overlap (R=0.1, gap=-0.02 -> center +0.08 still on front side d > 0!)
+          model Probe2FrontSideDeepOverlap
+            parameter Boolean blockNeg = false;
+            inner PM.PlanarWorld planarWorld(constantGravity={0, 0}, enableAnimation=false);
+            PM.Parts.Fixed fixed(r={0, 0});
+            PM.Parts.Body disk(m=1.0, I=0.005,
+              r(start={-0.05, 0.08}, each fixed=true),
+              v(start={1.0, 0.0}, each fixed=true),
+              phi(start=0.0, fixed=true), w(start=0.0, fixed=true), animate=false);
+            SM.PlanarCurvePort port(redeclare package Geom = G.Line2D,
+              spec=G.Line2D.Spec(p0={0, 0}, dir={1, 0}, uMin=0.0, uMax=1.0, side=1.0), R=0.1);
+            SM.UnilateralStop1D stop(useAvailable=true, blockNegativeEntry=blockNeg, e=0.5, tau=1e-4);
+          equation
+            connect(fixed.frame, port.track);
+            connect(disk.frame_a, port.disk);
+            connect(port.normal, stop.flange);
+            connect(port.available, stop.available);
+          end Probe2FrontSideDeepOverlap;
+
+          model Probe2aRefused extends Probe2FrontSideDeepOverlap(blockNeg=false); end Probe2aRefused;
+          model Probe2bExplicitBlocked extends Probe2FrontSideDeepOverlap(blockNeg=true); end Probe2bExplicitBlocked;
+
+          // Probe 2c: 10x geometrically scaled case (R=1.0, immutable gEntry=1e-5)
+          model Probe2cScaled10x
+            inner PM.PlanarWorld planarWorld(constantGravity={0, -9.81}, enableAnimation=false);
+            PM.Parts.Fixed fixed(r={0, 0});
+            PM.Parts.Body disk(m=10.0, I=5.0,
+              r(start={-0.1, 1.0 - 5e-6 + 0.5*9.81*0.01}, each fixed=true),
+              v(start={1.0, 0.0}, each fixed=true),
+              phi(start=0.0, fixed=true), w(start=0.0, fixed=true), animate=false);
+            SM.PlanarCurvePort port(redeclare package Geom = G.Line2D,
+              spec=G.Line2D.Spec(p0={0, 0}, dir={1, 0}, uMin=0.0, uMax=5.0, side=1.0), R=1.0);
+            SM.UnilateralStop1D stop(useAvailable=true, e=0.5, tau=1e-4, gEntry=1e-5, maxPenetration=1e-3);
+          equation
+            connect(fixed.frame, port.track);
+            connect(disk.frame_a, port.disk);
+            connect(port.normal, stop.flange);
+            connect(port.available, stop.available);
+          end Probe2cScaled10x;
+
+          model VerticalPull2D
+            input Real fy_in;
+            PM.Interfaces.Frame_b frame_b;
+          equation
+            frame_b.fx = 0.0;
+            frame_b.fy = -fy_in;
+            frame_b.t = 0.0;
+          end VerticalPull2D;
+
+          // Probe 3: Post-plastic sustained contact in UnilateralStop1D followed by outward pull -> clean single release, zero chatter
+          model Probe3PlasticThenPullRelease
+            inner PM.PlanarWorld planarWorld(constantGravity={0, -9.81}, enableAnimation=false);
+            PM.Parts.Fixed fixed(r={0, 0});
+            PM.Parts.Body disk(m=1.0, I=0.005,
+              r(start={0.5, 0.15}, each fixed=true),
+              v(start={0.0, -1.0}, each fixed=true),
+              phi(start=0.0, fixed=true), w(start=0.0, fixed=true), animate=false);
+            SM.PlanarCurvePort port(redeclare package Geom = G.Line2D,
+              spec=G.Line2D.Spec(p0={0, 0}, dir={1, 0}, uMin=0.0, uMax=1.0, side=1.0), R=0.1);
+            SM.UnilateralStop1D stop(useAvailable=true, e=0.0, tau=1e-4);
+            VerticalPull2D pull(fy_in=if time > 0.20 then 20.0*(time - 0.20) else 0.0);
+          equation
+            connect(pull.frame_b, disk.frame_a);
+            connect(fixed.frame, port.track);
+            connect(disk.frame_a, port.disk);
+            connect(port.normal, stop.flange);
+            connect(port.available, stop.available);
+          end Probe3PlasticThenPullRelease;
+
+          // Probe 4: Repeated grazing / plastic-impact rim return in semicircular bowl
+          model Probe4BowlRimReturn
+            parameter Real e = 1.0;
+            parameter Real tau = 1e-3;
+            parameter Real xStart = -0.6;
+            parameter Real yStart = 0.0;
+            parameter Real vxStart = 0.0;
+            parameter Real vyStart = -2.5;
+            parameter Real maxPen = 0.0;
+            parameter Boolean cStart = false;
+            inner PM.PlanarWorld planarWorld(constantGravity={0, -9.81}, enableAnimation=false);
+            PM.Parts.Fixed fixed(r={0, 0});
+            PM.Parts.Body disk(m=0.3, I=0.3*0.01/2,
+              r(start={xStart, yStart}, each fixed=true),
+              v(start={vxStart, vyStart}, each fixed=true),
+              phi(start=0.0, fixed=true), w(start=0.0, fixed=true), animate=false);
+            SM.PlanarCurvePort port(redeclare package Geom = G.Circle2D,
+              spec=G.Circle2D.Spec(center={0,0}, radius=0.7, uMin=-Modelica.Constants.pi, uMax=0.0, side=1.0, periodic=false),
+              R=0.1);
+            SM.UnilateralStop1D stop(useAvailable=true, contactStart=cStart, e=e, tau=tau, maxPenetration=maxPen);
+          equation
+            connect(fixed.frame, port.track);
+            connect(disk.frame_a, port.disk);
+            connect(port.normal, stop.flange);
+            connect(port.available, stop.available);
+          end Probe4BowlRimReturn;
+
+          // 4a: oblique plastic impact inside bowl (leaves negative gRef ~ -75 um) -> exits right rim -> returns at gap < -gEntry -> MUST refuse fail-closed!
+          model Probe4aPlasticDropRimRefused
+            extends Probe4BowlRimReturn(e=0.0, tau=1e-4, xStart=-0.55, yStart=0.05, vxStart=-1.0, vyStart=-3.5, maxPen=0.0, cStart=false);
+          end Probe4aPlasticDropRimRefused;
+
+          // 4b: fine tau=1e-5 with explicit maxPenetration=5e-4 stays within budget on grazing rim return
+          model Probe4bFineGrazingBounded
+            extends Probe4BowlRimReturn(e=1.0, tau=1e-5, xStart=-0.6, yStart=0.0, vxStart=0.0, vyStart=-2.5, maxPen=5e-4, cStart=true);
+          end Probe4bFineGrazingBounded;
+
+          // Probe 6a: RigidCenterDropExploratory — exact (0,0) unloaded center of Circle2D + UnilateralStop1D -> clean fall & bounce!
+          model Probe6aRigidCenterDrop2D
+            inner PM.PlanarWorld planarWorld(constantGravity={0, -9.81}, enableAnimation=false);
+            PM.Parts.Fixed fixed(r={0, 0});
+            PM.Parts.Body disk(m=1.0, I=0.00125,
+              r(start={0.0, 0.0}, each fixed=true),
+              v(start={0.0, 0.0}, each fixed=true),
+              phi(start=0.0, fixed=true), w(start=0.0, fixed=true), animate=false);
+            SM.PlanarCurvePort port(redeclare package Geom = G.Circle2D,
+              spec=G.Circle2D.Spec(center={0,0}, radius=1.0, uMin=-Modelica.Constants.pi, uMax=Modelica.Constants.pi, side=1.0, periodic=true),
+              R=0.05);
+            SM.UnilateralStop1D stop(useAvailable=true, e=0.8, tau=1e-4);
+            Real E = 0.5*disk.m*(disk.v*disk.v) + disk.m*9.81*disk.r[2];
+            Real E_bal = (E - 0.0) - stop.work;
+          equation
+            connect(fixed.frame, port.track);
+            connect(disk.frame_a, port.disk);
+            connect(port.normal, stop.flange);
+            connect(port.available, stop.available);
+          end Probe6aRigidCenterDrop2D;
+
+          // Probe 6b: Unloaded 3-D Paraboloid3D focal-point drop (0, 0, 1/(2a)) -> clean fall through focus & bounce!
+          model Probe6bParaboloidFocusDrop3D
+            inner MB.World world(g=9.81, n={0, 0, -1}, enableAnimation=false);
+            MB.Parts.Fixed fixed(r={0, 0, 0});
+            MB.Parts.Body sphere(m=1.0, I_11=0.001, I_22=0.001, I_33=0.001,
+              r_0(start={0.0, 0.0, 1.0}, each fixed=true),
+              v_0(start={0.0, 0.0, 0.0}, each fixed=true),
+              angles_fixed=true, w_0_fixed=true, enforceStates=true, animation=false);
+            SM.SphereSurfacePort port(redeclare package Geom = G.Paraboloid3D,
+              spec=G.Paraboloid3D.Spec(a=0.5, b=0.5, uMin=-2.0, uMax=2.0, vMin=-2.0, vMax=2.0),
+              R=0.05, mu=0.0);
+            SM.UnilateralStop1D stop(useAvailable=true, e=0.8, tau=1e-4);
+            Real E = 0.5*sphere.m*(sphere.v_0*sphere.v_0) + sphere.m*9.81*sphere.r_0[3];
+            Real E_bal = (E - 9.81) - stop.work;
+          equation
+            connect(fixed.frame_b, port.surface);
+            connect(sphere.frame_a, port.sphere);
+            connect(port.normal, stop.flange);
+            connect(port.available, stop.available);
+          end Probe6bParaboloidFocusDrop3D;
+
+          // Probe 6c: Loaded inactive branch on exact (0,0) center MUST fail closed via port zero-load guard!
+          model Probe6cLoadedInactiveRefused
+            inner PM.PlanarWorld planarWorld(constantGravity={0, 0}, enableAnimation=false);
+            PM.Parts.Fixed fixed(r={0, 0});
+            PM.Parts.Body disk(m=1.0, I=0.005,
+              r(start={0.0, 0.0}, each fixed=true), v(start={0.0, 0.0}, each fixed=true),
+              phi(start=0.0, fixed=true), w(start=0.0, fixed=true), animate=false);
+            SM.PlanarCurvePort port(redeclare package Geom = G.Circle2D,
+              spec=G.Circle2D.Spec(center={0,0}, radius=1.0, uMin=-Modelica.Constants.pi, uMax=Modelica.Constants.pi, side=1.0, periodic=true),
+              R=0.05);
+            T.Sources.ConstantForce badLoad(f_constant=-5.0);
+          equation
+            connect(fixed.frame, port.track);
+            connect(disk.frame_a, port.disk);
+            connect(badLoad.flange, port.normal);
+          end Probe6cLoadedInactiveRefused;
+
+          // Probe 6d: Invalid fn > actualNormalLoad on SphereSurfacePort(useFnInput=true) MUST fail closed!
+          model Probe6dInvalidFnRefused
+            inner MB.World world(g=0.0, n={0, 0, -1}, enableAnimation=false);
+            MB.Parts.Fixed fixed(r={0, 0, 0});
+            MB.Parts.Body sphere(m=1.0, I_11=0.004, I_22=0.004, I_33=0.004,
+              r_0(start={0.0, 0.0, 0.3}, each fixed=true), v_0(start={1.0, 0.0, 0.0}, each fixed=true),
+              angles_fixed=true, w_0_fixed=true, enforceStates=true, animation=false);
+            SM.SphereSurfacePort port(redeclare package Geom = G.Plane3D,
+              spec=G.Plane3D.Spec(p0={0,0,0}, e1={1,0,0}, e2={0,1,0}, uMin=-2, uMax=2, vMin=-2, vMax=2, side=1.0),
+              R=0.1, mu=0.4, useFnInput=true);
+            SM.CompliantStop1D stop(c=1e4, d=10.0, useAvailable=true);
+            B.Constant bogusFn(k=5.0);
+          equation
+            connect(fixed.frame_b, port.surface);
+            connect(sphere.frame_a, port.sphere);
+            connect(port.normal, stop.flange);
+            connect(port.available, stop.available);
+            connect(bogusFn.y, port.fn);
+          end Probe6dInvalidFnRefused;
+
+          // Probe 7a: SpatialFrictionImpactFlag — UnilateralStop1D(frictionInImpact=false) + SphereSurfacePort(useFnInput=true)
+          model Probe7aSpatialImpactFlag
+            parameter Boolean rough = false;
+            inner MB.World world(g=0.0, n={0, 0, -1}, enableAnimation=false);
+            MB.Parts.Fixed fixed(r={0, 0, 0});
+            MB.Parts.Body sphere(m=1.0, I_11=0.004, I_22=0.004, I_33=0.004,
+              r_0(start={0.0, 0.0, 0.2}, each fixed=true),
+              v_0(start={2.0, 0.0, -2.0}, each fixed=true),
+              angles_fixed=true, w_0_fixed=true, enforceStates=true, animation=false);
+            SM.SphereSurfacePort port(redeclare package Geom = G.Plane3D,
+              spec=G.Plane3D.Spec(p0={0,0,0}, e1={1,0,0}, e2={0,1,0}, uMin=-2, uMax=2, vMin=-2, vMax=2, side=1.0),
+              R=0.1, mu=0.4, vReg=1e-3, useFnInput=true);
+            SM.UnilateralStop1D stop(useAvailable=true, e=0.8, tau=1e-4, frictionInImpact=rough);
+          equation
+            connect(fixed.frame_b, port.surface);
+            connect(sphere.frame_a, port.sphere);
+            connect(port.normal, stop.flange);
+            connect(port.available, stop.available);
+            connect(stop.fn, port.fn);
+          end Probe7aSpatialImpactFlag;
+
+          model Probe7aFrictionlessImpact extends Probe7aSpatialImpactFlag(rough=false); end Probe7aFrictionlessImpact;
+          model Probe7aRoughImpact extends Probe7aSpatialImpactFlag(rough=true); end Probe7aRoughImpact;
+        end V1BSuite5;
+    """)
+
+    res = run_models_in_pkg(pkg, [
+        {"model": "V1BSuite5.Probe1aShiftedClearanceZeroEnergy", "tag": "p1a", "stop_time": 0.4, "intervals": 800, "tolerance": 1e-9},
+        {"model": "V1BSuite5.Probe1bUnmatchedLateralRefused", "tag": "p1b", "stop_time": 0.2, "intervals": 100, "expect_fail": True},
+        {"model": "V1BSuite5.Probe1cPreloadShifted", "tag": "p1c", "stop_time": 0.2, "intervals": 200, "tolerance": 1e-9},
+        {"model": "V1BSuite5.Probe2aRefused", "tag": "p2a", "stop_time": 0.2, "intervals": 100, "expect_fail": True},
+        {"model": "V1BSuite5.Probe2bExplicitBlocked", "tag": "p2b", "stop_time": 0.2, "intervals": 200},
+        {"model": "V1BSuite5.Probe2cScaled10x", "tag": "p2c", "stop_time": 0.3, "intervals": 300, "tolerance": 1e-9},
+        {"model": "V1BSuite5.Probe3PlasticThenPullRelease", "tag": "p3", "stop_time": 1.0, "intervals": 1000, "tolerance": 1e-9},
+        {"model": "V1BSuite5.Probe4aPlasticDropRimRefused", "tag": "p4a", "stop_time": 1.5, "intervals": 1500, "tolerance": 1e-10, "expect_fail": True},
+        {"model": "V1BSuite5.Probe4bFineGrazingBounded", "tag": "p4b", "stop_time": 4.0, "intervals": 4000, "tolerance": 1e-10},
+        {"model": "V1BSuite5.Probe6aRigidCenterDrop2D", "tag": "p6a", "stop_time": 0.7, "intervals": 700, "tolerance": 1e-9},
+        {"model": "V1BSuite5.Probe6bParaboloidFocusDrop3D", "tag": "p6b", "stop_time": 0.7, "intervals": 700, "tolerance": 1e-9},
+        {"model": "V1BSuite5.Probe6cLoadedInactiveRefused", "tag": "p6c", "stop_time": 0.05, "intervals": 10, "expect_fail": True},
+        {"model": "V1BSuite5.Probe6dInvalidFnRefused", "tag": "p6d", "stop_time": 0.05, "intervals": 10, "expect_fail": True},
+        {"model": "V1BSuite5.Probe7aFrictionlessImpact", "tag": "p7a_f", "stop_time": 0.15, "intervals": 300, "tolerance": 1e-9},
+        {"model": "V1BSuite5.Probe7aRoughImpact", "tag": "p7a_r", "stop_time": 0.15, "intervals": 300, "tolerance": 1e-9},
+    ])
+
+    # Probe 1a/1b/1c
+    r1a = res["p1a"][2]
+    E1a = col(r1a, "E_raw")
+    dE1a = float(np.max(np.abs(E1a - E1a[0])))
+    assert float(np.max(col(r1a, "stop.N"))) > 10.0 and r1a[-1]["stop.exitEnergyLost"] == 0.0 and dE1a < 1e-5, (
+        f"Probe 1a failed: dE={dE1a}, maxN={np.max(col(r1a, 'stop.N'))}"
+    )
+    _, log1b, _ = res["p1b"]
+    assert "The simulation finished successfully." not in log1b and "refused" in log1b.lower(), f"Probe 1b not refused:\n{log1b[-800:]}"
+    r1c = res["p1c"][2]
+    dE1c = float(np.max(np.abs(col(r1c, "E_tot") - r1c[0]["E_tot"])))
+    assert abs(r1c[-1]["stop.N"] - 9.81) < 1e-3 and dE1c < 1e-6
+    print(f"  [PASS] Probe 1 Shifted clearance & strict refusal: zero-jump dE={dE1a:.2e} J, UnmatchedLateral refused, preload N={r1c[-1]['stop.N']:.3f} N")
+
+    # Probe 2a/2b/2c
+    _, log2a, _ = res["p2a"]
+    assert "The simulation finished successfully." not in log2a and "refused" in log2a.lower(), f"Probe 2a not refused:\n{log2a[-800:]}"
+    r2b = res["p2b"][2]
+    assert int(round(r2b[-1]["stop.blockedEntries"])) == 1 and float(np.max(np.abs(col(r2b, "stop.N")))) == 0.0
+    r2c = res["p2c"][2]
+    assert int(round(r2c[-1]["stop.nImpacts"])) >= 1 and int(round(r2c[-1]["stop.blockedEntries"])) == 0
+    print("  [PASS] Probe 2 Deep front-side overlap (refused by default / blocked when opted in) + 10x scaled immutable gEntry")
+
+    # Probe 3: Post-plastic sustained contact -> clean single tension release, zero chatter
+    r3 = res["p3"][2]
+    modes = np.round(col(r3, "stop.mode")).astype(int)
+    transitions_1_to_0 = int(np.sum((modes[:-1] == 1) & (modes[1:] == 0)))
+    assert transitions_1_to_0 == 1 and r3[-1]["disk.r[2]"] > 0.18 and modes[-1] == 0, (
+        f"Probe 3 release chatter or stuck: trans_1_to_0={transitions_1_to_0}, y_end={r3[-1]['disk.r[2]']}, mode_end={modes[-1]}"
+    )
+    print(f"  [PASS] Probe 3 Post-plastic tension release: clean single 1->0 transition (0 chatter), lifted to y={r3[-1]['disk.r[2]']:.3f} m")
+
+    # Probe 4: Grazing / plastic rim return
+    _, log4a, _ = res["p4a"]
+    assert "The simulation finished successfully." not in log4a and "refused" in log4a.lower(), f"Probe 4a plastic drop rim return not refused:\n{log4a[-800:]}"
+    r4b = res["p4b"][2]
+    assert int(round(r4b[-1]["stop.blockedEntries"])) == 0 and float(np.max(col(r4b, "disk.r[2]"))) > 0.0
+    print(f"  [PASS] Probe 4 Bowl rim return: 5 cm plastic drop refused fail-closed; fine tau=1e-5 bounded within maxPenetration=5e-4 m")
+
+    # Probe 6: Unloaded singularities + loaded inactive/invalid fn refusal
+    r6a = res["p6a"][2]
+    dE6a = float(np.max(np.abs(col(r6a, "E_bal"))))
+    assert int(round(r6a[-1]["stop.nImpacts"])) >= 1 and dE6a < 1e-5, f"Probe 6a failed: imp={r6a[-1]['stop.nImpacts']}, dE={dE6a}"
+    r6b = res["p6b"][2]
+    dE6b = float(np.max(np.abs(col(r6b, "E_bal"))))
+    assert int(round(r6b[-1]["stop.nImpacts"])) >= 1 and dE6b < 1e-5, f"Probe 6b failed: imp={r6b[-1]['stop.nImpacts']}, dE={dE6b}"
+    _, log6c, _ = res["p6c"]
+    assert "The simulation finished successfully." not in log6c and "zero load" in log6c.lower(), f"Probe 6c not refused:\n{log6c[-800:]}"
+    _, log6d, _ = res["p6d"]
+    assert "The simulation finished successfully." not in log6d and "actualnormalload" in log6d.lower(), f"Probe 6d not refused:\n{log6d[-800:]}"
+    print(
+        f"  [PASS] Probe 6 Unloaded singularities & guards: Circle2D center drop dE={dE6a:.2e} J, "
+        f"Paraboloid3D focus drop dE={dE6b:.2e} J, loaded inactive & bogus fn refused"
+    )
+
+    # Probe 7a: SpatialFrictionImpactFlag
+    r7f = res["p7a_f"][2]
+    r7r = res["p7a_r"][2]
+    assert int(round(r7f[-1]["stop.nImpacts"])) == 1
+    assert float(np.max(np.abs(col(r7f, "port.FtMag")))) == 0.0
+    assert r7f[-1]["port.heat"] == 0.0
+    assert abs(r7f[-1]["sphere.v_0[1]"] - 2.0) < 1e-9
+    assert int(round(r7r[-1]["stop.nImpacts"])) == 1
+    assert float(np.max(col(r7r, "port.FtMag"))) > 100.0 and r7r[-1]["port.heat"] > 0.1 and r7r[-1]["sphere.v_0[1]"] < 1.5
+    print(
+        f"  [PASS] Probe 7a Spatial frictionInImpact flag: frictionInImpact=false -> max|Ft|=0, heat=0, vx={r7f[-1]['sphere.v_0[1]']:.6f}; "
+        f"rough=true -> heat={r7r[-1]['port.heat']:.3f} J, vx={r7r[-1]['sphere.v_0[1]']:.3f} m/s"
+    )
+
+
 def main() -> None:
     free_gb = shutil.disk_usage("C:/").free / (1024**3)
     print(f"Pre-flight C: free = {free_gb:.2f} GiB (>= 15 GiB guardrail)")
@@ -947,7 +1324,8 @@ def main() -> None:
     suite_2_moving_rotating_and_3d_dynamics()
     suite_3_recovery_grooves_and_fail_closed()
     suite_4_extra_engineering_gates()
-    print("\nALL MILESTONE v1-B QUALIFICATION CHECKS PASSED (0 generated bytes retained).")
+    suite_5_v11_hardening_probes()
+    print("\nALL MILESTONE v1-B + v1.1 HARDENING QUALIFICATION CHECKS PASSED (0 generated bytes retained).")
 
 
 if __name__ == "__main__":

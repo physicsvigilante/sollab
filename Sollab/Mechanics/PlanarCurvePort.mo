@@ -12,16 +12,17 @@ model PlanarCurvePort
   parameter Geom.Spec spec = Geom.Spec() "Canonical curve geometry specification in track-local metres";
   parameter SI.Radius R(min = 0) = 0.1 "Disk radius (0 for a point mass)";
   parameter SI.Length loadMargin(min = 0) = 0.01 "Acquisition margin added to R for loaded-contact ambiguity detection";
-  parameter Boolean failOnAmbiguous = true "= true: fail closed via assert on ambiguous, degenerate, or unresolved potentially loaded contacts";
+  parameter Boolean failOnAmbiguous = true "Retained diagnostic flag (loaded singular/ambiguous and any UNRESOLVED query always fail closed)";
 
   PM.Interfaces.Frame_a track "Track carrier frame (may translate and rotate freely)";
   PM.Interfaces.Frame_b disk "Disk centre frame";
-  T.Interfaces.Flange_b normal "s = gap = d - R; force on disk = +normal.f along outward unit normal";
+  T.Interfaces.Flange_b normal "s = gap = d - R on exact branch (positive constant on certified unloaded singular branch); force on disk = +normal.f along outward unit normal";
   T.Interfaces.Flange_b tangent "der(s) = material slip at shared point P = c - R*n; force on disk = +tangent.f along unit tangent";
-  Modelica.Blocks.Interfaces.BooleanOutput available "True when the query is QUALIFIED (interior or periodic seam); connect to stop.available";
+  Modelica.Blocks.Interfaces.BooleanOutput available "True when the query is QUALIFIED (interior or periodic seam); connect to stop.available with useAvailable = true";
 
   GT.CurveQueryResult qr "Full certified geometry query result (foot, normal, dist, d, kappa, condMargin, status)";
-  SI.Position gap "Signed normal clearance d - R";
+  Boolean exactBranch "True on QUALIFIED/OFF_SPAN exact-derivative branches; false only on certified unloaded AMBIGUOUS/DEGENERATE points";
+  SI.Position gap "Signed normal clearance d - R on exactBranch, or positive inactive constant loadMargin + 1 when separated at an unloaded singularity";
   SI.Velocity normalSpeed = der(gap);
   SI.Position slip(start = 0, fixed = true) "Accumulated material-point slip along curve tangent";
   SI.Velocity slipSpeed = der(slip);
@@ -39,13 +40,21 @@ protected
   SI.Position px = cx - R*qr.n[1];
   SI.Position py = cy - R*qr.n[2];
   Boolean loadedInvalid;
+  Boolean unresolvedQuery;
   Real availSign "Real +/-1 indicator so OMC/DASSL generates exact state-event zero-crossings on availability transitions";
+  Real exactSign "Real +/-1 indicator for explicit state events between exact geometry and certified unloaded inactive branch";
   function statusToSign
     input GT.Status st;
     output Real s;
   algorithm
     s := if st == GT.Status.QUALIFIED then 1.0 else -1.0;
   end statusToSign;
+  function statusToExactSign
+    input GT.Status st;
+    output Real s;
+  algorithm
+    s := if st == GT.Status.QUALIFIED or st == GT.Status.OFF_SPAN then 1.0 else -1.0;
+  end statusToExactSign;
   function tangentSpeed "Exact tangential centre velocity dc.t with analytic Frenet derivative for MSL Brake index reduction"
     input Geom.Spec sp;
     input Real c[2];
@@ -90,18 +99,31 @@ protected
   final parameter Boolean specValidated = checkSpecValid(spec);
 equation
   qr = Geom.project(spec, {cx, cy}, R, loadMargin);
-  gap = Geom.signedDist(spec, {cx, cy}) - R;
-  normal.s = gap;
   availSign = statusToSign(qr.status);
   available = (availSign >= 0.0);
+  exactSign = statusToExactSign(qr.status);
+  exactBranch = (exactSign >= 0.0);
 
-  loadedInvalid = (qr.status == GT.Status.AMBIGUOUS or qr.status == GT.Status.DEGENERATE or qr.status == GT.Status.UNRESOLVED)
+  // UNRESOLVED never certifies separation; loaded AMBIGUOUS/DEGENERATE always fails closed regardless of opt-outs.
+  unresolvedQuery = (qr.status == GT.Status.UNRESOLVED);
+  loadedInvalid = (qr.status == GT.Status.AMBIGUOUS or qr.status == GT.Status.DEGENERATE)
                   and (qr.dist <= R + loadMargin or qr.secondDist <= R + loadMargin);
-  assert(not failOnAmbiguous or not loadedInvalid,
-    "PlanarCurvePort: ambiguous, degenerate, or unresolved potentially loaded contact (split opposing walls into separate features or verify radius/curvature)");
+  assert(not unresolvedQuery,
+    "PlanarCurvePort: UNRESOLVED geometry query (root isolation incomplete; cannot certify separation or contact)");
+  assert(not loadedInvalid,
+    "PlanarCurvePort: ambiguous or degenerate potentially loaded contact (split opposing walls into separate features or verify radius/curvature)");
+  assert(exactBranch or (abs(normal.f) <= 1e-9 and abs(tangent.f) <= 1e-9),
+    "PlanarCurvePort: nonzero load on inactive singular/ambiguous branch (connect port.available to stop.available with useAvailable = true)");
+
+  // Exact contact coordinate on QUALIFIED/OFF_SPAN; mutually consistent force-free constant (der = 0, der2 = 0)
+  // on certified unloaded AMBIGUOUS/DEGENERATE points so BaseCurve2D exact derivatives are never evaluated at focal singularities.
+  gap = if exactBranch then Geom.signedDist(spec, {cx, cy}) - R else loadMargin + 1.0;
+  normal.s = gap;
 
   // Exact material-point slip velocity at shared contact point P = c - R*n (differentiable for MSL Brake stick/slip)
-  der(slip) = tangentSpeed(spec, {cx, cy}, {der(cx), der(cy)}) + spec.side*R*(der(disk.phi) - der(track.phi));
+  der(slip) = if exactBranch then
+    tangentSpeed(spec, {cx, cy}, {der(cx), der(cy)}) + spec.side*R*(der(disk.phi) - der(track.phi))
+  else 0.0;
   tangent.s = slip;
 
   // Equal-and-opposite wrenches applied at shared point P (exact linear/angular momentum and zero spurious port power)
@@ -118,7 +140,12 @@ equation
 <code>Sollab.Mechanics.Geometry.BaseCurve2D</code> family (<code>Line2D</code>,
 <code>Circle2D</code>, <code>CubicSpline2D</code>). Exposes Sollab's standard 1-D
 <code>normal</code> flange (compatible with <code>UnilateralStop1D</code> and
-<code>CompliantStop1D</code>), <code>tangent</code> slip flange (compatible with MSL
-<code>Brake</code>), and fail-closed <code>available</code> status.</p>
+<code>CompliantStop1D</code>), differentiable <code>tangent</code> slip flange (compatible with MSL
+<code>Brake</code>), and zero-crossing <code>available</code> status.</p>
+<p>Unloaded certified focal/medial-axis singularities (<code>AMBIGUOUS</code>/<code>DEGENERATE</code>
+with <code>dist &gt; R + loadMargin</code> and <code>secondDist &gt; R + loadMargin</code>) transition
+via explicit state events to a mutually consistent force-free inactive coordinate without invoking
+singular derivatives on <code>BaseCurve2D</code>. Any <code>UNRESOLVED</code> query or potentially
+loaded singular/ambiguous query fails closed.</p>
 </html>"));
 end PlanarCurvePort;
