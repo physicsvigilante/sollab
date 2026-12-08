@@ -34,9 +34,11 @@ protected
     extra = 1,
     color = color,
     specularCoefficient = specularCoefficient);
+  // Advanced.Shape("sphere") spans [0, markerDia] along +lengthDirection (ex), so subtract 0.5*markerDia*ex
+  // to center each marker exactly on the +-uMaxMatch axis-edge midpoints at z = heightScale.
   Shape markPos(
     shapeType = "sphere",
-    r = frame_a.r_0 + uMaxMatch*ex + heightScale*ez,
+    r = frame_a.r_0 + (uMaxMatch - 0.5*markerDia)*ex + heightScale*ez,
     lengthDirection = ex,
     widthDirection = ey,
     length = markerDia,
@@ -46,7 +48,7 @@ protected
     specularCoefficient = 0.4) if showSpinMarkers;
   Shape markNeg(
     shapeType = "sphere",
-    r = frame_a.r_0 - uMaxMatch*ex + heightScale*ez,
+    r = frame_a.r_0 - (uMaxMatch + 0.5*markerDia)*ex + heightScale*ez,
     lengthDirection = ex,
     widthDirection = ey,
     length = markerDia,

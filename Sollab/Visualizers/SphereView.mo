@@ -17,9 +17,11 @@ protected
   Real ex[3] = Frames.resolve1(frame_a.R, {1.0, 0.0, 0.0});
   Real ey[3] = Frames.resolve1(frame_a.R, {0.0, 1.0, 0.0});
   Real ez[3] = Frames.resolve1(frame_a.R, {0.0, 0.0, 1.0});
+  // Advanced.Shape("sphere") spans [0, length] along +lengthDirection (ex), so its center is at r + R*ex.
+  // Subtract R*ex so the rendered sphere is centered at frame_a.r_0 (co-centered with band1 and band2).
   Shape ball(
     shapeType = "sphere",
-    r = frame_a.r_0,
+    r = frame_a.r_0 - R*ex,
     lengthDirection = ex,
     widthDirection = ey,
     length = 2*R,

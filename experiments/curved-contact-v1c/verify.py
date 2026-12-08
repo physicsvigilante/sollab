@@ -15,6 +15,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import numpy as np
@@ -49,6 +50,79 @@ def read_stl_vertices(path: Path) -> list[tuple[float, float, float]]:
 
 def col(rows: list[dict[str, float]], name: str) -> np.ndarray:
     return np.array([r[name] for r in rows], dtype=float)
+
+
+def resolve_visxml_shapes(xml_path: Path, rows: list[dict[str, float]]) -> dict[str, dict[str, np.ndarray]]:
+    """Resolve _visual.xml + MAT rows using exact OpenModelica Visualization.cpp + Quick3DScene.cpp math.
+
+    Every non-CAD primitive (box, sphere, cylinder, cone, pipe, spring) extends along local +Z
+    (lengthDirection) from 0 to length, so its rendered geometric center is origin + 0.5*length*e_l_world.
+    """
+    n = len(rows)
+    root = ET.parse(xml_path).getroot()
+    out: dict[str, dict[str, np.ndarray]] = {}
+
+    def eval_attr(node: ET.Element) -> np.ndarray:
+        txt = (node.text or "").strip()
+        if node.tag == "cref":
+            return col(rows, txt)
+        if node.tag in ("exp", "enum"):
+            return np.full(n, float(txt), dtype=float)
+        if node.tag == "bconst":
+            return np.full(n, 1.0 if txt.lower() == "true" else 0.0, dtype=float)
+        raise ValueError(f"Unsupported visxml node <{node.tag}>{txt}</{node.tag}>")
+
+    def eval_field(elem: ET.Element, tag: str, count: int) -> np.ndarray:
+        ch = list(elem.find(tag))
+        assert len(ch) == count, f"{elem.findtext('ident')}.{tag}: expected {count}, got {len(ch)}"
+        return np.column_stack([eval_attr(c) for c in ch])
+
+    for elem in root:
+        if elem.tag != "shape":
+            continue
+        ident = (elem.findtext("ident") or "").strip()
+        raw_type = (elem.findtext("type") or "").strip()
+        is_cad = raw_type.lower().startswith(("modelica://", "file://")) or raw_type.lower().endswith(
+            (".stl", ".obj", ".dxf", ".3ds")
+        )
+        T = eval_field(elem, "T", 9).reshape(n, 3, 3)
+        r = eval_field(elem, "r", 3)
+        r_shape = eval_field(elem, "r_shape", 3)
+        l_dir = eval_field(elem, "lengthDir", 3)
+        w_dir = eval_field(elem, "widthDir", 3)
+        length = eval_field(elem, "length", 1)[:, 0]
+        width = eval_field(elem, "width", 1)[:, 0]
+        height = eval_field(elem, "height", 1)[:, 0]
+
+        origin = r + np.einsum("ni,nij->nj", r_shape, T)
+        ln = np.linalg.norm(l_dir, axis=1)
+        e1 = np.where((ln < 1e-10)[:, None], np.array([1.0, 0.0, 0.0]), l_dir / np.maximum(ln, 1e-10)[:, None])
+        nz = np.cross(e1, w_dir)
+        par = np.sum(nz * nz, axis=1) <= 1e-6
+        ey_aux = w_dir.copy()
+        ey_aux[par] = np.where((np.abs(e1[par, 0]) > 1e-6)[:, None], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0])
+        c1 = np.cross(e1, ey_aux)
+        c1_u = c1 / np.maximum(np.linalg.norm(c1, axis=1), 1e-13)[:, None]
+        e2 = np.cross(c1_u, e1)
+        e3 = np.cross(e1, e2)
+        # World-space length axis: e1_world = e1 @ T (row-vector convention matching Visualization.cpp)
+        e1_w = np.einsum("ni,nij->nj", e1, T)
+        e2_w = np.einsum("ni,nij->nj", e2, T)
+        e3_w = np.einsum("ni,nij->nj", e3, T)
+        center = origin if is_cad else origin + 0.5 * length[:, None] * e1_w
+        out[ident] = {
+            "type": raw_type,
+            "is_cad": is_cad,
+            "origin": origin,
+            "center": center,
+            "e1_world": e1_w,
+            "e2_world": e2_w,
+            "e3_world": e3_w,
+            "length": length,
+            "width": width,
+            "height": height,
+        }
+    return out
 
 
 def max_grid_diff(r1: list[dict[str, float]], r2: list[dict[str, float]], var: str, stop_time: float) -> float:
@@ -387,6 +461,40 @@ def suite_3_spinning_paraboloid_bowl() -> None:
         z_shift = abs(r_ov[-1]["sphere.r_0[3]"] - r_anim[-1]["sphere.r_0[3]"])
         assert dE_ov < 2e-5 and z_shift > 0.02
 
+        # Rendered-vs-physical geometry qualification (default + warm -override) using exact OpenModelica
+        # Visualization.cpp + Quick3DScene.cpp shape-origin conventions!
+        def check_bowl_visual_parity(rows: list[dict[str, float]], tag: str) -> float:
+            sh = resolve_visxml_shapes(td / "bowl3d_visual.xml", rows)
+            r_sph = np.column_stack([col(rows, "sphere.r_0[1]"), col(rows, "sphere.r_0[2]"), col(rows, "sphere.r_0[3]")])
+            ang = col(rows, "bowlAngle")
+            u_max = col(rows, "bowlView.uMaxMatch")
+            v_max = col(rows, "bowlView.vMaxMatch")
+            h_sc = col(rows, "bowlView.heightScale")
+            r_rad = col(rows, "R")
+            e_ball = float(np.max(np.linalg.norm(sh["sphereView.ball"]["center"] - r_sph, axis=1)))
+            e_b1 = float(np.max(np.linalg.norm(sh["sphereView.band1"]["center"] - r_sph, axis=1)))
+            e_b2 = float(np.max(np.linalg.norm(sh["sphereView.band2"]["center"] - r_sph, axis=1)))
+            e_dia = float(np.max(np.abs(sh["sphereView.ball"]["length"] - 2.0 * r_rad)))
+            tgt_pos = np.column_stack([u_max * np.cos(ang), u_max * np.sin(ang), h_sc])
+            tgt_neg = np.column_stack([-u_max * np.cos(ang), -u_max * np.sin(ang), h_sc])
+            e_mp = float(np.max(np.linalg.norm(sh["bowlView.markPos"]["center"] - tgt_pos, axis=1)))
+            e_mn = float(np.max(np.linalg.norm(sh["bowlView.markNeg"]["center"] - tgt_neg, axis=1)))
+            e_bowl_orig = float(np.max(np.linalg.norm(sh["bowlView.bowl"]["origin"], axis=1)))
+            e_bowl_sc = max(
+                float(np.max(np.abs(sh["bowlView.bowl"]["length"] - u_max))),
+                float(np.max(np.abs(sh["bowlView.bowl"]["width"] - v_max))),
+                float(np.max(np.abs(sh["bowlView.bowl"]["height"] - h_sc))),
+            )
+            e_max = max(e_ball, e_b1, e_b2, e_dia, e_mp, e_mn, e_bowl_orig, e_bowl_sc)
+            assert e_max < 1e-12, (
+                f"Rendered-vs-physical mismatch ({tag}): ball={e_ball:.3e}, band1={e_b1:.3e}, band2={e_b2:.3e}, "
+                f"dia={e_dia:.3e}, markPos={e_mp:.3e}, markNeg={e_mn:.3e}, bowlOrig={e_bowl_orig:.3e}, bowlSc={e_bowl_sc:.3e}"
+            )
+            return e_max
+
+        vis_err_def = check_bowl_visual_parity(r_anim, "default")
+        vis_err_ov = check_bowl_visual_parity(r_ov, "override")
+
         # Probe 7b: Dynamic BowlGhostContact witness — corner (0.90*rx, 0.90*ry) where (u/rx)^2+(v/ry)^2 = 1.62 > 1
         # is physically supported (available=true, N>10) AND visibly inside rectangular ParaboloidView,
         # whereas outside-rectangle (1.10*rx, 0.0) has available=false and N==0!
@@ -450,6 +558,7 @@ end BowlCornerAudit;
             f"uMax={r_ov[-1]['bowlView.uMaxMatch']:.4f}, vMax={r_ov[-1]['bowlView.vMaxMatch']:.4f}, dE_ov={dE_ov:.2e} J, |dz|={z_shift:.4f} m"
         )
         print(f"  [PASS] 3c BowlGhostContact resolved: corner (0.9rx,0.9ry) supported (maxN={np.max(col(r_bg, 'stIn.N')):.0f} N) & inside rect STL; outside (1.1rx,0) available=false")
+        print(f"  [PASS] 3d Rendered-vs-physical geometry parity (SphereView + ParaboloidView): max_err default={vis_err_def:.2e} m, override={vis_err_ov:.2e} m")
 
 
 def suite_4_banked_circular_vgroove() -> None:
@@ -491,6 +600,29 @@ def suite_4_banked_circular_vgroove() -> None:
         r_shift = abs(math.hypot(r_ov[-1]["sphere1.r_0[1]"], r_ov[-1]["sphere1.r_0[2]"]) - math.hypot(r_anim[-1]["sphere1.r_0[1]"], r_anim[-1]["sphere1.r_0[2]"]))
         assert dE_ov < 2e-5 and r_shift > 0.25
 
+        def check_vgroove_visual_parity(rows: list[dict[str, float]], tag: str) -> float:
+            sh = resolve_visxml_shapes(td / "vg3d_visual.xml", rows)
+            r1 = np.column_stack([col(rows, "sphere1.r_0[1]"), col(rows, "sphere1.r_0[2]"), col(rows, "sphere1.r_0[3]")])
+            r2 = np.column_stack([col(rows, "sphere2.r_0[1]"), col(rows, "sphere2.r_0[2]"), col(rows, "sphere2.r_0[3]")])
+            rc_arr = col(rows, "grooveView.Rc")
+            al_arr = col(rows, "grooveView.alpha")
+            e1 = max(float(np.max(np.linalg.norm(sh[f"view1.{p}"]["center"] - r1, axis=1))) for p in ("ball", "band1", "band2"))
+            e2 = max(float(np.max(np.linalg.norm(sh[f"view2.{p}"]["center"] - r2, axis=1))) for p in ("ball", "band1", "band2"))
+            d_vis = np.linalg.norm(sh["view1.ball"]["center"] - sh["view2.ball"]["center"], axis=1)
+            e_pair = float(np.max(np.abs(d_vis - col(rows, "pairGap.s_rel"))))
+            e_ring = max(
+                float(np.max(np.linalg.norm(sh["grooveView.ring"]["origin"], axis=1))),
+                float(np.max(np.abs(sh["grooveView.ring"]["length"] - rc_arr))),
+                float(np.max(np.abs(sh["grooveView.ring"]["width"] - rc_arr))),
+                float(np.max(np.abs(sh["grooveView.ring"]["height"] - rc_arr * np.tan(al_arr)))),
+            )
+            e_max = max(e1, e2, e_pair, e_ring)
+            assert e_max < 1e-12, f"V-groove visual parity mismatch ({tag}): v1={e1:.3e}, v2={e2:.3e}, pair={e_pair:.3e}, ring={e_ring:.3e}"
+            return e_max
+
+        vg_vis_def = check_vgroove_visual_parity(r_anim, "default")
+        vg_vis_ov = check_vgroove_visual_parity(r_ov, "override")
+
         print(
             f"  [PASS] 4a Physics: seam exitLost=0, pairF={max_pair_f:.0f} N, mean outerN={mean_out:.2f} > innerN={mean_in:.2f} N, "
             f"dE={dE:.2e} J, animate=false diff={anim_diff:.1e}"
@@ -498,6 +630,10 @@ def suite_4_banked_circular_vgroove() -> None:
         print(
             f"  [PASS] 4b Live warm -override lockstep (Rc=1.0->1.35, alpha=0.6->0.80): "
             f"zSeat={r_ov[-1]['zSeat']:.4f} m, dE_ov={dE_ov:.2e} J, |drho|={r_shift:.4f} m"
+        )
+        print(
+            f"  [PASS] 4c Rendered-vs-physical geometry parity (2x SphereView + CircularVGrooveView): "
+            f"max_err default={vg_vis_def:.2e} m, override={vg_vis_ov:.2e} m"
         )
 
 
