@@ -1,6 +1,6 @@
 within CurvedContactV1C;
 model SplineRollerCoaster2D
-  "Two rolling disks on a C^2 CubicSpline2D + Circle2D multi-feature track carried by a horizontally free recoiling cart"
+  "Two rolling disks on a C^2 CubicSpline2D ski-jump ramp and physically separated Circle2D catch bowl on a recoiling cart"
   import SI = Modelica.Units.SI;
   import PM = PlanarMechanics;
   import T = Modelica.Mechanics.Translational;
@@ -22,44 +22,45 @@ model SplineRollerCoaster2D
   PM.Joints.Prismatic rail(r = {1, 0}, s(start = 0.0, fixed = true), v(start = 0.0, fixed = true), animate = false);
   PM.Parts.Body cart(m = mCart, I = 1.0, animate = false);
 
-  // Exact C^2 2-span CubicSpline2D chute+crest (x in [0, 2.4]) joining Circle2D catch arc at (2.4, 0.2) horizontally
+  // Exact C^2 2-span CubicSpline2D ski-jump ramp (x in [0, 1.8], upward lip at (1.8, 0.48)) physically separated
+  // by a >0.45 m open-air drop gap from the Circle2D catch bowl (left rim at (2.22, 0.15), bottom at (2.55, 0.08)).
+  // Unique feature ownership: zero overlapping same-material joins; ball 1 flies force-free across the gap!
   final parameter G.CubicSpline2D.Spec splineSpec = G.CubicSpline2D.Spec(
     nSpans = 2,
-    uKnots = {0.0, 1.2, 2.4},
-    Bx = {{0.0, 0.4, 0.8, 1.2}, {1.2, 1.6, 2.0, 2.4}},
-    By = {{1.15, 0.60, 0.65, 0.55}, {0.55, 0.45, 0.20, 0.20}},
+    uKnots = {0.0, 0.9, 1.8},
+    Bx = {{0.0, 0.3, 0.6, 0.9}, {0.9, 1.2, 1.5, 1.8}},
+    By = {{1.25, 0.72, 0.45, 0.36}, {0.36, 0.27, 0.36, 0.48}},
     side = 1.0);
   final parameter G.Circle2D.Spec catchSpec = G.Circle2D.Spec(
-    center = {2.4, 1.0},
+    center = {2.55, 0.88},
     radius = 0.8,
-    uMin = -Modelica.Constants.pi/2,
-    uMax = Modelica.Constants.pi/4,
+    uMin = -2.0,
+    uMax = 0.65,
     side = 1.0,
     periodic = false);
 
-  // Ball 1 starts near top of spline ramp; Ball 2 starts just inside the catch bowl (rolls to bottom and collides with Ball 1)
+  // Ball 1 starts near top of spline ramp; Ball 2 starts inside the separated catch bowl (collides with Ball 1 after landing)
   PM.Parts.Body ball1(
     m = mBall, I = 0.5*mBall*R^2,
-    r(start = {0.22, 1.04}, each fixed = true),
+    r(start = {0.18, 1.14}, each fixed = true),
     v(start = {vLaunch, 0.0}, each fixed = true),
     phi(start = 0.0, fixed = true), w(start = 0.0, fixed = true), animate = false);
   PM.Parts.Body ball2(
     m = mBall, I = 0.5*mBall*R^2,
-    r(start = {2.55, 0.31}, each fixed = true),
+    r(start = {2.75, 0.22}, each fixed = true),
     v(start = {0.0, 0.0}, each fixed = true),
     phi(start = 0.0, fixed = true), w(start = 0.0, fixed = true), animate = false);
 
-  // Multi-feature contact network: each ball sees both the CubicSpline2D chute and the Circle2D catch bowl.
-  // gEntry = 5e-3 m (> static compression ~0.2 mm at the G^1 handoff x=2.4, yet << R = 0.08 m so backside entries stay blocked).
+  // Multi-feature contact network with strict default gEntry = 0.0 and blockNegativeEntry = false (unique feature ownership).
   SM.PlanarCurvePort b1Spline(redeclare package Geom = G.CubicSpline2D, spec = splineSpec, R = R);
   SM.PlanarCurvePort b1Catch(redeclare package Geom = G.Circle2D, spec = catchSpec, R = R);
   SM.PlanarCurvePort b2Spline(redeclare package Geom = G.CubicSpline2D, spec = splineSpec, R = R);
   SM.PlanarCurvePort b2Catch(redeclare package Geom = G.Circle2D, spec = catchSpec, R = R);
 
-  SM.CompliantStop1D s1Spline(c = cNorm, d = dNorm, useAvailable = true, gEntry = 5e-3);
-  SM.CompliantStop1D s1Catch(c = cNorm, d = dNorm, useAvailable = true, gEntry = 5e-3);
-  SM.CompliantStop1D s2Spline(c = cNorm, d = dNorm, useAvailable = true, gEntry = 5e-3);
-  SM.CompliantStop1D s2Catch(c = cNorm, d = dNorm, useAvailable = true, gEntry = 5e-3);
+  SM.CompliantStop1D s1Spline(c = cNorm, d = dNorm, useAvailable = true);
+  SM.CompliantStop1D s1Catch(c = cNorm, d = dNorm, useAvailable = true);
+  SM.CompliantStop1D s2Spline(c = cNorm, d = dNorm, useAvailable = true);
+  SM.CompliantStop1D s2Catch(c = cNorm, d = dNorm, useAvailable = true);
 
   T.Components.Brake f1Spline(mu_pos = [0, 1; 1, 1], cgeo = mu, peak = 1.0, fn_max = 1.0);
   T.Components.Brake f1Catch(mu_pos = [0, 1; 1, 1], cgeo = mu, peak = 1.0, fn_max = 1.0);
@@ -76,14 +77,14 @@ model SplineRollerCoaster2D
     x = cart.r[1], y = cart.r[2], phi = cart.phi,
     color = {145, 160, 180}) if animate;
   V.ArcSurfaceView catchView(
-    R = 0.8, inside = true, span = 0.75*Modelica.Constants.pi,
+    R = 0.8, inside = true, span = 2.65,
     thickness = 0.06, depth = 0.36, color = {130, 150, 175},
-    center = {cart.r[1] + 2.4, cart.r[2] + 1.0},
-    startAngle = cart.phi - Modelica.Constants.pi/2) if animate;
+    center = {cart.r[1] + 2.55, cart.r[2] + 0.88},
+    startAngle = cart.phi - 2.0) if animate;
   V.BoxView cartDeck(
     x = cart.r[1], y = cart.r[2], phi = cart.phi,
-    length = 3.5, height = 0.08, depth = 0.42,
-    centerLocal = {1.65, -0.04, 0.0}, color = {95, 105, 120}) if animate;
+    length = 3.6, height = 0.08, depth = 0.42,
+    centerLocal = {1.70, -0.04, 0.0}, color = {95, 105, 120}) if animate;
   V.DiskView disk1View(x = ball1.r[1], y = ball1.r[2], phi = ball1.phi, radius = R, thickness = 0.34, color = {65, 120, 195}) if animate;
   V.DiskView disk2View(x = ball2.r[1], y = ball2.r[2], phi = ball2.phi, radius = R, thickness = 0.34, color = {215, 95, 65}) if animate;
 

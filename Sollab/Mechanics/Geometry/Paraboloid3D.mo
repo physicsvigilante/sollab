@@ -379,8 +379,64 @@ package Paraboloid3D
         end for;
       end if;
 
+    elseif yc == 0.0 then
+      // Exact y = 0 symmetry plane of an elliptic/hyperbolic paraboloid (a != 0, b != 0, a != b):
+      // factors out the spurious (1 - 2*b*w)^2 pole cleanly into two exact branches:
+      //   (1) v = 0: exact planar cubic 2*a^2*u^3 + (1 - 2*a*zc)*u - xc = 0
+      //   (2) w = 1/(2b) (v != 0): u = xc/(1 - a/b), v = +-sqrt((zc - 1/(2b) - a*u^2)/b)
+      (nR, roots6, subRes) := B.solveCubicOnInterval(2.0*a*a, 0.0, 1.0 - 2.0*a*zc, -xc, spec.uMin, spec.uMax);
+      if not subRes then
+        anyUnresolved := true;
+      end if;
+      for i in 1:nR loop
+        if nRaw < MAX_CANDS then
+          nRaw := nRaw + 1; rawU[nRaw] := roots6[i]; rawV[nRaw] := 0.0;
+        end if;
+      end for;
+      uCand := xc/(1.0 - a/b);
+      disc := (zc - 0.5/b - a*uCand*uCand)/b;
+      if disc > 1e-12 then
+        vCand := sqrt(disc);
+        if nRaw + 2 <= MAX_CANDS then
+          nRaw := nRaw + 1; rawU[nRaw] := uCand; rawV[nRaw] := vCand;
+          nRaw := nRaw + 1; rawU[nRaw] := uCand; rawV[nRaw] := -vCand;
+        end if;
+      elseif disc >= -1e-12 then
+        if nRaw < MAX_CANDS then
+          nRaw := nRaw + 1; rawU[nRaw] := uCand; rawV[nRaw] := 0.0;
+        end if;
+      end if;
+
+    elseif xc == 0.0 then
+      // Exact x = 0 symmetry plane (a != 0, b != 0, a != b, yc != 0):
+      // factors out the spurious (1 - 2*a*w)^2 pole cleanly into two exact branches:
+      //   (1) u = 0: exact planar cubic 2*b^2*v^3 + (1 - 2*b*zc)*v - yc = 0
+      //   (2) w = 1/(2a) (u != 0): v = yc/(1 - b/a), u = +-sqrt((zc - 1/(2a) - b*v^2)/a)
+      (nR, roots6, subRes) := B.solveCubicOnInterval(2.0*b*b, 0.0, 1.0 - 2.0*b*zc, -yc, spec.vMin, spec.vMax);
+      if not subRes then
+        anyUnresolved := true;
+      end if;
+      for i in 1:nR loop
+        if nRaw < MAX_CANDS then
+          nRaw := nRaw + 1; rawU[nRaw] := 0.0; rawV[nRaw] := roots6[i];
+        end if;
+      end for;
+      vCand := yc/(1.0 - b/a);
+      disc := (zc - 0.5/a - b*vCand*vCand)/a;
+      if disc > 1e-12 then
+        uCand := sqrt(disc);
+        if nRaw + 2 <= MAX_CANDS then
+          nRaw := nRaw + 1; rawU[nRaw] := uCand; rawV[nRaw] := vCand;
+          nRaw := nRaw + 1; rawU[nRaw] := -uCand; rawV[nRaw] := vCand;
+        end if;
+      elseif disc >= -1e-12 then
+        if nRaw < MAX_CANDS then
+          nRaw := nRaw + 1; rawU[nRaw] := 0.0; rawV[nRaw] := vCand;
+        end if;
+      end if;
+
     else
-      // General elliptic / hyperbolic paraboloid (a != 0, b != 0, a != b)
+      // General elliptic / hyperbolic paraboloid (a != 0, b != 0, a != b, xc != 0, yc != 0)
       au0 := a*spec.uMin*spec.uMin; au1 := a*spec.uMax*spec.uMax;
       auMin := min(au0, au1); auMax := max(au0, au1);
       if spec.uMin <= 0.0 and spec.uMax >= 0.0 then

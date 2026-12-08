@@ -5,6 +5,7 @@ model UnilateralStop1D "Ideal unilateral contact law on a 1-D gap flange: sustai
   parameter Real e(min = 0, max = 1) = 0 "Coefficient of restitution (energetic, Stronge: rebound work = e^2 x compression work; equals Newton's ratio on the gap rate for frictionless impacts)";
   parameter Boolean frictionInImpact = false "= true: fn carries the normal force through impacts too, so a friction element on the tangent flange acts during the impulse (rough impact)";
   parameter Boolean useAvailable = false "= true: enable the available input (e.g. from a finite surface's onSurface)" annotation(Evaluate = true);
+  parameter Boolean blockNegativeEntry = false "= false (default): refuse negative finite-surface acquisition (gap < -gEntry, including at t = 0 when not contactStart); = true (requires useAvailable = true): explicit one-sided-sheet policy (block until gap >= 0 while available, counting blockedEntries)";
   parameter Boolean contactStart = false "= true: start in sustained contact (the start pose must have gap = 0 and zero gap rate)";
   parameter SI.Time tau = 1e-5 "Nominal impact duration (exact for a frictionless impact at constant mobility; a rough impact can last somewhat longer): time resolution of the regularised impact";
   parameter SI.Velocity vRest = 1e-3 "Arrival speeds below this are captured plastically (ends bounce sequences)";
@@ -12,7 +13,8 @@ model UnilateralStop1D "Ideal unilateral contact law on a 1-D gap flange: sustai
   parameter SI.Velocity vEps = 1e-6 "Closing-speed dead band";
   parameter SI.Acceleration aEps = 1e-6 "Inward-acceleration dead band for resting closure (above drift-stabilisation residue)";
   parameter SI.Length gTol = 1e-9 "Gap tolerance: start-in-contact admission and the penetration budget of a slowly closing free contact";
-  parameter SI.Length gEntry = 1e-6 "Finite surface: a body coming over the span less than this behind the surface counts as on its free side (numerical drift of grazing returns; true wrong-side entries are body-scale)";
+  parameter SI.Length gEntry(min = 0) = 1e-6 "Finite surface: declared absolute entry-error bound; gap < -gEntry on acquisition is refused by default (or blocked under blockNegativeEntry = true)";
+  parameter SI.Length maxPenetration(min = 0) = 0.0 "Optional immutable penetration budget (> 0 fails closed if -gap > maxPenetration during active contact/impact or armed acquisition)";
   parameter SI.Force NTol = 1e-10 "Tension tolerance for release (keep below PlanarRope.zeroTensionTol)";
   Modelica.Blocks.Interfaces.BooleanInput available if useAvailable "false: no contact possible here (beyond a finite surface); a sustained contact is released";
   SI.Position gap = flange.s;
@@ -33,7 +35,8 @@ protected
   discrete Real eEff(start = 0, fixed = true);
   discrete SI.Energy W0(start = 0, fixed = true) "work at impact onset";
   discrete Boolean unresolved(start = false, fixed = true);
-  discrete Boolean armed(fixed = false) "A finite surface is one-sided: contact is admitted only once the body is on its free side over the span";
+  discrete Boolean armed(fixed = false) "Finite-surface arming state";
+  discrete Boolean refusedNegativeEntry(fixed = false) "Latched refusal flag when gap < -gEntry occurs on acquisition under default blockNegativeEntry = false";
   Real eCand = if -gapRate < vRest then 0 else e "Restitution an arrival would get";
   Boolean arrive = avail and (if useAvailable then pre(armed) else true) and pre(mode) == 0 and gap < 0 and gapRate < -vEps and gapAcc < -(1 + eCand)*gapRate/tau;
   Boolean rest = avail and (if useAvailable then pre(armed) else true) and pre(mode) == 0 and abs(gapRate) <= vEps and (gap < 0 and gapAcc < -aEps or gap < pre(gRef) - gTol) "closing at rest, or creeping inward past the gap budget";
@@ -44,10 +47,14 @@ initial equation
   if useAvailable then
     armed = avail and (contactStart or gap >= -gEntry);
     blockedEntries = 0;
+    refusedNegativeEntry = avail and not contactStart and gap < -gEntry and not blockNegativeEntry;
   end if;
+  assert(useAvailable or not blockNegativeEntry,
+    "UnilateralStop1D: blockNegativeEntry = true requires useAvailable = true (one-sided-sheet policy applies only to finite surfaces)");
   assert(not contactStart or avail, "UnilateralStop1D: contactStart, but the surface is not available at the start pose (beyond its span); start it free, or check the pose and the surface ends");
   assert(not contactStart or abs(gap) <= gTol and abs(gapRate) <= vEps, "UnilateralStop1D: contactStart needs a closed (|gap| <= gTol), stationary (|gap rate| <= vEps) start; start it free (contactStart = false)");
   assert(not contactStart or N >= -NTol, "UnilateralStop1D starts in contact under tension: start it free (contactStart = false)");
+  assert(not (useAvailable and refusedNegativeEntry), "UnilateralStop1D: negative finite-surface acquisition (gap < -gEntry) at initialization refused by default policy (check pose/gEntry or explicitly select blockNegativeEntry = true for a one-sided sheet)");
 equation
   connect(available, avail);
   if not useAvailable then
@@ -58,18 +65,25 @@ equation
       elseif pre(mode) == 2 then gapAcc - pre(aImp)
       else N;
   der(work) = N*gapRate;
-  // Free-side admission of a finite (one-sided) surface: a body that comes over the span behind the surface (beyond its end,
-  // under a plank, outside a bowl's rim) gets no contact until it is on the free side (gap >= 0) over the span. Judged on the
-  // availability edges, and on reaching the free side only while disarmed, so an armed contact sees no extra events.
+  // Finite-surface admission: gap < -gEntry on acquisition fails closed by default (blockNegativeEntry = false)
+  // rather than silently dropping through a surface. Setting blockNegativeEntry = true explicitly selects the
+  // one-sided-sheet policy (block until gap >= 0 while available, counting blockedEntries).
   if useAvailable then
     when {avail, not avail, avail and not pre(armed) and not (gap < 0)} then
       armed = avail and gap >= -gEntry;
-      blockedEntries = if avail and not pre(avail) and gap < -gEntry then pre(blockedEntries) + 1 else pre(blockedEntries);
+      blockedEntries = if avail and not pre(avail) and gap < -gEntry and blockNegativeEntry then
+        pre(blockedEntries) + 1 else pre(blockedEntries);
+      refusedNegativeEntry = pre(refusedNegativeEntry)
+        or (avail and not pre(avail) and gap < -gEntry and not blockNegativeEntry);
     end when;
   else
     armed = true;
     blockedEntries = 0;
+    refusedNegativeEntry = false;
   end if;
+  assert(not refusedNegativeEntry, "UnilateralStop1D: negative finite-surface acquisition (gap < -gEntry) refused by default policy (refine tau/tolerance or size immutable gEntry/maxPenetration, or explicitly select blockNegativeEntry = true for a one-sided sheet)");
+  assert(maxPenetration <= 0.0 or not (avail and armed and (mode <> 0 or gap < 0.0)) or -gap <= maxPenetration,
+    "UnilateralStop1D: penetration exceeded immutable maxPenetration budget");
   assert(not unresolved, "UnilateralStop1D: a rough impact lost compression (N < -NTol) during the impulse - unresolved coupled or Painleve impact, outside this law's scope");
   when {arrive, rest, release, compEnd, restEnd} then
     if arrive then
@@ -136,7 +150,13 @@ impulse path (benchmarked to 1e-6 or better, refining as O(<code>tau</code>), wi
 <code>v_small</code> in the tested range). Conditions of use: a single contact, a positive normal mobility and a regular retained
 constraint set, and no other impact on the same body overlapping the pulse. A rough impact that loses compression during the impulse stops the run with a named message (unresolved coupled or
 Painlev&eacute; impact).</p>
-<p><b>Finite surfaces</b> (<code>useAvailable = true</code>, <code>available</code> from a port's <code>onSurface</code>) are one-sided: a body that comes over the span behind the surface (gap below -<code>gEntry</code>) gets no contact until it is on the free side (gap &ge; 0) over the span; each such entry increments <code>blockedEntries</code> (a surface the model lacks: back, top, rim or floor). This is decided on the availability edges (and, while disarmed, on reaching the free side), so armed contacts see no extra events. <code>gEntry</code> absorbs the solver drift of a grazing return; a grazing return to a vertical edge needs a tight solver tolerance (1e-10 measured; at 1e-6 the drift can exceed <code>gEntry</code>). A <code>contactStart</code> must be over the surface.</p>
+<p><b>Finite surfaces</b> (<code>useAvailable = true</code>, <code>available</code> from a port's <code>onSurface</code> / <code>available</code>):
+negative acquisitions (<code>gap &lt; -gEntry</code>, including at initialization when <code>contactStart = false</code>) are <b>refused fail-closed by default</b>
+(<code>blockNegativeEntry = false</code>) so numerical drift or regularised-impact offsets never silently bypass a surface. Setting
+<code>blockNegativeEntry = true</code> explicitly selects the one-sided-sheet policy (no contact admitted until <code>gap &gt;= 0</code> over the span;
+counts <code>blockedEntries</code>). This is an author-selected policy, not an automatic topological proof of backside motion. An optional immutable
+<code>maxPenetration &gt; 0</code> bounds accepted captures and sustained contact. <code>gEntry</code> is an immutable SI entry-error bound; refine
+<code>tau</code> and solver tolerance on long grazing horizons rather than letting drift accumulate silently. A <code>contactStart</code> must be over the surface.</p>
 <p>Outside this law's scope: statically indeterminate contact sets (the rigid split is arbitrary), impacts on one body that
 overlap in time (judge overlap by the actual impact phases, see <code>mode</code>), Painlev&eacute; situations. Use compliance (MSL <code>ElastoGap</code>) or the exact
 impulse tools there.</p>

@@ -1,16 +1,20 @@
-"""Derivative-bounded, watertight binary STL mesh generator for Sollab curved tracks, grooves, and 3-D surfaces.
+"""Adaptive watertight binary STL mesh generator for Sollab curved tracks, grooves, and 3-D surfaces.
 
 Extends Sollab's deterministic binary STL pipeline (tools/arc_meshes.py) with:
-  1. Derivative-bounded adaptive sampling of C^2 planar curves q(u) (including exact CubicSpline2D Bernstein spans),
-     bounding BOTH curvature-derived sagitta (ds^2 * max_kappa / 8 <= max_chord_err) and tangent turn angle
-     (<= max_angle_deg), extruded into closed watertight open bands or seamless periodic rings.
-  2. Derivative-bounded watertight 3-D parametric surface shells S(u, v) thickened along -side*n, supporting both
-     open patches (Paraboloid3D, arbitrary shells) and seamless periodic-in-u rings (CircularArcFlank3D, V-grooves).
-  3. Canonical shipped unit paraboloid bowl (`Sollab/Resources/Meshes/tracks/unit_paraboloid_bowl.stl`):
-     Z = X^2 + Y^2 on X^2 + Y^2 <= 1; scaling by (sqrt(H/a), sqrt(H/b), H) renders ANY elliptic paraboloid
-     z = a*x^2 + b*y^2 up to rim height H with exact live physical-visual consistency under warm -override.
-  4. Independent topological & geometric audit: watertight 2-manifold edge check (0 degenerate tris, 0 unmatched
-     half-edges, positive signed volume), bounding box, and max analytic contact-face deviation.
+  1. Adaptive sampled curvature/chord/angle refinement of C^2 planar curves q(u) (including exact CubicSpline2D
+     Bernstein spans), raising ValueError by default (strict=True) whenever max_depth is exhausted with unmet
+     sampled chord or normal-angle criteria, extruded into closed watertight open bands or seamless periodic rings.
+  2. Watertight 3-D parametric surface shells S(u, v) thickened along -side*n (or -z), supporting both open
+     patches (Paraboloid3D rectangular charts, arbitrary shells) and seamless periodic-in-u rings (CircularArcFlank3D).
+  3. Canonical shipped unit meshes (`Sollab/Resources/Meshes/tracks/`):
+     - `unit_paraboloid_rect.stl`: Z = X^2 + Y^2 on the square [-1, 1]^2; scaling by (sqrt(H/a), sqrt(H/b), H)
+       maps vertices and boundary domain exactly onto Paraboloid3D's rectangular chart [-sqrt(H/a), sqrt(H/a)] x
+       [-sqrt(H/b), sqrt(H/b)] (axis-edge midpoints at z = H, corners at z = 2*H).
+     - `unit_vgroove_ring.stl`: Rc = 1, Z = |R - 1| on R in [0.75, 1.25]; scaling by (Rc, Rc, Rc*tan(alpha))
+       matches CircularVGroovePort3D's default full ring (periodicU=true, vMin=0, vMax=0.25*Rc/cos(alpha)).
+  4. Independent topology & fidelity audits: quantized oriented half-edge check (0 degenerate tris, 0 unmatched
+     half-edges, positive signed volume), sampled planar contact deviation, and mid-facet 3-D surface deviation.
+     Note: sampled criteria and vertex affine exactness do not eliminate finite-facet interior discretization error.
 
 Deterministic: identical parameters produce byte-identical binary STL files.
 Usage:
@@ -175,14 +179,16 @@ def sample_curve_derivative_bounded(
     max_angle_deg: float = 1.5,
     min_segs: int = 16,
     max_depth: int = 12,
+    strict: bool = True,
 ) -> list[float]:
-    """Derivative-bounded adaptive curve sampler guaranteeing BOTH sagitta/chord error AND normal-angle turn bounds.
+    """Adaptive sampled curvature/chord/angle curve sampler (raises ValueError on unmet budget when strict=True).
 
-    Uses exact curvature kappa = |q' x q''| / ||q'||^3 (when 2nd derivatives are provided) for a conservative
-    sagitta bound (ds^2 * kappa_max / 8 <= max_chord_err) alongside quarter/midpoint chord checks so symmetric
-    inflections cannot evade refinement.
+    Evaluates curvature kappa = |q' x q''| / ||q'||^3 at 5 sample points and perpendicular chord deviation at
+    quarter/midpoint samples. These are sampled criteria (not a formal global interval supremum), and when
+    strict=True any segment reaching max_depth with unmet criteria fails closed with ValueError.
     """
     cos_lim = math.cos(math.radians(max_angle_deg))
+    unmet: list[tuple[float, float, float, float]] = []
 
     def unit_t(p) -> Vec2:
         m = math.hypot(p[2], p[3]) or 1.0
@@ -206,23 +212,26 @@ def sample_curve_derivative_bounded(
         pm = _eval_curve_6(eval_fn, um)
         p_q1 = _eval_curve_6(eval_fn, 0.75 * u0 + 0.25 * u1)
         p_q3 = _eval_curve_6(eval_fn, 0.25 * u0 + 0.75 * u1)
-        # Actual chord deviation at 1/4, 1/2, 3/4 (catches symmetric S-inflections!)
         err = max(chord_perp(p0, p1, p_q1), chord_perp(p0, p1, pm), chord_perp(p0, p1, p_q3))
-        # Exact derivative-based sagitta bound: ds^2 * kappa_max / 8
         ds = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
         k_max = max(kappa(p0), kappa(p_q1), kappa(pm), kappa(p_q3), kappa(p1))
-        sag_bound = 0.125 * ds * ds * k_max
+        sag_est = 0.125 * ds * ds * k_max
         t0, tm, t1 = unit_t(p0), unit_t(pm), unit_t(p1)
         min_dot = min(t0[0] * t1[0] + t0[1] * t1[1], t0[0] * tm[0] + t0[1] * tm[1], tm[0] * t1[0] + tm[1] * t1[1])
-        turn_bound = ds * k_max  # radians
-        if depth < max_depth and (
+        turn_est = ds * k_max  # radians
+        needs_refine = (
             err > max_chord_err
-            or sag_bound > max_chord_err
+            or sag_est > max_chord_err
             or min_dot < cos_lim
-            or turn_bound > math.radians(max_angle_deg)
-        ):
-            refine(u0, p0, um, pm, depth + 1, acc)
-            refine(um, pm, u1, p1, depth + 1, acc)
+            or turn_est > math.radians(max_angle_deg)
+        )
+        if needs_refine:
+            if depth < max_depth:
+                refine(u0, p0, um, pm, depth + 1, acc)
+                refine(um, pm, u1, p1, depth + 1, acc)
+            else:
+                unmet.append((u0, u1, max(err, sag_est), math.degrees(max(turn_est, math.acos(max(-1.0, min(1.0, min_dot)))))))
+                acc.append(u1)
         else:
             acc.append(u1)
 
@@ -230,7 +239,6 @@ def sample_curve_derivative_bounded(
         seed = sorted({float(u_min), float(u_max), *(float(k) for k in knots if u_min < k < u_max)})
     else:
         seed = [u_min + (u_max - u_min) * i / min_segs for i in range(min_segs + 1)]
-    # Subdivide coarse spans so min_segs is respected
     base: list[float] = [seed[0]]
     sub = max(1, math.ceil(min_segs / max(1, len(seed) - 1)))
     for a, b in zip(seed[:-1], seed[1:]):
@@ -241,6 +249,14 @@ def sample_curve_derivative_bounded(
     pts = [_eval_curve_6(eval_fn, u) for u in base]
     for i in range(len(base) - 1):
         refine(base[i], pts[i], base[i + 1], pts[i + 1], 0, us)
+    if strict and unmet:
+        worst_err = max(item[2] for item in unmet)
+        worst_deg = max(item[3] for item in unmet)
+        raise ValueError(
+            f"sample_curve_derivative_bounded exhausted max_depth={max_depth} with {len(unmet)} unmet segment(s): "
+            f"worst sampled chord/sagitta={worst_err:.3e} (limit {max_chord_err:.3e}), "
+            f"worst turn={worst_deg:.2f} deg (limit {max_angle_deg:.2f} deg)"
+        )
     return us
 
 
@@ -584,19 +600,84 @@ def build_unit_vgroove_ring(
     )
 
 
+def build_unit_paraboloid_rect(
+    n_xy: int = 44,
+    thickness: float = 0.04,
+) -> list[Tri]:
+    """Canonical watertight rectangular-domain unit paraboloid Z = X^2 + Y^2 on [-1, 1]^2, thickened downward in -Z.
+
+    Affine scaling (length = sqrt(H/a), width = sqrt(H/b), height = H) maps [-1, 1]^2 EXACTLY onto
+    Paraboloid3D's rectangular chart [-sqrt(H/a), sqrt(H/a)] x [-sqrt(H/b), sqrt(H/b)] (axis-edge midpoints
+    at z = H, four corners at z = 2*H). Eliminates ghost corners while preserving live warm -override.
+    """
+    coords = [-1.0 + 2.0 * i / n_xy for i in range(n_xy + 1)]
+    top = [[(x, y, x * x + y * y) for y in coords] for x in coords]
+    bot = [[(x, y, x * x + y * y - thickness) for y in coords] for x in coords]
+    n = len(coords)
+    tris: list[Tri] = []
+
+    def quad(a: Vec3, b: Vec3, c: Vec3, d: Vec3):
+        tris.extend([(a, b, c), (a, c, d)])
+
+    for i in range(n - 1):
+        for j in range(n - 1):
+            quad(top[i][j], top[i + 1][j], top[i + 1][j + 1], top[i][j + 1])  # top (+Z)
+            quad(bot[i][j], bot[i][j + 1], bot[i + 1][j + 1], bot[i + 1][j])  # bottom (-Z)
+    # 4 rectangular perimeter walls
+    for i in range(n - 1):
+        quad(top[i][0], bot[i][0], bot[i + 1][0], top[i + 1][0])                      # y = -1 (-Y)
+        quad(top[i][n - 1], top[i + 1][n - 1], bot[i + 1][n - 1], bot[i][n - 1])      # y = +1 (+Y)
+    for j in range(n - 1):
+        quad(top[0][j], top[0][j + 1], bot[0][j + 1], bot[0][j])                      # x = -1 (-X)
+        quad(top[n - 1][j], bot[n - 1][j], bot[n - 1][j + 1], top[n - 1][j + 1])      # x = +1 (+X)
+    return tris
+
+
+def max_surface_facet_deviation(
+    tris: Sequence[Tri],
+    eval_z: Callable[[float, float], float],
+    scale: Vec3 = (1.0, 1.0, 1.0),
+    top_tol: float = 1e-3,
+) -> tuple[float, float]:
+    """Audit both vertex and interior/edge-midpoint vertical deviation |z_facet - eval_z(x, y)| on top contact facets.
+
+    Returns (max_vertex_err, max_midfacet_err). Distinguishes exact vertex mapping from finite-facet sagitta.
+    """
+    sx, sy, sz = scale
+    max_v = 0.0
+    max_m = 0.0
+    for a, b, c in tris:
+        sa = (sx * a[0], sy * a[1], sz * a[2])
+        sb = (sx * b[0], sy * b[1], sz * b[2])
+        sc = (sx * c[0], sy * c[1], sz * c[2])
+        va = abs(sa[2] - eval_z(sa[0], sa[1]))
+        vb = abs(sb[2] - eval_z(sb[0], sb[1]))
+        vc = abs(sc[2] - eval_z(sc[0], sc[1]))
+        if max(va, vb, vc) <= top_tol * max(1.0, sz):
+            max_v = max(max_v, va, vb, vc)
+            for p in (
+                (0.5 * (sa[0] + sb[0]), 0.5 * (sa[1] + sb[1]), 0.5 * (sa[2] + sb[2])),
+                (0.5 * (sb[0] + sc[0]), 0.5 * (sb[1] + sc[1]), 0.5 * (sb[2] + sc[2])),
+                (0.5 * (sc[0] + sa[0]), 0.5 * (sc[1] + sa[1]), 0.5 * (sc[2] + sa[2])),
+                ((sa[0] + sb[0] + sc[0]) / 3.0, (sa[1] + sb[1] + sc[1]) / 3.0, (sa[2] + sb[2] + sc[2]) / 3.0),
+            ):
+                max_m = max(max_m, abs(p[2] - eval_z(p[0], p[1])))
+    return max_v, max_m
+
+
 def generate_shipped_meshes() -> list[tuple[Path, dict]]:
     """Generate all canonical shipped track/surface STL assets in Sollab/Resources/Meshes/tracks/."""
     SHIPPED_DIR.mkdir(parents=True, exist_ok=True)
     built: list[tuple[Path, dict]] = []
 
-    # 1. Canonical unit elliptic paraboloid bowl: Z = X^2 + Y^2 on X^2 + Y^2 <= 1
-    p_tris = build_unit_paraboloid_bowl(n_theta=72, n_r=22, thickness=0.04)
+    # 1. Canonical rectangular-domain unit elliptic paraboloid: Z = X^2 + Y^2 on [-1, 1]^2
+    p_tris = build_unit_paraboloid_rect(n_xy=44, thickness=0.04)
     p_audit = verify_watertight(p_tris)
-    assert p_audit["watertight"], f"unit_paraboloid_bowl failed watertight audit: {p_audit}"
+    assert p_audit["watertight"], f"unit_paraboloid_rect failed watertight audit: {p_audit}"
     p_path = write_stl(
-        SHIPPED_DIR / "unit_paraboloid_bowl.stl",
+        SHIPPED_DIR / "unit_paraboloid_rect.stl",
         p_tris,
-        header="Sollab unit paraboloid bowl Z=X^2+Y^2 (tools/track_meshes.py)",
+        header="Sollab rectangular unit paraboloid Z=X^2+Y^2 on [-1,1]^2 (tools/track_meshes.py)",
     )
     built.append((p_path, p_audit))
 

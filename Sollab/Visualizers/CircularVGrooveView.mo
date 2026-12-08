@@ -1,6 +1,6 @@
 within Sollab.Visualizers;
 model CircularVGrooveView
-  "Zero-load exact circular V-groove ring visualizer z = |rho - Rc|*tan(alpha); live warm-override consistent with CircularVGroovePort3D"
+  "Zero-load circular V-groove ring visualizer z = |rho - Rc|*tan(alpha); vertex-exact under affine warm-override with CircularVGroovePort3D"
   import SI = Modelica.Units.SI;
   import MB = Modelica.Mechanics.MultiBody;
   import Frames = Modelica.Mechanics.MultiBody.Frames;
@@ -30,11 +30,13 @@ equation
   frame_a.t = zeros(3);
   annotation(
     Documentation(info = "<html>
-<p>Exact zero-load 3-D visualizer for a closed circular V-groove ring
+<p>Zero-load 3-D visualizer for a full-ring closed circular V-groove
 <code>z = |rho - Rc|*tan(alpha)</code> using the shipped canonical watertight mesh
 <code>unit_vgroove_ring.stl</code> affine-scaled by <code>(Rc, Rc, Rc*tan(alpha))</code>.
-Sweeping <code>Rc</code> or <code>alpha</code> via warm <code>-override</code> or
-<code>tools/param_panel.py</code> updates both physics and 3-D ring geometry in exact lockstep with
-zero rebuild.</p>
+Mesh vertices lie exactly on the analytic flank cones under arbitrary positive affine scaling
+(with finite polygonal chord discretization between vertices; intended for closed full-ring
+grooves with flank extent <code>vMaxMatch = 0.25*Rc/cos(alpha)</code>). Sweeping <code>Rc</code>
+or <code>alpha</code> via warm <code>-override</code> or <code>tools/param_panel.py</code>
+updates both physics and 3-D ring geometry together with zero rebuild.</p>
 </html>"));
 end CircularVGrooveView;
