@@ -92,7 +92,8 @@ protected
   Boolean pulseDone = pre(mode) == 2 and time >= pre(tPulseEnd);
   Boolean doRearm = allowRecapture and pre(mode) == 0 and not pre(rearmReady)
     and not engSig and (rearmDelay <= 0.0 or time >= pre(tRelease) + rearmDelay);
-  Boolean doEngage = pre(mode) == 0 and pre(rearmReady) and engSig;
+  Boolean angExcursion = pre(mode) == 2 and maxArrestAngle > 0.0 and abs(phi - pre(phiOnset)) > maxArrestAngle;
+  Boolean doEngage = pre(mode) == 0 and pre(rearmReady) and engSig and not relSig;
 
 initial equation
   assert(tau > 0.0 and w0 > 0.0, "RotationalLock1D: tau and w0 must be positive");
@@ -104,6 +105,13 @@ initial equation
     phiRef = phi;
     assert(abs(w) <= wInitTol,
       "RotationalLock1D: lockStart = true requires consistent zero initial relative angular velocity (|w| <= wInitTol)");
+    assert(not relSig,
+      "RotationalLock1D: lockStart = true is inconsistent with release = true at t = 0 (start free with lockStart = false)");
+    assert(maxTorque <= 0.0 or abs(T) <= maxTorque,
+      "RotationalLock1D: lockStart = true violates initial torque limit (|T(0)| > maxTorque; start free or increase maxTorque)");
+  else
+    assert(not (engSig and not relSig),
+      "RotationalLock1D: engage = true at t = 0 with lockStart = false is refused (start with lockStart = true or outside capture boundary)");
   end if;
 
 equation
@@ -130,10 +138,12 @@ equation
     "RotationalLock1D: arrest pulse interval (time + tau > time) is not representable in floating-point precision - increase tau");
   assert(not exitUnresolved,
     "RotationalLock1D: Arrest pulse exited with unresolved residual angular velocity (|w| > wExitTol) - coincident external impulse or singular mobility");
-  assert(not sweepExceeded,
+  assert(pre(mode) <> 1 or abs(w) <= wExitTol,
+    "RotationalLock1D: Hold mode violated residual angular velocity bound (|w| > wExitTol) - external angular velocity jump at or after pulse exit");
+  assert(not sweepExceeded and (pre(mode) <> 2 or maxArrestAngle <= 0.0 or abs(phi - pre(phiOnset)) <= maxArrestAngle),
     "RotationalLock1D: Arrest angular sweep exceeded maxArrestAngle - reduce tau or inspect joint angular speed");
 
-  when {doRelease, pulseDone, doEngage, doRearm} then
+  when {doRelease, pulseDone, doEngage, doRearm, angExcursion} then
     if doRelease then
       mode = 0;
       tCapture = pre(tCapture);
@@ -185,8 +195,7 @@ equation
       exitUnresolved = pre(exitUnresolved);
       sweepExceeded = pre(sweepExceeded);
       pulseUnrepresentable = pre(pulseUnrepresentable) or not (time + tau > time);
-    else
-      // doRearm
+    elseif doRearm then
       mode = pre(mode);
       tCapture = pre(tCapture);
       tPulseEnd = pre(tPulseEnd);
@@ -202,6 +211,24 @@ equation
       rearmReady = true;
       exitUnresolved = pre(exitUnresolved);
       sweepExceeded = pre(sweepExceeded);
+      pulseUnrepresentable = pre(pulseUnrepresentable);
+    else
+      // angExcursion during Arrest
+      mode = pre(mode);
+      tCapture = pre(tCapture);
+      tPulseEnd = pre(tPulseEnd);
+      tRelease = pre(tRelease);
+      alphaImp = pre(alphaImp);
+      phiOnset = pre(phiOnset);
+      phiRef = pre(phiRef);
+      onsetAngleOffset = pre(onsetAngleOffset);
+      exitAngVelError = pre(exitAngVelError);
+      nLocks = pre(nLocks);
+      nReleases = pre(nReleases);
+      releaseReason = pre(releaseReason);
+      rearmReady = pre(rearmReady);
+      exitUnresolved = pre(exitUnresolved);
+      sweepExceeded = true;
       pulseUnrepresentable = pre(pulseUnrepresentable);
     end if;
   end when;

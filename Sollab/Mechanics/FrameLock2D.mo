@@ -153,7 +153,11 @@ protected
   Boolean pulseDone = pre(mode) == 2 and time >= pre(tPulseEnd);
   Boolean doRearm = allowRecapture and pre(mode) == 0 and not pre(rearmReady)
     and not engSig and (rearmDelay <= 0.0 or time >= pre(tRelease) + rearmDelay);
-  Boolean doEngage = pre(mode) == 0 and pre(rearmReady) and engSig;
+  Boolean arrestExcursion = pre(mode) == 2 and (
+    (maxArrestDisp > 0.0 and sqrt((xLoc - pre(xOnset))^2 + (yLoc - pre(yOnset))^2) > maxArrestDisp)
+    or (weld and maxArrestAngle > 0.0 and abs(phiRel - pre(phiOnset)) > maxArrestAngle)
+    or (maxFrameRotation > 0.0 and abs(frame_a.phi - pre(phiFrameAOnset)) > maxFrameRotation));
+  Boolean doEngage = pre(mode) == 0 and pre(rearmReady) and engSig and not relSig;
 
 initial equation
   assert(tau > 0.0 and w0 > 0.0, "FrameLock2D: tau and w0 must be positive");
@@ -174,6 +178,15 @@ initial equation
     phiRef = phiRel;
     assert(sqrt(vxLoc^2 + vyLoc^2) <= vInitTol and (not weld or abs(wRel) <= wInitTol),
       "FrameLock2D: lockStart = true requires consistent zero initial relative velocity");
+    assert(not relSig,
+      "FrameLock2D: lockStart = true is inconsistent with release = true at t = 0 (start free with lockStart = false)");
+    assert(maxForce <= 0.0 or Fmag <= maxForce,
+      "FrameLock2D: lockStart = true violates initial force limit (Fmag(0) > maxForce; start free or increase maxForce)");
+    assert(not weld or maxTorque <= 0.0 or abs(tauWeld) <= maxTorque,
+      "FrameLock2D: lockStart = true violates initial torque limit (|tauWeld(0)| > maxTorque; start free or increase maxTorque)");
+  else
+    assert(not (engSig and not relSig),
+      "FrameLock2D: engage = true at t = 0 with lockStart = false is refused (start with lockStart = true or outside capture boundary)");
   end if;
 
 equation
@@ -218,10 +231,15 @@ equation
     "FrameLock2D: arrest pulse interval (time + tau > time) is not representable in floating-point precision - increase tau");
   assert(not exitUnresolved,
     "FrameLock2D: Arrest pulse exited with unresolved residual velocity (> vExitTol or wExitTol) - coincident external impulse or singular mobility");
-  assert(not sweepExceeded,
-    "FrameLock2D: Arrest displacement, angular sweep, or frame_a rotation (|w_frame_a|*tau) exceeded bound - reduce tau");
+  assert(pre(mode) <> 1 or (sqrt(vxLoc^2 + vyLoc^2) <= vExitTol and (not weld or abs(wRel) <= wExitTol)),
+    "FrameLock2D: Hold mode violated residual velocity bound - external velocity jump at or after pulse exit");
+  assert(not sweepExceeded
+    and (pre(mode) <> 2 or maxArrestDisp <= 0.0 or sqrt((xLoc - pre(xOnset))^2 + (yLoc - pre(yOnset))^2) <= maxArrestDisp)
+    and (pre(mode) <> 2 or not weld or maxArrestAngle <= 0.0 or abs(phiRel - pre(phiOnset)) <= maxArrestAngle)
+    and (pre(mode) <> 2 or maxFrameRotation <= 0.0 or abs(frame_a.phi - pre(phiFrameAOnset)) <= maxFrameRotation),
+    "FrameLock2D: Arrest displacement, angular sweep, or frame_a rotation (|frame_a.phi - phi_onset| or |w_frame_a|*tau) exceeded bound - reduce tau");
 
-  when {doRelease, pulseDone, doEngage, doRearm} then
+  when {doRelease, pulseDone, doEngage, doRearm, arrestExcursion} then
     if doRelease then
       mode = 0;
       tCapture = pre(tCapture);
@@ -308,8 +326,7 @@ equation
       rearmReady = false;
       exitUnresolved = pre(exitUnresolved);
       sweepExceeded = pre(sweepExceeded) or (maxFrameRotation > 0.0 and abs(wFrameA)*tau > maxFrameRotation);
-    else
-      // doRearm
+    elseif doRearm then
       mode = pre(mode);
       tCapture = pre(tCapture);
       tPulseEnd = pre(tPulseEnd);
@@ -336,6 +353,34 @@ equation
       rearmReady = true;
       exitUnresolved = pre(exitUnresolved);
       sweepExceeded = pre(sweepExceeded);
+    else
+      // arrestExcursion during Arrest
+      mode = pre(mode);
+      tCapture = pre(tCapture);
+      tPulseEnd = pre(tPulseEnd);
+      tRelease = pre(tRelease);
+      aImpX = pre(aImpX);
+      aImpY = pre(aImpY);
+      alphaImp = pre(alphaImp);
+      xOnset = pre(xOnset);
+      yOnset = pre(yOnset);
+      phiOnset = pre(phiOnset);
+      phiFrameAOnset = pre(phiFrameAOnset);
+      frameRotationSweep = pre(frameRotationSweep);
+      pulseUnrepresentable = pre(pulseUnrepresentable);
+      xRef = pre(xRef);
+      yRef = pre(yRef);
+      phiRef = pre(phiRef);
+      onsetOffset = pre(onsetOffset);
+      onsetAngleOffset = pre(onsetAngleOffset);
+      exitVelError = pre(exitVelError);
+      exitAngVelError = pre(exitAngVelError);
+      nLocks = pre(nLocks);
+      nReleases = pre(nReleases);
+      releaseReason = pre(releaseReason);
+      rearmReady = pre(rearmReady);
+      exitUnresolved = pre(exitUnresolved);
+      sweepExceeded = true;
     end if;
   end when;
 

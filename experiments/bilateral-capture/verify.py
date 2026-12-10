@@ -8,30 +8,37 @@ Covers:
 
 Suites:
   1. Core swinging gravity-loaded hinged rod (Pin & Weld): O(tau) convergence, tolerance refinement,
-     and matched [t0, t0+tau] impulse reconciliation against independent mech_sb + exact Phase-2 restart.
+     explicit onset/exit timestamp assertions, and matched [t0, t0+tau] pivot-impulse reconciliation
+     at ALL THREE pulse widths (1e-4, 1e-5, 1e-6) against independent mech_sb + exact Phase-2 restart.
   2. Simultaneous multi-body captures & broader constraint activation:
-     - SardanaII462Q51 (free rod, 2 simultaneous particles, Pin & Weld, zero duplicate bodies) vs OMC mobility + mech_sb
-     - Moving/spinning/gravity free rod simultaneous capture
+     - SardanaII462Q51 (free rod, 2 simultaneous particles, Pin & Weld, zero duplicate bodies) vs OMC
+       operating_point mobility + mech_sb; moving/spinning/gravity variant with full lock & slip assertions
      - 2 simultaneous welds on a hinged rod under gravity (8 coupled constraints, matched-window pivot impulse)
      - Colliding spinning disks (CircleCirclePort + FrameLock2D) vs mech_sb
-     - Eccentric two-bar weld (FixedTranslation + FrameLock2D) vs mech_sb
+     - Eccentric two-bar weld (FixedTranslation on frame_b, rotated moving carrier) vs mech_sb
      - Start-locked payload detachment (FrameLock2D(lockStart=true))
-     - Double-pendulum knee lock/unlock (RotationalLock1D on Revolute(useFlange=true))
+     - Double-pendulum knee lock/unlock + RotationalLock1D lockStart/maxTorque/negative-velocity work closure
      - Line-slide capture (PointLinePort.normal + BilateralLock1D), Prismatic lock, PlanarRope clamp
      - Bilateral capture lifting a block off a unilateral floor (FrameLock2D + UnilateralStop1D)
-  3. Astra Gate 1 (build-separated fail-closed guards):
-     - lockStart nonzero initial speed refusal
-     - Pin with maxTorque > 0 refusal
-     - Astra's +0.5 J coincident-impulse counterexample caught fail-closed by vExitTol
-     - maxArrestDisp / maxFrameRotation sweep refusal
-     - Unrepresentable pulse interval (time + tau == time) refusal
+  3. Astra Gate 1 & Review Regressions (build-separated fail-closed guards):
+     - 3a: lockStart nonzero initial speed refusal
+     - 3b: Pin with maxTorque > 0 refusal
+     - 3c-mid: Astra's +0.5 J midpoint coincident-impulse counterexample caught by vExitTol
+     - 3c-exit: Astra's exact pulse-exit (t0 + tau) reinit counterexample caught by Hold velocity guard
+     - 3d-disp: maxArrestDisp sweep refusal
+     - 3d-rev: Reversing-carrier mid-pulse excursion (0 endpoint angle & speed) caught by continuous maxFrameRotation
+     - 3e: Unrepresentable pulse interval (time + tau == time) refusal
+     - 3f: lockStart = true initial overload (|F(0)| > maxForce) init refusal
+     - 3g: lockStart = false with engage(0) == true init refusal
+     - 3h: Held release = true suppresses engagement in Free mode (0 locks, 0 work)
   4. Astra Gate 2a (closed-loop capture & rank/indeterminacy checks):
-     - Regular 1-DOF crank-slider closed-loop lock via RotationalLock1D + BilateralLock1D vs exact mobility
-     - Overconstrained 2-row pin on 1-DOF crank tip (rank 1/2 caught fail-closed by check_active_set_rank)
-     - Redundant double weld (Stress S1, rank 3/6 caught fail-closed by check_active_set_rank & bilateral_activation)
+     - Regular 1-DOF crank-slider closed-loop lock via BilateralLock1D & RotationalLock1D vs OMC operating_point mobility
+     - Overconstrained 2-row pin on 1-DOF crank tip (rank 1/2) & Stress S1 redundant double weld (rank 3/6)
+     - Indefinite counterexamples ([[1,1],[1,0]], [[1e-12,1e-3],[1e-3,1]]) rejected; mixed-scale diag(1,1e-12) &
+       diag(1e-2,1e-2,1e8) accepted full-rank (cond = 1.0)
   5. Astra Gate 2b (overlapping bilateral pulse & elastic UnilateralStop1D rebound):
-     - Explicit assembly-level overlap detection & engagement arbitration (capturing vs stop.mode == 2)
-     - Unarbitrated overlapping shock caught fail-closed by exitVelTol / overlap monitor
+     - Same-DOF overlap fails closed (singular DAE), distinct-DOF overlap caught by assembly monitor,
+       arbitrated engagement yields exact elastic rebound (v+ = +1.6 m/s)
   6. Astra Gate 2c (release, pure-couple maxTorque, hysteretic recapture & simultaneous dual-latch trips):
      - maxForce breakaway while engage (gap <= 0) stays continuously true (0 same-timestamp reacquisition)
      - Hysteretic re-arm recapture after genuine engage clearance
@@ -268,9 +275,16 @@ end SwingingRodPhase2;
                     i1 = int(np.nonzero(np.abs(mode - 1.0) < 0.1)[0][0])
                     ip = max(0, i2 - 1)
                     lck = np.abs(mode - 1.0) < 0.1
+                    t_cap = float(res.trajectory("lock.tCapture")[-1])
+                    t_pre = float(t[ip])
+                    t_ex = float(t[i1])
+                    # Assert event-row timestamp alignment explicitly (Astra #3)
+                    assert abs(t_pre - t_cap) < 1e-12, f"{lbl} tau={tau}: t_pre={t_pre} != tCap={t_cap}"
+                    assert abs(t_ex - (t_cap + tau)) < 1e-12, f"{lbl} tau={tau}: t_exit={t_ex} != tCap+tau={t_cap+tau}"
                     runs[tau] = {
-                        "tCap": float(res.trajectory("lock.tCapture")[-1]),
-                        "t_exit": float(t[i1]),
+                        "tCap": t_cap,
+                        "t_pre": t_pre,
+                        "t_exit": t_ex,
                         "phi_pre": float(res.trajectory("pivot.phi")[ip]),
                         "w_pre": float(res.trajectory("pivot.w")[ip]),
                         "rp_pre": (float(res.trajectory("particle.r[1]")[ip]), float(res.trajectory("particle.r[2]")[ip])),
@@ -350,23 +364,23 @@ end SwingingRodPhase2;
             finally:
                 res2.close()
 
-            # Matched [t0, t0 + tau] smooth pivot impulse from exact Phase-2 at tau = 1e-4, 1e-5, 1e-6!
-            # Note: single-run index i1 is at t_exit >= tCap + tau (first output row in Hold mode, or exact event row)
-            # Reconcile over exact dt_win = t_exit - tCap using exact Phase-2 smooth pivot impulse!
-            dt_win = d["t_exit"] - d["tCap"]
-            mat_win, _, _ = run_exe(td, exe_p2, tag="win", overrides=p2_ov, stop_time=max(dt_win, 1e-7), step_size=max(dt_win / 4.0, 2.5e-8), tolerance=1e-11)
-            res_win = OmcResult(mat_win)
-            try:
-                Jpiv_smooth = (float(res_win.trajectory("pivotImpX")[-1]), float(res_win.trajectory("pivotImpY")[-1]))
-            finally:
-                res_win.close()
+            # Reconcile BOTH pivot impulse components at ALL THREE pulse widths (1e-4, 1e-5, 1e-6) (Astra #3)
+            j_errs = {}
+            for tau in (1e-4, 1e-5, 1e-6):
+                rt = runs[tau]
+                dt_w = rt["t_exit"] - rt["tCap"]
+                mat_win, _, _ = run_exe(td, exe_p2, tag=f"win_{tau:.0e}", overrides=p2_ov,
+                                        stop_time=max(dt_w, 1e-7), step_size=max(dt_w / 4.0, 2.5e-8), tolerance=1e-11)
+                res_win = OmcResult(mat_win)
+                try:
+                    Jpiv_smooth = (float(res_win.trajectory("pivotImpX")[-1]), float(res_win.trajectory("pivotImpY")[-1]))
+                finally:
+                    res_win.close()
+                Jpiv_matched = (Jpiv_ex[0] + Jpiv_smooth[0], Jpiv_ex[1] + Jpiv_smooth[1])
+                j_errs[tau] = (abs(rt["Jpiv_win"][0] - Jpiv_matched[0]), abs(rt["Jpiv_win"][1] - Jpiv_matched[1]))
 
-            # Reconciled matched-window pivot impulse: exact instantaneous + smooth Phase-2 over [tCap, t_exit]!
-            Jpiv_matched = (Jpiv_ex[0] + Jpiv_smooth[0], Jpiv_ex[1] + Jpiv_smooth[1])
-            err_jx = abs(d["Jpiv_win"][0] - Jpiv_matched[0])
-            err_jy = abs(d["Jpiv_win"][1] - Jpiv_matched[1])
-
-            # Check strict O(tau) convergence (ratio ~10x per decade)
+            err_jx, err_jy = j_errs[1e-6]
+            # Check strict O(tau) convergence (ratio ~10x per decade) across w_post AND matched pivot impulse scaling!
             e4 = abs(runs[1e-4]["w_post"] - w_ex)
             e5 = abs(runs[1e-5]["w_post"] - w_ex)
             e6 = abs(runs[1e-6]["w_post"] - w_ex)
@@ -375,8 +389,10 @@ end SwingingRodPhase2;
                 f"{lbl}: e4={e4:.3e}, e5={e5:.3e}, e6={e6:.3e}, dphi={d['phi_end']-phi_end_ex:.3e}, "
                 f"tCap={d['tCap']:.8f}, t_exit={d['t_exit']:.8f}, err_j=({err_jx:.3e},{err_jy:.3e})"
             )
+            assert j_errs[1e-4][0] < 5e-4 and j_errs[1e-4][1] < 5e-4, f"{lbl} tau=1e-4 Jpiv err={j_errs[1e-4]}"
+            assert j_errs[1e-5][0] < 5e-5 and j_errs[1e-5][1] < 5e-5, f"{lbl} tau=1e-5 Jpiv err={j_errs[1e-5]}"
             assert err_jx < 5e-6 and err_jy < 5e-6, (
-                f"{lbl}: matched-window pivot impulse mismatch: single={d['Jpiv_win']}, matched={Jpiv_matched}, err=({err_jx},{err_jy})"
+                f"{lbl}: matched-window pivot impulse mismatch at tau=1e-6: err=({err_jx},{err_jy})"
             )
             assert d["dH"] < 1e-7 and d["dE_led"] < 5e-7 and d["track_err"] < 1e-8 and d["exit_v"] < 1e-7, (
                 f"{lbl}: dH={d['dH']:.2e}, dE_led={d['dE_led']:.2e}, track={d['track_err']:.2e}, exit_v={d['exit_v']:.2e}, exit_w={d['exit_w']:.2e}"
@@ -541,10 +557,18 @@ end SardanaProbe;
                 assert np.max(np.abs(res.trajectory("E_ledger") - res.trajectory("E_ledger")[0])) < 1e-7
             finally:
                 res.close()
-            # Moving + spinning + gravity variant
+            # Moving + spinning + gravity variant (explicitly verify BOTH locks engaged & held, Astra #3!)
             mat_m, _, _ = run_exe(td, exe, tag="mov", overrides={"tau": 1e-5, "rodVx0": 1.2, "rodVy0": -0.5, "rodW0": 0.8, "g": 9.81})
             res_m = OmcResult(mat_m)
             try:
+                assert int(round(res_m.trajectory("lockR.nLocks")[-1])) == 1
+                assert int(round(res_m.trajectory("lockL.nLocks")[-1])) == 1
+                assert float(res_m.trajectory("lockR.tCapture")[-1]) > 0.05
+                assert float(res_m.trajectory("lockL.tCapture")[-1]) > 0.05
+                both_m = (np.abs(res_m.trajectory("lockR.mode") - 1.0) < 0.1) & (np.abs(res_m.trajectory("lockL.mode") - 1.0) < 0.1)
+                assert int(np.sum(both_m)) > 50, f"Sardana moving {lbl}: expected both locks in Hold"
+                assert np.max(np.hypot(res_m.trajectory("lockR.vxLoc")[both_m], res_m.trajectory("lockR.vyLoc")[both_m])) < 1e-7
+                assert np.max(np.hypot(res_m.trajectory("lockL.vxLoc")[both_m], res_m.trajectory("lockL.vyLoc")[both_m])) < 1e-7
                 assert np.max(np.abs(res_m.trajectory("Px") - res_m.trajectory("Px")[0])) < 1e-13
                 dEm = float(np.max(np.abs(res_m.trajectory("E_ledger") - res_m.trajectory("E_ledger")[0])))
                 assert dEm < 5e-7, f"Sardana moving {lbl} dE_ledger={dEm:.3e}"
@@ -652,6 +676,48 @@ package BroadActivation
     connect(d1.frame_a, lock.frame_a); connect(d2.frame_a, lock.frame_b);
     lock.engage = pair.gap <= 0.0 and pair.normalSpeed < 0.0;
   end TwoDisksWeld;
+
+  model EccentricTwoBarWeld
+    // Two free moving/spinning rigid bars welding eccentrically (FixedTranslation on frame_b, rotated carrier)
+    parameter Real mA = 2.5; parameter Real LA = 1.4;
+    parameter Real mB = 1.2; parameter Real LB = 0.9;
+    inner PM.PlanarWorld planarWorld(constantGravity = {0, 0}, animateWorld = false, animateGravity = false);
+    PM.Parts.Body barA(m = mA, I = mA*LA^2/12, animate = false,
+      r(start = {0.0, 0.0}, each fixed = true), v(start = {0.4, -0.2}, each fixed = true),
+      phi(start = 0.25, fixed = true), w(start = -0.7, fixed = true));
+    PM.Parts.Body barB(m = mB, I = mB*LB^2/12, animate = false,
+      r(start = {0.1, 0.75}, each fixed = true), v(start = {-0.3, -2.5}, each fixed = true),
+      phi(start = -0.4, fixed = true), w(start = 2.2, fixed = true));
+    PM.Parts.FixedTranslation tipB(r = {0.0, -LB/2}, animate = false);
+    SM.PointLinePort faceA(sMin = -LA/2, sMax = LA/2, animate = false);
+    SM.FrameLock2D lock(weld = true, tau = 1e-6, useEngage = true, useRelease = false);
+    Real Px = mA*barA.v[1] + mB*barB.v[1]; Real Py = mA*barA.v[2] + mB*barB.v[2];
+    Real Lz = barA.I*barA.w + mA*(barA.r[1]*barA.v[2] - barA.r[2]*barA.v[1])
+            + barB.I*barB.w + mB*(barB.r[1]*barB.v[2] - barB.r[2]*barB.v[1]);
+    Real E_ledger = 0.5*(mA*(barA.v*barA.v) + barA.I*barA.w^2 + mB*(barB.v*barB.v) + barB.I*barB.w^2) - lock.work;
+  equation
+    connect(barA.frame_a, faceA.line);
+    connect(barB.frame_a, tipB.frame_a); connect(tipB.frame_b, faceA.point);
+    connect(barA.frame_a, lock.frame_a); connect(tipB.frame_b, lock.frame_b);
+    lock.engage = faceA.onSurface and faceA.gap <= 0.0 and faceA.normalSpeed < 0.0;
+  end EccentricTwoBarWeld;
+
+  model RotationalLockBreakawayAndSign
+    // Verifies RotationalLock1D negative-velocity work/angularImpulse closure + lockStart/maxTorque breakaway!
+    import R = Modelica.Mechanics.Rotational.Components;
+    import RS = Modelica.Mechanics.Rotational.Sources;
+    R.Inertia j1(J = 0.5, phi(start = 0, fixed = true), w(start = -4.0, fixed = true));
+    SM.RotationalLock1D lk1(tau = 1e-5, useEngage = true, useRelease = false);
+    R.Inertia j2(J = 0.2, phi(start = 0, fixed = true), w(start = 0.0, fixed = true));
+    RS.Torque drv;
+    SM.RotationalLock1D lk2(lockStart = true, maxTorque = 4.0);
+  equation
+    connect(j1.flange_b, lk1.flange);
+    lk1.engage = time >= 0.05;
+    connect(j2.flange_a, lk2.flange);
+    connect(j2.flange_b, drv.flange);
+    drv.tau = 10.0 * time; // crosses maxTorque = 4.0 N.m at t = 0.40 s!
+  end RotationalLockBreakawayAndSign;
 
   model StartLockedDetachment
     inner PM.PlanarWorld planarWorld(constantGravity = {0, -9.81}, animateWorld = false, animateGravity = false);
@@ -777,6 +843,46 @@ end BroadActivation;
         finally:
             r_d.close()
 
+        # 2c-i(b): EccentricTwoBarWeld (FixedTranslation on frame_b, rotated carrier) vs mech_sb
+        e_eb = build_exe(td, broad_mo, "BroadActivation.EccentricTwoBarWeld", "s2_bars", stop_time=0.6, intervals=300, tolerance=1e-10)
+        m_eb, _, _ = run_exe(td, e_eb)
+        r_eb = OmcResult(m_eb)
+        try:
+            i2 = int(np.nonzero(np.abs(r_eb.trajectory("lock.mode") - 2.0) < 0.1)[0][0])
+            i1 = int(np.nonzero(np.abs(r_eb.trajectory("lock.mode") - 1.0) < 0.1)[0][0])
+            ip = max(0, i2 - 1)
+            rA = (float(r_eb.trajectory("barA.r[1]")[ip]), float(r_eb.trajectory("barA.r[2]")[ip]))
+            vA = (float(r_eb.trajectory("barA.v[1]")[ip]), float(r_eb.trajectory("barA.v[2]")[ip]))
+            phiA, wA = float(r_eb.trajectory("barA.phi")[ip]), float(r_eb.trajectory("barA.w")[ip])
+            rB = (float(r_eb.trajectory("barB.r[1]")[ip]), float(r_eb.trajectory("barB.r[2]")[ip]))
+            vB = (float(r_eb.trajectory("barB.v[1]")[ip]), float(r_eb.trajectory("barB.v[2]")[ip]))
+            phiB, wB = float(r_eb.trajectory("barB.phi")[ip]), float(r_eb.trajectory("barB.w")[ip])
+            rc_x = rB[0] + math.sin(phiB) * 0.45
+            rc_y = rB[1] - math.cos(phiB) * 0.45
+            dxA, dyA = rc_x - rA[0], rc_y - rA[1]
+            dxB, dyB = rc_x - rB[0], rc_y - rB[1]
+            M6b = np.diag([2.5, 2.5, 2.5 * 1.4**2 / 12, 1.2, 1.2, 1.2 * 0.9**2 / 12])
+            J3b = [[-1, 0, dyA, 1, 0, -dyB], [0, -1, -dxA, 0, 1, dxB], [0, 0, -1, 0, 0, 1]]
+            sb_b = solve_constraint_activation_impulse(M6b.tolist(), J3b, [vA[0], vA[1], wA, vB[0], vB[1], wB], restitution=0.0)
+            assert abs(float(r_eb.trajectory("barA.w")[i1]) - sb_b.post_velocity[2]) < 2e-6
+            assert np.max(np.abs(r_eb.trajectory("Px") - r_eb.trajectory("Px")[0])) < 1e-13
+            assert np.max(np.abs(r_eb.trajectory("Lz") - r_eb.trajectory("Lz")[0])) < 1e-7
+            assert np.max(np.abs(r_eb.trajectory("E_ledger") - r_eb.trajectory("E_ledger")[0])) < 1e-7
+        finally:
+            r_eb.close()
+
+        # 2c-i(c): RotationalLock1D negative-velocity work/angularImpulse & lockStart/maxTorque breakaway
+        e_rl = build_exe(td, broad_mo, "BroadActivation.RotationalLockBreakawayAndSign", "s2_rot", stop_time=0.6, intervals=300)
+        m_rl, _, _ = run_exe(td, e_rl)
+        r_rl = OmcResult(m_rl)
+        try:
+            assert abs(float(r_rl.trajectory("lk1.work")[-1]) - (-4.0)) < 1e-7
+            assert abs(float(r_rl.trajectory("lk1.angularImpulse")[-1]) - 2.0) < 1e-7
+            assert abs(float(r_rl.trajectory("lk2.tRelease")[-1]) - 0.40) < 1e-4
+            assert int(round(r_rl.trajectory("lk2.releaseReason")[-1])) == 3
+        finally:
+            r_rl.close()
+
         # 2c-ii: StartLockedDetachment
         e_sl = build_exe(td, broad_mo, "BroadActivation.StartLockedDetachment", "s2_detach", stop_time=1.0, intervals=500)
         m_sl, _, _ = run_exe(td, e_sl)
@@ -836,7 +942,7 @@ end BroadActivation;
             assert abs(float(r_fl.trajectory("blk.v[2]")[i1]) - vy_ex) < 2e-5
         finally:
             r_fl.close()
-        print("  [PASS] 2c TwoDisksWeld, StartLockedDetachment, DoublePendulumKneeLock, LineSlide/PrismaticLock, RopeLengthClamp, CaptureLiftsFloorBlock")
+        print("  [PASS] 2c TwoDisksWeld, EccentricTwoBarWeld, RotationalLockSign/Breakaway, StartLockedDetachment, DoublePendulumKneeLock, LineSlide/PrismaticLock, RopeLengthClamp, CaptureLiftsFloorBlock")
 
 
 # =============================================================================
@@ -869,11 +975,8 @@ package GuardProbes
     lock.engage = false;
   end BadPinMaxTorque;
 
-  // 3c: Astra's +0.5 J coincident external impulse counterexample!
-  // Unit mass enters BilateralLock1D at v = +1 m/s (aImp = -1/tau); midway at t0 + 0.5*tau
-  // an independent reinit(m.v, pre(m.v) - 2.0) jumps velocity by -2 m/s -> exit speed = -2 m/s!
-  // Fail-closed vExitTol MUST refuse before Baumgarte Hold can mask it!
-  model AstraCoincidentImpulse
+  // 3c-mid: Astra's +0.5 J midpoint coincident external impulse counterexample!
+  model AstraCoincidentImpulseMid
     parameter Real tau = 1e-4;
     T.Mass m(m = 1.0, s(start = -0.1, fixed = true), v(start = 1.0, fixed = true));
     SM.BilateralLock1D lock(tau = tau, vExitTol = 1e-4, useEngage = true);
@@ -883,9 +986,24 @@ package GuardProbes
     when time >= 0.1 + 0.5*tau then
       reinit(m.v, pre(m.v) - 2.0);
     end when;
-  end AstraCoincidentImpulse;
+  end AstraCoincidentImpulseMid;
 
-  // 3d: maxArrestDisp exceeded -> runtime refusal
+  // 3c-exit: Astra's EXACT pulse-exit (t0 + tau) reinit counterexample!
+  // Modelica applies reinit after other when-equations in the same event iteration; the
+  // settled Hold-mode residual velocity guard MUST catch it immediately on Hold entry!
+  model AstraCoincidentImpulseExit
+    parameter Real tau = 1e-4;
+    T.Mass m(m = 1.0, s(start = -0.1, fixed = true), v(start = 1.0, fixed = true));
+    SM.BilateralLock1D lock(tau = tau, vExitTol = 1e-4, useEngage = true);
+  equation
+    connect(m.flange_b, lock.flange);
+    lock.engage = m.s >= 0.0;
+    when time >= 0.1 + tau then
+      reinit(m.v, pre(m.v) - 2.0);
+    end when;
+  end AstraCoincidentImpulseExit;
+
+  // 3d-disp: maxArrestDisp exceeded -> runtime refusal
   model SweepExceeded
     T.Mass m(m = 1.0, s(start = -0.1, fixed = true), v(start = 10.0, fixed = true));
     SM.BilateralLock1D lock(tau = 1e-3, maxArrestDisp = 1e-3, useEngage = true);
@@ -893,6 +1011,29 @@ package GuardProbes
     connect(m.flange_b, lock.flange);
     lock.engage = m.s >= 0.0;
   end SweepExceeded;
+
+  // 3d-rev: Reversing carrier with ZERO endpoint angle and ZERO endpoint angular speed at t0 and t0+tau,
+  // yet peaking at 0.08 rad > maxFrameRotation=0.05 mid-pulse -> caught by continuous Arrest excursion guard!
+  model ReversingCarrierExcursion
+    parameter Real tau = 1e-3;
+    parameter Real pi = Modelica.Constants.pi;
+    inner PM.PlanarWorld planarWorld(constantGravity = {0, 0}, animateWorld = false, animateGravity = false);
+    PM.Parts.Fixed ground(r = {0, 0});
+    PM.Joints.Revolute drive(useFlange = true, animate = false);
+    Modelica.Mechanics.Rotational.Sources.Position pos(exact = true);
+    PM.Parts.Body b(m = 1.0, I = 0.1, animate = false,
+      r(start = {0.2, 0.0}, each fixed = true), v(start = {0.0, 0.0}, each fixed = true),
+      phi(start = 0.0, fixed = true), w(start = 0.0, fixed = true));
+    SM.FrameLock2D lock(weld = true, tau = tau, maxFrameRotation = 0.05, useEngage = true);
+    Real u = (time - 0.1) / tau;
+  equation
+    connect(ground.frame, drive.frame_a);
+    connect(pos.flange, drive.flange_a);
+    pos.phi_ref = if time > 0.1 and time < 0.1 + tau then 0.08 * sin(pi * u)^2 else 0.0;
+    connect(drive.frame_b, lock.frame_a);
+    connect(b.frame_a, lock.frame_b);
+    lock.engage = time >= 0.1;
+  end ReversingCarrierExcursion;
 
   // 3e: Unrepresentable pulse interval (time + tau == time at t = 1e12, tau = 1e-5) -> runtime refusal
   model UnrepresentablePulse
@@ -902,6 +1043,35 @@ package GuardProbes
     connect(m.flange_b, lock.flange);
     lock.engage = time >= 1.0e12 + 0.5;
   end UnrepresentablePulse;
+
+  // 3f: lockStart = true with initial overload |F(0)| > maxForce -> init refusal (Neon #1)
+  model InitialOverloadLockStart
+    T.Mass m(m = 1.0, s(start = 0.0, fixed = true), v(start = 0.0, fixed = true));
+    Modelica.Mechanics.Translational.Sources.ConstantForce f(f_constant = -10.0);
+    SM.BilateralLock1D lock(lockStart = true, maxForce = 5.0);
+  equation
+    connect(m.flange_a, lock.flange);
+    connect(m.flange_b, f.flange);
+  end InitialOverloadLockStart;
+
+  // 3g: lockStart = false with engage(0) == true -> init refusal (Neon #1)
+  model EngageTrueAtZero
+    T.Mass m(m = 1.0, s(start = 0.0, fixed = true), v(start = -2.0, fixed = true));
+    SM.BilateralLock1D lock(lockStart = false, useEngage = true);
+  equation
+    connect(m.flange_b, lock.flange);
+    lock.engage = m.s <= 0.0;
+  end EngageTrueAtZero;
+
+  // 3h: Held release = true suppresses engagement in Free mode (0 locks, 0 work, Neon #2)
+  model ReleaseSuppressesEngage
+    T.Mass m(m = 1.0, s(start = 0.0, fixed = true), v(start = 2.0, fixed = true));
+    SM.BilateralLock1D lock(lockStart = false, useEngage = true, useRelease = true);
+  equation
+    connect(m.flange_b, lock.flange);
+    lock.engage = time >= 0.05;
+    lock.release = true;
+  end ReleaseSuppressesEngage;
 end GuardProbes;
 '''
     with tempfile.TemporaryDirectory(prefix="bc_s3_") as tmp:
@@ -909,20 +1079,36 @@ end GuardProbes;
         for cls, tag, expected_substr, start_t, stop_t in [
             ("GuardProbes.BadLockStart", "3a", "consistent zero initial relative velocity", 0.0, 0.1),
             ("GuardProbes.BadPinMaxTorque", "3b", "maxTorque > 0 requires weld = true", 0.0, 0.1),
-            ("GuardProbes.AstraCoincidentImpulse", "3c", "unresolved residual velocity", 0.0, 0.2),
-            ("GuardProbes.SweepExceeded", "3d", "maxArrestDisp", 0.0, 0.2),
+            ("GuardProbes.AstraCoincidentImpulseMid", "3c_mid", "unresolved residual velocity", 0.0, 0.2),
+            ("GuardProbes.AstraCoincidentImpulseExit", "3c_exit", "Hold mode violated residual velocity", 0.0, 0.2),
+            ("GuardProbes.SweepExceeded", "3d_disp", "maxArrestDisp", 0.0, 0.2),
+            ("GuardProbes.ReversingCarrierExcursion", "3d_rev", "exceeded bound", 0.0, 0.2),
             ("GuardProbes.UnrepresentablePulse", "3e", "not representable", 1e12, 1e12 + 1.0),
+            ("GuardProbes.InitialOverloadLockStart", "3f", "initial load limit", 0.0, 0.1),
+            ("GuardProbes.EngageTrueAtZero", "3g", "engage = true at t = 0", 0.0, 0.1),
         ]:
-            exe = build_exe(td, guards_mo, cls, f"s3_{tag}", stop_time=stop_t, intervals=100)
+            exe = build_exe(td, guards_mo, cls, f"s3_{tag}", stop_time=stop_t, intervals=200)
             _, log, _ = run_exe(
                 td, exe, tag="fail",
                 start_time=start_t if start_t > 0 else None,
                 stop_time=stop_t if start_t > 0 else None,
-                step_size=(stop_t - start_t) / 100.0 if start_t > 0 else None,
+                step_size=(stop_t - start_t) / 200.0 if start_t > 0 else None,
                 expect_fail=True,
             )
             assert expected_substr in log, f"{tag}: expected {expected_substr!r} in failure log:\n{log[-1000:]}"
             print(f"  [PASS] {tag} ({cls.split('.')[-1]}): compiled cleanly, failed closed with {expected_substr!r}")
+
+        # 3h positive control: held release = true cleanly prevents engagement in Free mode
+        exe_3h = build_exe(td, guards_mo, "GuardProbes.ReleaseSuppressesEngage", "s3_3h", stop_time=0.2, intervals=100)
+        mat_3h, _, _ = run_exe(td, exe_3h)
+        res_3h = OmcResult(mat_3h)
+        try:
+            assert int(round(res_3h.trajectory("lock.nLocks")[-1])) == 0
+            assert abs(float(res_3h.trajectory("lock.work")[-1])) < 1e-12
+            assert abs(float(res_3h.trajectory("m.v")[-1]) - 2.0) < 1e-12
+        finally:
+            res_3h.close()
+        print("  [PASS] 3h (ReleaseSuppressesEngage): held release=true prevented Arrest/Hold (nLocks=0, work=0, v=2.0)")
 
 
 # =============================================================================
@@ -930,62 +1116,161 @@ end GuardProbes;
 # =============================================================================
 def suite_4_closed_loop_and_rank() -> None:
     print("\n4. Astra Gate 2a — Closed-Loop Capture & Rank-Deficiency Detection")
-    # 4a: Regular 1-DOF crank-slider closed loop dynamically locked via BilateralLock1D on slider
-    crank_mo = r'''
-model CrankSliderLock
+    # 4a: Regular 1-DOF crank-slider closed loop locked via BilateralLock1D (slider) AND RotationalLock1D (crank),
+    # cross-checked against OMC symbolic linearization (operating_point -> mobility -> bilateral_activation) of the
+    # ACTUAL assembled crank-slider!
+    crank_pkg = r'''
+package CrankSliderChecks
   import SI = Modelica.Units.SI;
   import PM = PlanarMechanics;
   import SM = Sollab.Mechanics;
-  parameter SI.Time tau = 1e-5;
-  parameter Real L1 = 0.4;
-  parameter Real L2 = 0.9;
-  inner PM.PlanarWorld planarWorld(constantGravity = {0, -9.81}, animateWorld = false, animateGravity = false);
-  PM.Parts.Fixed gCrank(r = {0, 0}), gRail(r = {0, 0});
-  PM.Joints.Revolute jCrank(animate = false, phi(start = 0.6, fixed = true), w(start = 2.0, fixed = true));
-  PM.Parts.FixedTranslation arm1a(r = {L1/2, 0}, animate = false), arm1b(r = {L1/2, 0}, animate = false);
-  PM.Parts.Body crank(m = 1.0, I = 1.0*L1^2/12, animate = false);
-  PM.Joints.Revolute jPin(animate = false);
-  PM.Parts.FixedTranslation arm2a(r = {L2/2, 0}, animate = false), arm2b(r = {L2/2, 0}, animate = false);
-  PM.Parts.Body conrod(m = 1.5, I = 1.5*L2^2/12, animate = false);
-  PM.Joints.Revolute jWrist(animate = false);
-  PM.Joints.Prismatic slider(r = {1, 0}, useFlange = true, animate = false, s(start = 1.15));
-  PM.Parts.Body piston(m = 2.0, I = 0.05, animate = false);
-  SM.BilateralLock1D brake(tau = tau, useEngage = true, useRelease = true);
-equation
-  connect(gCrank.frame, jCrank.frame_a);
-  connect(jCrank.frame_b, arm1a.frame_a); connect(arm1a.frame_b, crank.frame_a);
-  connect(arm1a.frame_b, arm1b.frame_a); connect(arm1b.frame_b, jPin.frame_a);
-  connect(jPin.frame_b, arm2a.frame_a); connect(arm2a.frame_b, conrod.frame_a);
-  connect(arm2a.frame_b, arm2b.frame_a); connect(arm2b.frame_b, jWrist.frame_a);
-  connect(jWrist.frame_b, piston.frame_a);
-  connect(gRail.frame, slider.frame_a); connect(slider.frame_b, piston.frame_a);
-  connect(slider.flange_a, brake.flange);
-  brake.engage = time >= 0.20;
-  brake.release = time >= 0.50;
-end CrankSliderLock;
+
+  model CrankSliderLockSlider
+    parameter SI.Time tau = 1e-6;
+    parameter Real L1 = 0.4; parameter Real L2 = 0.9;
+    inner PM.PlanarWorld planarWorld(constantGravity = {0, 0}, animateWorld = false, animateGravity = false);
+    PM.Parts.Fixed gCrank(r = {0, 0}), gRail(r = {0, 0});
+    PM.Joints.Revolute jCrank(animate = false, phi(start = 0.6, fixed = true), w(start = 2.0, fixed = true));
+    PM.Parts.FixedTranslation arm1a(r = {L1/2, 0}, animate = false), arm1b(r = {L1/2, 0}, animate = false);
+    PM.Parts.Body crank(m = 1.0, I = 1.0*L1^2/12, animate = false);
+    PM.Joints.Revolute jPin(animate = false);
+    PM.Parts.FixedTranslation arm2a(r = {L2/2, 0}, animate = false), arm2b(r = {L2/2, 0}, animate = false);
+    PM.Parts.Body conrod(m = 1.5, I = 1.5*L2^2/12, animate = false);
+    PM.Joints.Revolute jWrist(animate = false);
+    PM.Joints.Prismatic slider(r = {1, 0}, useFlange = true, animate = false, s(start = 1.15));
+    PM.Parts.Body piston(m = 2.0, I = 0.05, animate = false);
+    SM.BilateralLock1D brake(tau = tau, useEngage = true, useRelease = true);
+  equation
+    connect(gCrank.frame, jCrank.frame_a);
+    connect(jCrank.frame_b, arm1a.frame_a); connect(arm1a.frame_b, crank.frame_a);
+    connect(arm1a.frame_b, arm1b.frame_a); connect(arm1b.frame_b, jPin.frame_a);
+    connect(jPin.frame_b, arm2a.frame_a); connect(arm2a.frame_b, conrod.frame_a);
+    connect(arm2a.frame_b, arm2b.frame_a); connect(arm2b.frame_b, jWrist.frame_a);
+    connect(jWrist.frame_b, piston.frame_a);
+    connect(gRail.frame, slider.frame_a); connect(slider.frame_b, piston.frame_a);
+    connect(slider.flange_a, brake.flange);
+    brake.engage = time >= 0.05;
+    brake.release = time >= 0.30;
+  end CrankSliderLockSlider;
+
+  model CrankSliderLockCrank
+    parameter SI.Time tau = 1e-6;
+    parameter Real L1 = 0.4; parameter Real L2 = 0.9;
+    inner PM.PlanarWorld planarWorld(constantGravity = {0, 0}, animateWorld = false, animateGravity = false);
+    PM.Parts.Fixed gCrank(r = {0, 0}), gRail(r = {0, 0});
+    PM.Joints.Revolute jCrank(useFlange = true, animate = false, phi(start = 0.6, fixed = true), w(start = 2.0, fixed = true));
+    PM.Parts.FixedTranslation arm1a(r = {L1/2, 0}, animate = false), arm1b(r = {L1/2, 0}, animate = false);
+    PM.Parts.Body crank(m = 1.0, I = 1.0*L1^2/12, animate = false);
+    PM.Joints.Revolute jPin(animate = false);
+    PM.Parts.FixedTranslation arm2a(r = {L2/2, 0}, animate = false), arm2b(r = {L2/2, 0}, animate = false);
+    PM.Parts.Body conrod(m = 1.5, I = 1.5*L2^2/12, animate = false);
+    PM.Joints.Revolute jWrist(animate = false);
+    PM.Joints.Prismatic slider(r = {1, 0}, animate = false, s(start = 1.15));
+    PM.Parts.Body piston(m = 2.0, I = 0.05, animate = false);
+    SM.RotationalLock1D crankLock(tau = tau, useEngage = true, useRelease = true);
+  equation
+    connect(gCrank.frame, jCrank.frame_a);
+    connect(jCrank.frame_b, arm1a.frame_a); connect(arm1a.frame_b, crank.frame_a);
+    connect(arm1a.frame_b, arm1b.frame_a); connect(arm1b.frame_b, jPin.frame_a);
+    connect(jPin.frame_b, arm2a.frame_a); connect(arm2a.frame_b, conrod.frame_a);
+    connect(arm2a.frame_b, arm2b.frame_a); connect(arm2b.frame_b, jWrist.frame_a);
+    connect(jWrist.frame_b, piston.frame_a);
+    connect(gRail.frame, slider.frame_a); connect(slider.frame_b, piston.frame_a);
+    connect(jCrank.flange_a, crankLock.flange);
+    crankLock.engage = time >= 0.05;
+    crankLock.release = time >= 0.30;
+  end CrankSliderLockCrank;
+
+  model CrankSliderProbe
+    import T = Modelica.Mechanics.Translational.Sources;
+    import R = Modelica.Mechanics.Rotational.Sources;
+    parameter Real L1 = 0.4; parameter Real L2 = 0.9;
+    parameter Real phi0 = 0.6; parameter Real w0 = 2.0;
+    input Real fSlider;
+    input Real tCrank;
+    output Real vSlider;
+    output Real wCrank;
+    inner PM.PlanarWorld planarWorld(constantGravity = {0, 0}, animateWorld = false, animateGravity = false);
+    PM.Parts.Fixed gCrank(r = {0, 0}), gRail(r = {0, 0});
+    PM.Joints.Revolute jCrank(useFlange = true, animate = false, stateSelect = StateSelect.always, phi(start = phi0, fixed = true), w(start = w0, fixed = true));
+    PM.Parts.FixedTranslation arm1a(r = {L1/2, 0}, animate = false), arm1b(r = {L1/2, 0}, animate = false);
+    PM.Parts.Body crank(m = 1.0, I = 1.0*L1^2/12, animate = false);
+    PM.Joints.Revolute jPin(animate = false);
+    PM.Parts.FixedTranslation arm2a(r = {L2/2, 0}, animate = false), arm2b(r = {L2/2, 0}, animate = false);
+    PM.Parts.Body conrod(m = 1.5, I = 1.5*L2^2/12, animate = false);
+    PM.Joints.Revolute jWrist(animate = false);
+    PM.Joints.Prismatic slider(r = {1, 0}, useFlange = true, animate = false, s(start = 1.15));
+    PM.Parts.Body piston(m = 2.0, I = 0.05, animate = false);
+    T.Force actS;
+    R.Torque actC;
+  equation
+    connect(gCrank.frame, jCrank.frame_a);
+    connect(jCrank.frame_b, arm1a.frame_a); connect(arm1a.frame_b, crank.frame_a);
+    connect(arm1a.frame_b, arm1b.frame_a); connect(arm1b.frame_b, jPin.frame_a);
+    connect(jPin.frame_b, arm2a.frame_a); connect(arm2a.frame_b, conrod.frame_a);
+    connect(arm2a.frame_b, arm2b.frame_a); connect(arm2b.frame_b, jWrist.frame_a);
+    connect(jWrist.frame_b, piston.frame_a);
+    connect(gRail.frame, slider.frame_a); connect(slider.frame_b, piston.frame_a);
+    connect(actS.flange, slider.flange_a); actS.f = fSlider;
+    connect(actC.flange, jCrank.flange_a); actC.tau = tCrank;
+    vSlider = slider.v;
+    wCrank = jCrank.w;
+  end CrankSliderProbe;
+end CrankSliderChecks;
 '''
     with tempfile.TemporaryDirectory(prefix="bc_s4_") as tmp:
         td = Path(tmp)
-        exe_cs = build_exe(td, crank_mo, "CrankSliderLock", "s4_crank", stop_time=0.8, intervals=400, tolerance=1e-10)
+        exe_cs = build_exe(td, crank_pkg, "CrankSliderChecks.CrankSliderLockSlider", "s4_slider", stop_time=0.4, intervals=200, tolerance=1e-11)
         mat_cs, _, _ = run_exe(td, exe_cs)
-        res = OmcResult(mat_cs)
+        res_s = OmcResult(mat_cs)
         try:
-            lck = np.abs(res.trajectory("brake.mode") - 1.0) < 0.1
-            assert np.sum(lck) > 100
-            assert np.max(np.abs(res.trajectory("slider.v")[lck])) < 1e-8
-            assert np.max(np.abs(res.trajectory("jCrank.w")[lck])) < 1e-8  # entire 1-DOF closed loop halted!
-            assert float(res.trajectory("brake.exitVelError")[-1]) < 1e-8
-            assert int(round(res.trajectory("brake.nLocks")[-1])) == 1 and int(round(res.trajectory("brake.nReleases")[-1])) == 1
+            lck = np.abs(res_s.trajectory("brake.mode") - 1.0) < 0.1
+            i2 = int(np.nonzero(np.abs(res_s.trajectory("brake.mode") - 2.0) < 0.1)[0][0])
+            ip = max(0, i2 - 1)
+            phi_hit = float(res_s.trajectory("jCrank.phi")[ip])
+            w_hit = float(res_s.trajectory("jCrank.w")[ip])
+            j_slider_meas = float(res_s.trajectory("brake.impulse")[-1])
+            assert np.sum(lck) > 80 and np.max(np.abs(res_s.trajectory("slider.v")[lck])) < 1e-8
+            assert np.max(np.abs(res_s.trajectory("jCrank.w")[lck])) < 1e-8
+            assert float(res_s.trajectory("brake.exitVelError")[-1]) < 1e-8
         finally:
-            res.close()
-        print("  [PASS] 4a Regular 1-DOF closed-loop crank-slider locked & released cleanly via BilateralLock1D")
+            res_s.close()
 
-    # 4b. Overconstrained 2-row pin on a 1-DOF crank tip (rank 1 of 2!) -> check_active_set_rank catches it!
+        exe_cc = build_exe(td, crank_pkg, "CrankSliderChecks.CrankSliderLockCrank", "s4_crank", stop_time=0.4, intervals=200, tolerance=1e-11)
+        mat_cc, _, _ = run_exe(td, exe_cc)
+        res_c = OmcResult(mat_cc)
+        try:
+            lck_c = np.abs(res_c.trajectory("crankLock.mode") - 1.0) < 0.1
+            j_crank_meas = float(res_c.trajectory("crankLock.angularImpulse")[-1])
+            assert np.sum(lck_c) > 80 and np.max(np.abs(res_c.trajectory("jCrank.w")[lck_c])) < 1e-8
+            assert float(res_c.trajectory("crankLock.exitAngVelError")[-1]) < 1e-8
+        finally:
+            res_c.close()
+
+        # Linearize the ACTUAL assembled crank-slider at (phi_hit, w_hit) via OMC operating_point!
+        probe_file = td / "CrankSliderProbe.mo"
+        probe_file.write_text(crank_pkg, encoding="utf-8")
+        with sa.open_model("CrankSliderChecks.CrankSliderProbe", [probe_file], td / "op_cs") as om:
+            op_cs = sa.operating_point(om, {"phi0": phi_hit, "w0": w_hit}, ["vSlider", "wCrank"])
+        W_s, u_s = ui.mobility(op_cs, ["fSlider"], ["vSlider"], feedthrough_tol=1e-12)
+        W_c, u_c = ui.mobility(op_cs, ["tCrank"], ["wCrank"], feedthrough_tol=1e-12)
+        W_both, u_both = ui.mobility(op_cs, ["fSlider", "tCrank"], ["vSlider", "wCrank"], feedthrough_tol=1e-12)
+        ba_s = ui.bilateral_activation(W_s, u_s, labels=["slider"])
+        ba_c = ui.bilateral_activation(W_c, u_c, labels=["crank"])
+        # Single-row slider & crank arrest impulses match exact OMC-linearized closed-loop mobility!
+        err_js = abs(j_slider_meas - float(ba_s.J[0]))
+        err_jc = abs(j_crank_meas - float(ba_c.J[0]))
+        assert err_js < 2e-5 and err_jc < 2e-5, f"Crank-slider impulse mismatch: slider={err_js:.2e}, crank={err_jc:.2e}"
+        # Simultaneously locking BOTH slider and crank on the 1-DOF closed loop is rank 1/2 -> caught fail-closed!
+        aud_both = ui.check_active_set_rank(W_both, labels=["slider", "crank"])
+        assert not aud_both.full_rank and aud_both.rank == 1 and aud_both.expected_rank == 2
+        print(f"  [PASS] 4a Assembled 1-DOF crank-slider: BilateralLock1D (dJ={err_js:.2e}) & RotationalLock1D (dJ={err_jc:.2e}) vs OMC mobility; dual-lock rank={aud_both.rank}/2")
+
+    # 4b. Overconstrained 2-row pin on 1-DOF crank tip + Stress S1 + Astra/Neon rank-oracle counterexamples!
     I_crank = 1.0 * 0.4**2 / 3.0
     L1, phi = 0.4, 0.6
-    # Reduced 1-DOF mobility for pinning tip (x = L1 cos phi, y = L1 sin phi): J_tip = [-L1 sin phi; L1 cos phi]
     J_tip = np.array([[-L1 * math.sin(phi)], [L1 * math.cos(phi)]])
-    W_tip = J_tip @ np.array([[1.0 / I_crank]]) @ J_tip.T  # 2x2 rank-1 matrix!
+    W_tip = J_tip @ np.array([[1.0 / I_crank]]) @ J_tip.T
     aud_tip = ui.check_active_set_rank(W_tip, labels=["tip_x", "tip_y"])
     assert not aud_tip.full_rank and aud_tip.rank == 1 and aud_tip.expected_rank == 2
     raised_tip = False
@@ -993,19 +1278,13 @@ end CrankSliderLock;
         ui.bilateral_activation(W_tip, (J_tip @ np.array([2.0])).ravel(), labels=["tip_x", "tip_y"])
     except ValueError as e:
         raised_tip = "Rank-deficient" in str(e)
-    assert raised_tip, "Expected bilateral_activation to fail closed on 1-DOF tip 2-row pin"
-    print(f"  [PASS] 4b Overconstrained 2-row pin on 1-DOF crank tip detected fail-closed (rank {aud_tip.rank}/{aud_tip.expected_rank})")
+    assert raised_tip
 
-    # 4c. Stress S1 redundant double weld on two free bars (rank 3 of 6!) -> caught by check_active_set_rank & bilateral_activation
+    # Stress S1 redundant double weld (rank 3/6)
     M6 = np.diag([2.0, 2.0, 0.5, 1.0, 1.0, 0.2])
-    # Two welds at (-0.2, 0) and (+0.2, 0) on barB relative to barA at (0,0)
     J6 = np.array([
-        [-1, 0, 0, 1, 0, 0],
-        [0, -1, 0.2, 0, 1, -0.2],
-        [0, 0, -1, 0, 0, 1],
-        [-1, 0, 0, 1, 0, 0],
-        [0, -1, -0.2, 0, 1, 0.2],
-        [0, 0, -1, 0, 0, 1],
+        [-1, 0, 0, 1, 0, 0], [0, -1, 0.2, 0, 1, -0.2], [0, 0, -1, 0, 0, 1],
+        [-1, 0, 0, 1, 0, 0], [0, -1, -0.2, 0, 1, 0.2], [0, 0, -1, 0, 0, 1],
     ], dtype=float)
     W6 = J6 @ np.linalg.inv(M6) @ J6.T
     u6 = J6 @ np.array([0, 0, 0, 0, -2.0, 0], dtype=float)
@@ -1013,7 +1292,25 @@ end CrankSliderLock;
     assert not aud6.full_rank and aud6.rank == 3 and aud6.expected_rank == 6
     ba_rd = ui.bilateral_activation(W6, u6, allow_rank_deficient=True)
     assert not ba_rd.identifiable and ba_rd.J is None and abs(ba_rd.delta_k - (-4.0 / 3.0)) < 1e-12
-    print(f"  [PASS] 4c Stress S1 redundant double weld detected (rank {aud6.rank}/{aud6.expected_rank}, J withheld, exact dK={ba_rd.delta_k:.4f} J)")
+
+    # Astra #1 & Neon #3/#4 rank-oracle regressions:
+    # (i) Indefinite [[1, 1], [1, 0]] (eigenvalue -0.618) MUST raise ValueError!
+    for bad_W, desc in [
+        ([[1.0, 1.0], [1.0, 0.0]], "zero-diagonal indefinite [[1,1],[1,0]]"),
+        ([[1e-12, 1e-3], [1e-3, 1.0]], "tiny-diagonal indefinite [[1e-12,1e-3],[1e-3,1]]"),
+    ]:
+        raised_indef = False
+        try:
+            ui.check_active_set_rank(bad_W)
+        except ValueError as e:
+            raised_indef = "not positive semidefinite" in str(e)
+        assert raised_indef, f"check_active_set_rank failed to reject {desc}"
+
+    # (ii) Well-conditioned mixed-scale diagonals MUST pass as full-rank with cond == 1.0!
+    for good_W, exp_n in [(np.diag([1.0, 1e-12]), 2), (np.diag([1e-2, 1e-2, 1e8]), 3)]:
+        aud_g = ui.check_active_set_rank(good_W)
+        assert aud_g.full_rank and aud_g.rank == exp_n and abs(aud_g.condition_number - 1.0) < 1e-12
+    print("  [PASS] 4b Rank oracle regressions: crank-tip (1/2), Stress S1 (3/6), indefinite matrices rejected, mixed-scale diag(1,1e-12) & diag(1e-2,1e-2,1e8) full rank (cond=1.0)")
 
 
 # =============================================================================

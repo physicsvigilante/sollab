@@ -92,7 +92,8 @@ protected
   Boolean pulseDone = pre(mode) == 2 and time >= pre(tPulseEnd);
   Boolean doRearm = allowRecapture and pre(mode) == 0 and not pre(rearmReady)
     and not engSig and (rearmDelay <= 0.0 or time >= pre(tRelease) + rearmDelay);
-  Boolean doEngage = pre(mode) == 0 and pre(rearmReady) and engSig;
+  Boolean dispExcursion = pre(mode) == 2 and maxArrestDisp > 0.0 and abs(s - pre(sOnset)) > maxArrestDisp;
+  Boolean doEngage = pre(mode) == 0 and pre(rearmReady) and engSig and not relSig;
 
 initial equation
   assert(tau > 0.0 and w0 > 0.0, "BilateralLock1D: tau and w0 must be positive");
@@ -104,6 +105,13 @@ initial equation
     sRef = s;
     assert(abs(v) <= vInitTol,
       "BilateralLock1D: lockStart = true requires consistent zero initial relative velocity (|v| <= vInitTol)");
+    assert(not relSig,
+      "BilateralLock1D: lockStart = true is inconsistent with release = true at t = 0 (start free with lockStart = false)");
+    assert(maxForce <= 0.0 or abs(F) <= maxForce,
+      "BilateralLock1D: lockStart = true violates initial load limit (|F(0)| > maxForce; start free or increase maxForce)");
+  else
+    assert(not (engSig and not relSig),
+      "BilateralLock1D: engage = true at t = 0 with lockStart = false is refused (start with lockStart = true or outside capture boundary)");
   end if;
 
 equation
@@ -130,10 +138,12 @@ equation
     "BilateralLock1D: arrest pulse interval (time + tau > time) is not representable in floating-point precision - increase tau");
   assert(not exitUnresolved,
     "BilateralLock1D: Arrest pulse exited with unresolved residual velocity (|v| > vExitTol) - coincident external impulse or singular mobility");
-  assert(not sweepExceeded,
+  assert(pre(mode) <> 1 or abs(v) <= vExitTol,
+    "BilateralLock1D: Hold mode violated residual velocity bound (|v| > vExitTol) - external velocity jump at or after pulse exit");
+  assert(not sweepExceeded and (pre(mode) <> 2 or maxArrestDisp <= 0.0 or abs(s - pre(sOnset)) <= maxArrestDisp),
     "BilateralLock1D: Arrest displacement exceeded maxArrestDisp - reduce tau or inspect mechanism speed");
 
-  when {doRelease, pulseDone, doEngage, doRearm} then
+  when {doRelease, pulseDone, doEngage, doRearm, dispExcursion} then
     if doRelease then
       mode = 0;
       tCapture = pre(tCapture);
@@ -185,8 +195,7 @@ equation
       exitUnresolved = pre(exitUnresolved);
       sweepExceeded = pre(sweepExceeded);
       pulseUnrepresentable = pre(pulseUnrepresentable) or not (time + tau > time);
-    else
-      // doRearm
+    elseif doRearm then
       mode = pre(mode);
       tCapture = pre(tCapture);
       tPulseEnd = pre(tPulseEnd);
@@ -202,6 +211,24 @@ equation
       rearmReady = true;
       exitUnresolved = pre(exitUnresolved);
       sweepExceeded = pre(sweepExceeded);
+      pulseUnrepresentable = pre(pulseUnrepresentable);
+    else
+      // dispExcursion during Arrest
+      mode = pre(mode);
+      tCapture = pre(tCapture);
+      tPulseEnd = pre(tPulseEnd);
+      tRelease = pre(tRelease);
+      aImp = pre(aImp);
+      sOnset = pre(sOnset);
+      sRef = pre(sRef);
+      onsetOffset = pre(onsetOffset);
+      exitVelError = pre(exitVelError);
+      nLocks = pre(nLocks);
+      nReleases = pre(nReleases);
+      releaseReason = pre(releaseReason);
+      rearmReady = pre(rearmReady);
+      exitUnresolved = pre(exitUnresolved);
+      sweepExceeded = true;
       pulseUnrepresentable = pre(pulseUnrepresentable);
     end if;
   end when;
