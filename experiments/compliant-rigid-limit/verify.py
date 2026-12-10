@@ -301,9 +301,14 @@ def run_suite_0_adversarial() -> None:
     assert cc.audit_ratio_sensitivity({"p1": mk_rep(0.0, 0.4, 0.4, 1.0, ratio=1.0), "p2": mk_rep(1.5, 0.4, 0.4, 1.0, ratio=2.0)}, {"q": 1.0})["verdict"] == "INCONCLUSIVE_WITHIN_PATH_UNCERTAINTY"
     assert cc.audit_ratio_sensitivity({"p1": mk_rep(1.0, 0.009, 0.009, 0.01, ratio=1.0), "p2": mk_rep(1.035, 0.009, 0.009, 0.01, ratio=2.0)}, {"q": 0.01})["verdict"] == "INCONCLUSIVE_WITHIN_PATH_UNCERTAINTY"
     assert cc.audit_ratio_sensitivity({"p1": mk_rep(1.0, 0.001, 0.001, 10.0, ratio=1.0), "p2": mk_rep(1.0, 0.001, 0.001, 10.0, ratio=2.0)}, {"q": 0.01})["verdict"] == "PATH_UNQUALIFIED"
-    # Duplicate path submitted under two names cannot bypass single-path guard
+    # Duplicate path submitted under two names (identical, "1.0" vs 1.0, or omitted ratio) cannot bypass single-path guard
     dup_rep = mk_rep(1.0, 0.0, 0.0, 0.01, n_c=2, ratio=1.0, dp="p")
+    dup_str = mk_rep(1.0, 0.0, 0.0, 0.01, n_c=2, ratio="1.0", dp="p")
+    dup_omit = mk_rep(1.0, 0.0, 0.0, 0.01, n_c=2, ratio=None, dp="p")
     assert cc.audit_ratio_sensitivity({"copy_a": dup_rep, "copy_b": dup_rep}, {"q": 0.01})["verdict"] == "RATIO_UNEXPLORED"
+    assert cc.audit_ratio_sensitivity({"copy_a": dup_rep, "copy_b": dup_str}, {"q": 0.01})["verdict"] == "RATIO_UNEXPLORED"
+    assert cc.audit_ratio_sensitivity({"copy_a": dup_rep, "copy_b": dup_omit}, {"q": 0.01})["verdict"] == "RATIO_UNEXPLORED"
+    assert cc.audit_ratio_sensitivity({"p1": dup_rep, "p2": mk_rep(1.0, 0.0, 0.0, 0.01, n_c=2, ratio=2.0, dp="p"), "p3": dup_omit}, {"q": 0.01})["verdict"] == "PATH_UNQUALIFIED"
     # Failed Gate 2 report with u_stiff = inf returns PATH_UNQUALIFIED instead of raising ValueError
     g2_div = cc.audit_stiffness_convergence(mk_lvs([1, 4, 16], [0.0, 1.0, 3.0]), {"q": 1.0}, {"c1": 1.0}, damping_policy="p")
     assert not g2_div["passed"] and math.isinf(g2_div["u_stiff"]["q"])

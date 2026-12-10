@@ -1192,7 +1192,7 @@ def _solve_empirical_order(abs_d_prev: float, abs_d_last: float, r_p: float, r_f
 
     max_ab = max(a, b)
     c1 = 0.5 * (a + b)
-    c2 = (a * a + 3.0 * a * b + b * b) / 12.0
+    c2 = (2.0 * a * a + 3.0 * a * b + b * b) / 12.0
 
     def f_diff(p: float) -> float:
         if abs(p) * max_ab < 1.0e-6:
@@ -1464,26 +1464,46 @@ def _single_path_is_isolated(rep: Mapping[str, Any]) -> bool:
 
 
 def _path_identity(rep: Mapping[str, Any]) -> tuple[Any, Any]:
-    """Canonical constitutive path identity ``(ratio, damping_policy)`` for duplicate-path detection."""
+    """Canonical constitutive path identity ``(ratio, damping_policy)`` for duplicate-path detection.
+
+    Normalizes equivalent numeric/string ratios (e.g. ``1``, ``1.0``, ``"1.0"``,
+    ``"1e0"`` all map to ``1.0``) and trims ``damping_policy``. Missing or blank
+    fields map to ``None`` (incomplete identity).
+    """
     r_raw = rep.get("ratio")
     if isinstance(r_raw, bool):
         raise ValueError(f"path ratio must not be bool; got {r_raw!r}")
-    if isinstance(r_raw, (int, float, np.floating, np.integer)):
+    if r_raw is None:
+        r_key: Any = None
+    elif isinstance(r_raw, (int, float, np.floating, np.integer)):
         rf = float(r_raw)
         if math.isnan(rf):
             raise ValueError("path ratio must not be NaN")
-        r_key: Any = rf
-    elif r_raw is None:
-        r_key = None
+        r_key = 0.0 if rf == 0.0 else rf
     else:
-        r_key = str(r_raw).strip()
+        s_raw = str(r_raw).strip()
+        if not s_raw:
+            r_key = None
+        else:
+            try:
+                rf = float(s_raw)
+            except ValueError:
+                r_key = s_raw
+            else:
+                if math.isnan(rf):
+                    raise ValueError(f"path ratio must not be NaN; got {r_raw!r}")
+                r_key = 0.0 if rf == 0.0 else rf
 
     dp_raw = rep.get("damping_policy")
     if dp_raw is None:
         stf = rep.get("stiffness")
         if isinstance(stf, Mapping):
             dp_raw = stf.get("damping_policy")
-    dp_key = str(dp_raw).strip() if dp_raw is not None else None
+    if dp_raw is None:
+        dp_key: str | None = None
+    else:
+        dp_s = str(dp_raw).strip()
+        dp_key = dp_s if dp_s else None
     return (r_key, dp_key)
 
 
@@ -1584,12 +1604,14 @@ def audit_ratio_sensitivity(
         }
 
     identities = {p: _path_identity(path_reports[p]) for p in pnames}
-    distinct_identities = set(identities.values())
+    complete_identities = {p: ident for p, ident in identities.items() if ident[0] is not None and ident[1] is not None}
+    incomplete_paths = [p for p in pnames if p not in complete_identities]
+    distinct_identities = set(complete_identities.values())
 
     if len(distinct_identities) < 2:
-        if declared_ratio_only:
+        if declared_ratio_only and not incomplete_paths:
             verdict = "CONVERGED_DECLARED_RATIO"
-        elif isolated_single_contact and all(_single_path_is_isolated(path_reports[p]) for p in pnames):
+        elif isolated_single_contact and len(pnames) == 1 and _single_path_is_isolated(path_reports[pnames[0]]):
             verdict = "CONVERGED_RIGID_LIKE"
         else:
             verdict = "RATIO_UNEXPLORED"
@@ -1615,6 +1637,25 @@ def audit_ratio_sensitivity(
                 }
                 for obs, tol in checked_tols.items()
             },
+            "shifted_observables": [],
+            "unresolved_observables": [],
+        }
+
+    if incomplete_paths:
+        return {
+            "verdict": "PATH_UNQUALIFIED",
+            "rigid_like": False,
+            "path_dependent": False,
+            "unqualified_paths": {
+                p: {
+                    "numerical_status": path_reports[p]["numerical"]["status"],
+                    "stiffness_status": path_reports[p]["stiffness"]["status"],
+                    "failures": ["incomplete path identity (missing ratio or damping_policy)"],
+                }
+                for p in incomplete_paths
+            },
+            "topology_differs": False,
+            "observable_spreads": {},
             "shifted_observables": [],
             "unresolved_observables": [],
         }
