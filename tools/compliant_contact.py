@@ -1,45 +1,56 @@
 """Compliant-contact calibration and rigid-limit qualification utilities.
 
 Pure-Python, engine-agnostic mathematical calibration for Sollab's non-adhesive
-Kelvin-Voigt contact law (``Sollab.Mechanics.CompliantStop1D``), an explicit
-contrast helper for MSL ``ElastoGap`` (symmetric damping clamp), and a 3-gate
-observable-based rigid-limit qualification auditor:
+Kelvin-Voigt contact law (``Sollab.Mechanics.CompliantStop1D``), an exact
+piecewise closed-form contrast helper for MSL 4.1.0 ``ElastoGap`` (symmetric
+damping clamp), and a 3-gate observable-based rigid-limit qualification auditor:
 
   1. Calibration:
      - ``half_release_phase(zeta)``: unified smooth kernel phi(zeta) = w0*t_{N=0}/2
        with a 5th-order Taylor expansion around critical damping (|zeta - 1| <= 1e-3)
        and overflow-safe large-zeta asymptotics.
-     - ``restitution_clipped_kv(zeta)`` / ``log_restitution_clipped_kv(zeta)``:
-       exact closed-form restitution e(zeta) in (0, 1] for ``CompliantStop1D``.
+     - ``log_restitution_clipped_kv(zeta)`` / ``restitution_clipped_kv(zeta)``:
+       exact closed-form restitution e(zeta) in (0, 1] for ``CompliantStop1D``,
+       overflow-safe up to float64 max.
      - ``damping_for_restitution(e, c, m_eff)``: scalar inverse calibration solving
-       ln e(zeta) = ln e (fail-closed on e <= 0, e > 1, non-positive c/m_eff).
+       ln e(zeta) = ln e using factored square roots and near-elastic Newton/Brent
+       precision (fail-closed on e <= 0, e > 1, non-positive c/m_eff, or overflow).
      - ``predict_clipped_kv_impact(c, d, m_eff, v0, external_normal_force=0.0)``:
-       companion zero-load impact predictor distinguishing force release t_{N=0}
-       from geometric clearance t_clear = t_{N=0} + 2*zeta/w0, peak penetration,
-       peak normal load (with the zeta = 1/2 interior vs onset transition),
+       companion zero-load impact predictor using log-domain penetration formulas
+       so extreme-damping penetrations stay representable; distinguishes force
+       release t_{N=0} from geometric clearance t_clear = t_{N=0} + 2*zeta/w0,
+       peak penetration, peak normal load (zeta = 1/2 interior vs onset branch),
        residual compression delta_sep, clipped-unloading heat 0.5*c*delta_sep^2,
        and external-load impulse validity ratios.
-     - ``restitution_elastogap(zeta)``: separate contrast helper for MSL 4.1.0
-       ``ElastoGap`` (n=1, symmetric clamp |f_d| <= |f_c|, large-beta asymptote
-       1/(sqrt(2)*beta) vs CompliantStop1D's 1/beta^2).
+     - ``restitution_elastogap(zeta)``: exact closed-form piecewise restitution for
+       MSL 4.1.0 ``ElastoGap`` (n=1, symmetric clamp |f_d| <= |f_c|, large-beta
+       asymptote 1/(sqrt(2)*beta) vs CompliantStop1D's 1/beta^2).
 
   2. Rigid-limit qualification protocol (observable-based, fail-closed):
+     - ``reconstruct_active_delta(h, active)``: reconstructs nonnegative active
+       penetration delta = max(0, -h) when active, else 0.
      - ``extract_contact_episodes(...)`` and ``extract_event_sequence(...)``:
        preserve duplicate-time event rows in file order, separate availability,
-       geometric compression (delta), and force-bearing (N) intervals, count
-       distinct strictly-interior output times and largest unsampled interval,
-       flag window-truncated episodes, and enforce per-episode and cumulative
-       omitted-impulse budgets plus overlap-impulse significance.
-     - ``audit_numerical_refinement(...)`` (Gate 1): separate solver-tolerance
-       and output-grid refinement on declared observables and matched pulses.
+       geometric compression (delta), and force-bearing (N) intervals, compute
+       coverage over the full impulse-bearing support (including any non-zero
+       onset bracket), count scheduled interior times actually present in the
+       trajectory, enforce per-episode and cumulative omitted-impulse budgets,
+       and integrate exact overlap impulses (including sub-grid intervals).
+     - ``audit_numerical_refinement(...)`` (Gate 1): independent solver-tolerance
+       and output-grid refinement (forbidding confounded refinement) checking
+       declared observables, matched pulses, pulse coverage, and event signatures.
      - ``audit_stiffness_convergence(...)`` (Gate 2): geometrically spaced
-       stiffness refinement at a documented damping policy, Richardson O(c^-1/2)
-       remaining-bias test, signed-difference / rate consistency, event-sequence
-       stability, and geometric penetration / curvature-penetration budgets.
+       stiffness refinement at a documented damping policy, log-normalized
+       shrinkage, exact power-law empirical order (equal or unequal ratios, no
+       upward order clamping), Richardson remaining-bias bound, event-sequence
+       stability, and complete geometric/curvature penetration budgets.
      - ``audit_ratio_sensitivity(...)`` (Gate 3): independent per-path
-       qualification followed by between-path comparison, distinguishing
-       ``CONVERGED_RIGID_LIKE``, ``CONVERGED_DECLARED_RATIO``, and
-       ``CONVERGED_PATH_DEPENDENT`` from fail-closed unconverged verdicts.
+       qualification, cross-gate tolerance checks, three-way pairwise separation
+       bounds (``AGREED_WITHIN_TOL``, ``CONFIRMED_SHIFT``, ``UNRESOLVED``), and
+       explicit single-path isolation/declared-ratio gating yielding
+       ``CONVERGED_RIGID_LIKE``, ``CONVERGED_DECLARED_RATIO``,
+       ``CONVERGED_PATH_DEPENDENT``, ``INCONCLUSIVE_WITHIN_PATH_UNCERTAINTY``,
+       ``RATIO_UNEXPLORED``, or ``PATH_UNQUALIFIED``.
 """
 
 from __future__ import annotations
@@ -67,6 +78,20 @@ def _validate_finite(name: str, value: float) -> float:
     return v
 
 
+def _validate_nonneg(name: str, value: float) -> float:
+    v = _validate_finite(name, value)
+    if v < 0.0:
+        raise ValueError(f"{name} must be >= 0; got {v}")
+    return v
+
+
+def _validate_pos(name: str, value: float) -> float:
+    v = _validate_finite(name, value)
+    if v <= 0.0:
+        raise ValueError(f"{name} must be > 0; got {v}")
+    return v
+
+
 def half_release_phase(zeta: float) -> float:
     """Return phi(zeta) = omega0 * t_{N=0} / 2 for clipped Kelvin-Voigt contact.
 
@@ -80,14 +105,11 @@ def half_release_phase(zeta: float) -> float:
     (machine-precision smooth across zeta = 1) and overflow-safe asymptotics
     for zeta > 1e8.
     """
-    z = _validate_finite("zeta", zeta)
-    if z < 0.0:
-        raise ValueError(f"zeta must be >= 0; got {z}")
+    z = _validate_nonneg("zeta", zeta)
     if z == 0.0:
         return 0.5 * math.pi
     u = z - 1.0
     if abs(u) <= _CRITICAL_SERIES_HALF_WIDTH:
-        # phi(1 + u) = 1 - u/3 + 2u^2/15 - 2u^3/35 + 8u^4/315 - 8u^5/693 + O(u^6)
         return 1.0 + u * (
             -1.0 / 3.0
             + u * (
@@ -106,17 +128,21 @@ def half_release_phase(zeta: float) -> float:
 
 
 def log_restitution_clipped_kv(zeta: float) -> float:
-    """Return ln(e_clipped(zeta)) = -2 * zeta * half_release_phase(zeta)."""
-    z = _validate_finite("zeta", zeta)
-    if z < 0.0:
-        raise ValueError(f"zeta must be >= 0; got {z}")
+    """Return ln(e_clipped(zeta)) = -2 * zeta * half_release_phase(zeta).
+
+    Overflow-safe up to float64 max: for zeta > 1e8, uses the exact cancellation-free
+    asymptote ``-2 * (ln 2 + ln zeta)`` without multiplying ``2 * zeta``.
+    """
+    z = _validate_nonneg("zeta", zeta)
     if z == 0.0:
         return 0.0
+    if z > _LARGE_ZETA_ASYMP_THRESHOLD:
+        return -2.0 * (math.log(2.0) + math.log(z))
     return -2.0 * z * half_release_phase(z)
 
 
 def restitution_clipped_kv(zeta: float) -> float:
-    """Exact isolated zero-load restitution e(zeta) in (0, 1] for CompliantStop1D."""
+    """Exact isolated zero-load restitution e(zeta) in [0, 1] for CompliantStop1D."""
     log_e = log_restitution_clipped_kv(zeta)
     if log_e == 0.0:
         return 1.0
@@ -126,31 +152,13 @@ def restitution_clipped_kv(zeta: float) -> float:
 def damping_for_restitution(e: float, c: float, m_eff: float) -> dict[str, float]:
     """Invert e_clipped(zeta) for CompliantStop1D damping d at given (c, m_eff).
 
-    Parameters
-    ----------
-    e : float
-        Target isolated coefficient of restitution, strictly in (0, 1].
-        Clamped Kelvin-Voigt has e(zeta) > 0 for all finite damping, so e <= 0
-        is refused fail-closed.
-    c : float
-        Normal contact stiffness [N/m], strictly positive.
-    m_eff : float
-        Effective normal mass 1 / W_nn [kg] with active bilateral constraints
-        applied, strictly positive.
-
-    Returns
-    -------
-    dict
-        Scalar calibration parameters: ``e_target``, ``e_achieved``, ``zeta``,
-        ``beta`` (= 2*zeta = d/sqrt(c*m_eff)), ``c``, ``m_eff``, ``d``, ``omega0``.
+    Uses factored square roots ``sqrt(c)*sqrt(m_eff)`` and ``sqrt(c)/sqrt(m_eff)``
+    to preserve representable values at extreme scales, and cancellation-free
+    near-elastic inversion down to ``nextafter(1.0, 0.0)``.
     """
     e_val = _validate_finite("e", e)
-    c_val = _validate_finite("c", c)
-    m_val = _validate_finite("m_eff", m_eff)
-    if c_val <= 0.0:
-        raise ValueError(f"stiffness c must be > 0; got {c_val}")
-    if m_val <= 0.0:
-        raise ValueError(f"effective mass m_eff must be > 0; got {m_val}")
+    c_val = _validate_pos("c", c)
+    m_val = _validate_pos("m_eff", m_eff)
     if e_val <= 0.0:
         raise ValueError(
             f"target restitution e must be > 0 for clipped Kelvin-Voigt (got {e_val}); "
@@ -160,37 +168,58 @@ def damping_for_restitution(e: float, c: float, m_eff: float) -> dict[str, float
     if e_val > 1.0:
         raise ValueError(f"target restitution e must be <= 1; got {e_val}")
 
-    omega0 = math.sqrt(c_val / m_val)
-    sqrt_cm = math.sqrt(c_val * m_val)
-    if not (math.isfinite(omega0) and math.isfinite(sqrt_cm)):
-        raise ValueError(f"overflow computing omega0/sqrt(c*m_eff) for c={c_val}, m_eff={m_val}")
+    sqrt_c = math.sqrt(c_val)
+    sqrt_m = math.sqrt(m_val)
+    omega0 = sqrt_c / sqrt_m
+    sqrt_cm = sqrt_c * sqrt_m
+    if not (math.isfinite(omega0) and omega0 > 0.0 and math.isfinite(sqrt_cm) and sqrt_cm > 0.0):
+        raise ValueError(
+            f"omega0 or sqrt(c*m_eff) overflowed/underflowed for c={c_val}, m_eff={m_val}"
+        )
 
     if e_val == 1.0:
         zeta = 0.0
         e_achieved = 1.0
     else:
-        target_log_e = math.log(e_val)
-        # Asymptote for large zeta: e ~ 1/(4*zeta^2) -> zeta ~ 1/(2*sqrt(e))
-        zeta_hi = max(1.0, 1.0 / math.sqrt(e_val))
-        while log_restitution_clipped_kv(zeta_hi) > target_log_e:
-            zeta_hi *= 2.0
-            if not math.isfinite(zeta_hi):
-                raise ValueError(f"failed to bracket zeta for target restitution e={e_val}")
-        zeta = float(
-            brentq(
-                lambda z: log_restitution_clipped_kv(z) - target_log_e,
-                0.0,
-                zeta_hi,
-                xtol=1.0e-14,
-                rtol=1.0e-14,
-                maxiter=200,
+        # Cancellation-free log(e) near e = 1
+        delta_e = e_val - 1.0
+        target_log_e = math.log1p(delta_e) if abs(delta_e) < 0.25 else math.log(e_val)
+        if abs(delta_e) < 1.0e-10:
+            # Near zeta -> 0+: -ln e = pi*zeta - 2*zeta^2 + (pi/6)*zeta^3 + O(zeta^4)
+            # Two Newton steps give machine precision even at e = nextafter(1.0, 0.0).
+            s = -target_log_e
+            zeta = s / math.pi
+            for _ in range(3):
+                f_val = math.pi * zeta - 2.0 * zeta * zeta - s
+                df_val = math.pi - 4.0 * zeta
+                zeta -= f_val / df_val
+            zeta = max(0.0, zeta)
+        else:
+            zeta_hi = max(1.0, 1.0 / math.sqrt(e_val))
+            while log_restitution_clipped_kv(zeta_hi) > target_log_e:
+                zeta_hi *= 2.0
+                if not math.isfinite(zeta_hi):
+                    raise ValueError(f"failed to bracket zeta for target restitution e={e_val}")
+            z_scale = min(1.0, max(1.0e-15, -target_log_e / math.pi))
+            zeta = float(
+                brentq(
+                    lambda z: log_restitution_clipped_kv(z) - target_log_e,
+                    0.0,
+                    zeta_hi,
+                    xtol=max(1.0e-300, 1.0e-14 * z_scale),
+                    rtol=1.0e-14,
+                    maxiter=200,
+                )
             )
-        )
         e_achieved = restitution_clipped_kv(zeta)
 
     d_val = 2.0 * zeta * sqrt_cm
     if not math.isfinite(d_val):
         raise ValueError(f"computed damping d overflowed for e={e_val}, c={c_val}, m_eff={m_val}")
+    if e_val < 1.0 and d_val == 0.0:
+        raise ValueError(
+            f"computed damping d underflowed to 0.0 for e={e_val}, c={c_val}, m_eff={m_val}"
+        )
 
     return {
         "e_target": e_val,
@@ -213,46 +242,53 @@ def predict_clipped_kv_impact(
 ) -> dict[str, Any]:
     """Predict isolated zero-load impact observables for CompliantStop1D.
 
+    Uses log-domain penetration products so ``delta_max`` and ``delta_sep`` stay
+    representable even when ``e`` underflows at extreme damping (e.g. zeta ~ 1e180).
+
     Distinguishes:
       - ``t_force_release`` (t_{N=0}): instant when N = c*delta + d*v_pen drops to 0.
-        At this instant residual compression is ``delta_sep = 2*zeta*e*v0/omega0``
-        and remaining spring energy is ``stored_at_force_release = 0.5*c*delta_sep^2``.
+        At this instant residual compression is ``delta_sep`` and remaining spring
+        energy is ``stored_at_force_release = 0.5*c*delta_sep^2``.
       - ``t_clearance`` (t_clear = t_{N=0} + 2*zeta/omega0): instant when the body
         finishes coasting out of delta > 0 under zero external load. By clearance,
         the entire ``stored_at_force_release`` appears as additional clipped-unloading
         heat (``heat_clipped_unloading``).
       - ``N_max``: interior peak for zeta < 0.5; right-hand onset limit d*v0 for
         zeta >= 0.5 (flagged by ``N_max_at_onset = True``).
-
-    When ``external_normal_force`` is supplied, reports external-load impulses over
-    both intervals and their ratio against ``m_eff * e * v0`` (and ``m_eff * v0``)
-    to diagnose whether the zero-load isolated calibration remains valid.
     """
-    c_val = _validate_finite("c", c)
-    d_val = _validate_finite("d", d)
-    m_val = _validate_finite("m_eff", m_eff)
-    v_val = _validate_finite("v0", v0)
+    c_val = _validate_pos("c", c)
+    d_val = _validate_nonneg("d", d)
+    m_val = _validate_pos("m_eff", m_eff)
+    v_val = _validate_pos("v0", v0)
     f_ext = _validate_finite("external_normal_force", external_normal_force)
-    if c_val <= 0.0:
-        raise ValueError(f"c must be > 0; got {c_val}")
-    if d_val < 0.0:
-        raise ValueError(f"d must be >= 0; got {d_val}")
-    if m_val <= 0.0:
-        raise ValueError(f"m_eff must be > 0; got {m_val}")
-    if v_val <= 0.0:
-        raise ValueError(f"approach speed v0 must be > 0; got {v_val}")
 
-    omega0 = math.sqrt(c_val / m_val)
-    sqrt_cm = math.sqrt(c_val * m_val)
-    zeta = d_val / (2.0 * sqrt_cm)
+    sqrt_c = math.sqrt(c_val)
+    sqrt_m = math.sqrt(m_val)
+    omega0 = sqrt_c / sqrt_m
+    sqrt_cm = sqrt_c * sqrt_m
+    if not (math.isfinite(omega0) and omega0 > 0.0 and math.isfinite(sqrt_cm) and sqrt_cm > 0.0):
+        raise ValueError(f"omega0 or sqrt(c*m_eff) overflowed/underflowed for c={c_val}, m_eff={m_val}")
+
+    zeta = (0.5 * d_val) / sqrt_cm
+    if not math.isfinite(zeta):
+        raise ValueError(f"zeta overflowed for c={c_val}, d={d_val}, m_eff={m_val}")
+
     phi = half_release_phase(zeta)
-    e = restitution_clipped_kv(zeta)
+    log_e = log_restitution_clipped_kv(zeta)
+    e = 1.0 if log_e == 0.0 else math.exp(log_e)
 
     t_peak_pen = phi / omega0
-    t_force_release = 2.0 * phi / omega0
-    t_clearance = t_force_release + (2.0 * zeta / omega0)
-    delta_max = (v_val / omega0) * math.sqrt(e)
-    delta_sep = 2.0 * zeta * e * (v_val / omega0)
+    t_force_release = (2.0 * phi) / omega0
+    t_clearance = t_force_release + (2.0 * zeta) / omega0
+
+    # Log-domain penetration products avoid underflow when e underflows at large zeta
+    scale_len = v_val / omega0
+    delta_max = scale_len * math.exp(0.5 * log_e)
+    if zeta == 0.0:
+        delta_sep = 0.0
+    else:
+        log_2z_e = math.log(2.0) + math.log(zeta) + log_e
+        delta_sep = scale_len * math.exp(log_2z_e)
 
     if zeta < 0.5:
         s = math.sqrt((1.0 - zeta) * (1.0 + zeta))
@@ -266,7 +302,12 @@ def predict_clipped_kv_impact(
 
     impulse = m_val * (1.0 + e) * v_val
     energy_in = 0.5 * m_val * v_val * v_val
-    stored_at_force_release = 0.5 * c_val * delta_sep * delta_sep
+    # Log-safe stored_at_force_release: 0.5 * c * delta_sep^2
+    if delta_sep == 0.0:
+        stored_at_force_release = 0.0
+    else:
+        log_stored = math.log(0.5) + math.log(c_val) + 2.0 * math.log(delta_sep)
+        stored_at_force_release = math.exp(log_stored) if log_stored > -745.0 else 0.0
     heat_total = energy_in * (1.0 - e * e)
     heat_clipped_unloading = stored_at_force_release
     heat_force_phase = max(0.0, heat_total - heat_clipped_unloading)
@@ -289,6 +330,7 @@ def predict_clipped_kv_impact(
         "zeta": zeta,
         "beta": 2.0 * zeta,
         "e": e,
+        "log_e": log_e,
         "t_peak_penetration": t_peak_pen,
         "t_peak_force": t_peak_force,
         "t_force_release": t_force_release,
@@ -311,59 +353,75 @@ def predict_clipped_kv_impact(
     }
 
 
-def restitution_elastogap(zeta: float, *, rtol: float = 1.0e-11, atol: float = 1.0e-13) -> float:
-    """Isolated zero-load restitution for MSL 4.1.0 ``ElastoGap`` (n=1, symmetric clamp).
+def restitution_elastogap(zeta: float) -> float:
+    """Exact closed-form piecewise restitution for MSL 4.1.0 ``ElastoGap`` (n=1, symmetric clamp).
 
     MSL ``ElastoGap`` clamps damping symmetrically on both compression and rebound
-    (``|f_d| <= |f_c|``), yielding ``e ~ 1/(sqrt(2)*beta)`` at large ``beta = 2*zeta``,
-    distinct from ``CompliantStop1D``'s one-sided clipping (``e ~ 1/beta^2``).
+    (``|f_d| <= |f_c|``). Compression begins with ``f_d = +x`` (exact harmonic motion
+    ``x'' + 2x = 0``) until ``tan(sqrt(2)*t1) = 2*sqrt(2)*zeta``, followed by linear
+    Kelvin-Voigt motion ``x'' + 2*zeta*x' + x = 0`` until rebound force release
+    ``x + 2*zeta*x' = 0``. Large-damping asymptote: ``1 / (sqrt(2) * 2 * zeta)``.
     """
-    z = _validate_finite("zeta", zeta)
-    if z < 0.0:
-        raise ValueError(f"zeta must be >= 0; got {z}")
+    z = _validate_nonneg("zeta", zeta)
     if z == 0.0:
         return 1.0
+    if z > _LARGE_ZETA_ASYMP_THRESHOLD:
+        return 1.0 / (math.sqrt(2.0) * 2.0 * z)
+
     d = 2.0 * z
+    s2 = math.sqrt(2.0)
+    theta1 = math.atan(s2 * d)
+    x1 = math.sin(theta1) / s2
+    v1 = math.cos(theta1)
 
-    def rhs(_t: float, y: Sequence[float]) -> list[float]:
-        x, v = y[0], y[1]
-        if x > 0.0:
-            fd = max(-x, min(x, d * v))
-            n_force = x + fd
-        else:
-            n_force = 0.0
-        return [v, -n_force]
+    if abs(z - 1.0) <= 1.0e-4:
+        # Tiny near-critical band: integrate smooth linear Phase 2 with Radau (instantaneous, ~0.2 ms)
+        def rhs(_t: float, y: Sequence[float]) -> list[float]:
+            return [y[1], -(y[0] + d * y[1])]
 
-    def ev_sep(_t: float, y: Sequence[float]) -> float:
-        x, v = y[0], y[1]
-        if v >= 0.0:
-            return 1.0
-        return min(x, x + d * v)
+        def ev(_t: float, y: Sequence[float]) -> float:
+            return (y[0] + d * y[1]) if y[1] < 0.0 else 1.0
 
-    ev_sep.terminal = True  # type: ignore[attr-defined]
-    ev_sep.direction = -1  # type: ignore[attr-defined]
+        ev.terminal = True  # type: ignore[attr-defined]
+        ev.direction = -1  # type: ignore[attr-defined]
+        sol = solve_ivp(rhs, (0.0, 20.0), [x1, v1], method="Radau", events=ev, rtol=1.0e-12, atol=1.0e-14)
+        if not sol.success or sol.t_events[0].size == 0:
+            raise RuntimeError(f"restitution_elastogap failed near critical zeta={z}")
+        return float(-sol.y_events[0][0][1])
 
-    t_max = max(20.0, 20.0 * z + 20.0)
-    max_step = min(0.01, 0.25 / max(1.0, z))
-    sol = solve_ivp(
-        rhs,
-        (0.0, t_max),
-        [0.0, 1.0],
-        events=ev_sep,
-        rtol=rtol,
-        atol=atol,
-        max_step=max_step,
-    )
-    if not sol.success or sol.t_events[0].size == 0:
-        raise RuntimeError(f"restitution_elastogap failed to reach separation for zeta={z}")
-    return float(-sol.y_events[0][0][1])
+    if z < 1.0:
+        wd = math.sqrt((1.0 - z) * (1.0 + z))
+        a_coef = x1
+        b_coef = (v1 + z * x1) / wd
+        c_cos = (z * z - wd * wd) * a_coef - 2.0 * z * wd * b_coef
+        c_sin = (z * z - wd * wd) * b_coef + 2.0 * z * wd * a_coef
+        ang = math.atan2(-c_cos, c_sin)
+        if ang <= 0.0:
+            ang += math.pi
+        t2 = ang / wd
+        v_sep = math.exp(-z * t2) * (
+            (wd * b_coef - z * a_coef) * math.cos(wd * t2)
+            - (wd * a_coef + z * b_coef) * math.sin(wd * t2)
+        )
+        return float(-v_sep)
+
+    # Overdamped (z > 1 + 1e-4): cancellation-free roots r2 = -(z + g), r1 = -1/(z + g)
+    g = math.sqrt((z - 1.0) * (z + 1.0))
+    zp = z + g
+    r2 = -zp
+    r1 = -1.0 / zp
+    c1 = (v1 - r2 * x1) / (2.0 * g)
+    c2 = (r1 * x1 - v1) / (2.0 * g)
+    # x''(t2) = 0 -> exp(2*g*t2) = (-c2/c1) * (r2/r1)^2 = (-c2/c1) * zp^4
+    log_ratio = math.log(-c2 / c1) + 4.0 * math.log(zp)
+    t2 = log_ratio / (2.0 * g)
+    v_sep = c1 * r1 * (1.0 - r1 / r2) * math.exp(r1 * t2)
+    return float(-v_sep)
 
 
 def elastogap_large_beta_asymptote(zeta: float) -> float:
     """Large-damping asymptote 1 / (sqrt(2) * 2 * zeta) for MSL ElastoGap (beta >> 1 only)."""
-    z = _validate_finite("zeta", zeta)
-    if z <= 0.0:
-        raise ValueError(f"large-beta asymptote requires zeta > 0; got {z}")
+    z = _validate_pos("zeta", zeta)
     return 1.0 / (math.sqrt(2.0) * 2.0 * z)
 
 
@@ -424,21 +482,46 @@ def _trapz_slice(t: np.ndarray, y: np.ndarray, i0: int, i1: int) -> float:
     return float(np.dot(dt, avg))
 
 
-def _unique_times_in_range(t_slice: np.ndarray, t_on: float, t_off: float) -> tuple[np.ndarray, int, float]:
-    """Return unique timestamps in [t_on, t_off], count of strictly interior times, and max_dt."""
-    eps = 1.0e-15 * max(1.0, abs(t_on), abs(t_off))
+def _unique_times_in_range(t_slice: np.ndarray, t_lo: float, t_hi: float) -> tuple[np.ndarray, int, float]:
+    """Return unique timestamps in ``t_slice``, strictly-interior count on (t_lo, t_hi), and max_dt."""
+    eps = 1.0e-15 * max(1.0, abs(t_lo), abs(t_hi))
     vals = [float(t_slice[0])]
     for x in t_slice[1:]:
         fx = float(x)
         if fx - vals[-1] > eps:
             vals.append(fx)
     uniq = np.asarray(vals, dtype=float)
-    interior = int(np.sum((uniq > t_on + eps) & (uniq < t_off - eps)))
+    interior = int(np.sum((uniq > t_lo + eps) & (uniq < t_hi - eps)))
     if uniq.size >= 2:
         max_dt = float(np.max(np.diff(uniq)))
     else:
-        max_dt = float(max(0.0, t_off - t_on))
+        max_dt = float(max(0.0, t_hi - t_lo))
     return uniq, interior, max_dt
+
+
+def _count_present_scheduled_interior(
+    uniq_times: np.ndarray,
+    sched_sorted: np.ndarray,
+    t_lo: float,
+    t_hi: float,
+) -> int:
+    """Count strictly-interior unique times in ``uniq_times`` that match ``sched_sorted``."""
+    eps_end = 1.0e-15 * max(1.0, abs(t_lo), abs(t_hi))
+    eps_match = 1.0e-11 * max(1.0, abs(t_lo), abs(t_hi))
+    interior = uniq_times[(uniq_times > t_lo + eps_end) & (uniq_times < t_hi - eps_end)]
+    if interior.size == 0 or sched_sorted.size == 0:
+        return 0
+    idx = np.searchsorted(sched_sorted, interior)
+    count = 0
+    for ti, pos in zip(interior, idx):
+        matched = False
+        if pos < sched_sorted.size and abs(float(sched_sorted[pos]) - float(ti)) <= eps_match:
+            matched = True
+        elif pos > 0 and abs(float(sched_sorted[pos - 1]) - float(ti)) <= eps_match:
+            matched = True
+        if matched:
+            count += 1
+    return count
 
 
 def extract_contact_episodes(
@@ -457,26 +540,29 @@ def extract_contact_episodes(
     """Extract availability, geometric-compression, and force-bearing episodes.
 
     Preserves duplicate-time pre/post event rows in file order. Refuses negative
-    ``delta`` or nonzero ``delta`` while ``active`` is false (catching accidental
-    use of raw ``gap`` on finite-surface ports).
+    ``delta`` or ``N``, nonzero ``delta`` or ``N`` while ``active`` is false, and
+    non-finite tolerances or scheduled grids.
 
-    If ``scheduled_times`` is supplied (e.g. the uniform output grid timestamps
-    excluding solver event rows), ``n_scheduled_interior`` counts distinct
-    scheduled interior output times inside each force-bearing pulse; otherwise
-    distinct strictly-interior unique timestamps in ``t`` are counted.
+    Pulse coverage (``max_dt``, ``max_dt_fraction``, ``n_scheduled_interior``) is
+    computed over the full support ``[t_bracket_start, t_off]`` used for impulse
+    quadrature, so an unsampled onset bracket cannot be hidden from Gate 1.
+    Scheduled interior counts only include scheduled timestamps actually present
+    in the trajectory ``t``.
     """
+    n_tol = _validate_nonneg("N_tol", N_tol)
+    d_tol = _validate_nonneg("delta_tol", delta_tol)
     t_arr = _as_1d_finite("t", t)
     if np.any(np.diff(t_arr) < 0.0):
         raise ValueError("time array t must be non-decreasing")
     n = t_arr.size
     d_arr = _as_1d_finite("delta", delta, n)
     n_arr = _as_1d_finite("N", N, n)
-    if np.min(d_arr) < -delta_tol:
+    if float(np.min(d_arr)) < -d_tol:
         raise ValueError(
             f"contact {name!r}: delta has negative value {float(np.min(d_arr)):.3e}; "
             "pass nonnegative CompliantStop1D.delta (never raw gap)"
         )
-    if np.min(n_arr) < -N_tol:
+    if float(np.min(n_arr)) < -n_tol:
         raise ValueError(f"contact {name!r}: normal force N has negative value {float(np.min(n_arr)):.3e}")
 
     gr_arr = _as_1d_finite("gap_rate", gap_rate, n) if gap_rate is not None else None
@@ -485,15 +571,23 @@ def extract_contact_episodes(
 
     if act_arr is not None:
         inactive_mask = act_arr < 0.5
-        if np.any(inactive_mask) and float(np.max(d_arr[inactive_mask])) > delta_tol:
-            raise ValueError(
-                f"contact {name!r}: delta={float(np.max(d_arr[inactive_mask])):.3e} > delta_tol while active==False; "
-                "reconstruct delta = max(0, -h) only while active"
-            )
+        if np.any(inactive_mask):
+            if float(np.max(d_arr[inactive_mask])) > d_tol:
+                raise ValueError(
+                    f"contact {name!r}: delta={float(np.max(d_arr[inactive_mask])):.3e} > delta_tol while active==False; "
+                    "reconstruct delta = max(0, -h) only while active"
+                )
+            if float(np.max(n_arr[inactive_mask])) > n_tol:
+                raise ValueError(
+                    f"contact {name!r}: N={float(np.max(n_arr[inactive_mask])):.3e} > N_tol while active==False"
+                )
 
     sched_arr: np.ndarray | None = None
     if scheduled_times is not None:
-        sched_arr = np.unique(np.asarray(scheduled_times, dtype=float))
+        s_raw = np.asarray(scheduled_times, dtype=float)
+        if s_raw.ndim != 1 or not np.all(np.isfinite(s_raw)):
+            raise ValueError("scheduled_times must be a 1-D finite sequence")
+        sched_arr = np.unique(s_raw)
 
     avail_intervals: list[dict[str, float]] = []
     if avail_arr is not None:
@@ -501,9 +595,9 @@ def extract_contact_episodes(
             avail_intervals.append({"t_start": float(t_arr[i0]), "t_end": float(t_arr[i1])})
 
     compression_episodes: list[dict[str, Any]] = []
-    for i0, i1 in _contiguous_runs(d_arr > delta_tol):
+    for i0, i1 in _contiguous_runs(d_arr > d_tol):
         lo = max(0, i0 - 1) if (i0 > 0 and t_arr[i0 - 1] == t_arr[i0]) else i0
-        hi = min(n - 1, i1 + 1) if (i1 + 1 < n and d_arr[i1 + 1] <= delta_tol) else i1
+        hi = min(n - 1, i1 + 1) if (i1 + 1 < n and d_arr[i1 + 1] <= d_tol) else i1
         compression_episodes.append(
             {
                 "contact": name,
@@ -517,29 +611,29 @@ def extract_contact_episodes(
         )
 
     force_episodes: list[dict[str, Any]] = []
-    for i0, i1 in _contiguous_runs(n_arr > N_tol):
-        # Include immediately adjacent zero-load boundary rows so triangles to
-        # exact release/onset event rows are captured without inflating duplicate times.
+    for i0, i1 in _contiguous_runs(n_arr > n_tol):
         lo = i0 - 1 if i0 > 0 else i0
         hi = i1 + 1 if i1 + 1 < n else i1
+        has_onset_bracket = bool(i0 > 0 and t_arr[lo] < t_arr[i0])
+        quad_lo = lo if has_onset_bracket else i0
         t_on = float(t_arr[i0])
-        t_off = float(t_arr[hi]) if (hi > i1 and n_arr[hi] <= N_tol) else float(t_arr[i1])
-        duration = float(max(0.0, t_off - t_on))
+        t_bracket_start = float(t_arr[quad_lo])
+        t_off = float(t_arr[hi]) if (hi > i1 and n_arr[hi] <= n_tol) else float(t_arr[i1])
+        support_duration = float(max(0.0, t_off - t_bracket_start))
+        onset_bracket_dt = float(t_on - t_bracket_start)
+        onset_impulse_uncertainty = 0.5 * float(n_arr[i0]) * onset_bracket_dt
 
-        # Quadrature: use [i0, hi] when i0 already starts at an event row (duplicate time
-        # or t_arr[lo] == t_arr[i0]), else include [lo, hi] while also reporting inner.
         imp_inner = _trapz_slice(t_arr, n_arr, i0, hi)
-        imp_bracket = _trapz_slice(t_arr, n_arr, lo, hi)
-        impulse = imp_inner if (i0 == 0 or t_arr[lo] == t_arr[i0]) else imp_bracket
+        impulse = _trapz_slice(t_arr, n_arr, quad_lo, hi)
 
-        t_slice = t_arr[i0 : hi + 1]
-        _, n_interior, max_dt = _unique_times_in_range(t_slice, t_on, t_off)
-        eps_t = 1.0e-15 * max(1.0, abs(t_on), abs(t_off))
+        # Coverage over the exact support [quad_lo, hi] integrated by ``impulse``
+        t_slice = t_arr[quad_lo : hi + 1]
+        uniq_t, n_interior, max_dt = _unique_times_in_range(t_slice, t_bracket_start, t_off)
         if sched_arr is not None:
-            n_sched_int = int(np.sum((sched_arr > t_on + eps_t) & (sched_arr < t_off - eps_t)))
+            n_sched_int = _count_present_scheduled_interior(uniq_t, sched_arr, t_bracket_start, t_off)
         else:
             n_sched_int = n_interior
-        max_dt_frac = max_dt / duration if duration > 0.0 else 1.0
+        max_dt_frac = max_dt / support_duration if support_duration > 0.0 else 1.0
 
         started_active = bool(i0 == 0)
         truncated_at_end = bool(i1 == n - 1)
@@ -557,14 +651,17 @@ def extract_contact_episodes(
                 "index_start": int(i0),
                 "index_end": int(i1),
                 "t_on": t_on,
+                "t_bracket_start": t_bracket_start,
                 "t_off": t_off,
-                "duration": duration,
+                "duration": support_duration,
+                "onset_bracket_dt": onset_bracket_dt,
+                "onset_impulse_uncertainty": onset_impulse_uncertainty,
                 "n_unique_interior": n_interior,
                 "n_scheduled_interior": n_sched_int,
                 "max_dt": max_dt,
                 "max_dt_fraction": max_dt_frac,
-                "delta_max": float(np.max(d_arr[i0 : hi + 1])),
-                "N_max": float(np.max(n_arr[i0 : hi + 1])),
+                "delta_max": float(np.max(d_arr[quad_lo : hi + 1])),
+                "N_max": float(np.max(n_arr[quad_lo : hi + 1])),
                 "impulse": float(impulse),
                 "impulse_inner": float(imp_inner),
                 "v_in": v_in,
@@ -587,36 +684,56 @@ def extract_contact_episodes(
     }
 
 
+def _interp_at(t: np.ndarray, y: np.ndarray, tq: float, side: str) -> float:
+    """Linearly interpolate y(tq) on a non-decreasing (possibly duplicate-time) array.
+
+    For duplicate timestamps at ``tq``, ``side='left'`` returns the right-hand limit
+    (post-event row) for a left integration endpoint, and ``side='right'`` returns the
+    left-hand limit (pre-event row) for a right integration endpoint.
+    """
+    if tq <= t[0]:
+        return float(y[0])
+    if tq >= t[-1]:
+        return float(y[-1])
+    if side == "left":
+        pos = int(np.searchsorted(t, tq, side="right"))  # first index strictly > tq
+        i_l = pos - 1
+        if t[i_l] == tq:
+            return float(y[i_l])  # rightmost duplicate at tq (post-event limit)
+        i_r = pos
+    else:
+        pos = int(np.searchsorted(t, tq, side="left"))  # first index >= tq
+        if t[pos] == tq:
+            return float(y[pos])  # leftmost duplicate at tq (pre-event limit)
+        i_l = pos - 1
+        i_r = pos
+    denom = float(t[i_r] - t[i_l])
+    if denom <= 0.0:
+        return float(y[i_l])
+    return float(y[i_l] + (y[i_r] - y[i_l]) * (tq - t[i_l]) / denom)
+
+
 def _window_impulse(t: np.ndarray, N: np.ndarray, t0: float, t1: float) -> float:
-    """Integrate N(t) over [t0, t1] preserving duplicate-time rows."""
-    if t1 <= t0:
+    """Integrate N(t) over [t0, t1] preserving duplicate-time rows and sub-grid intervals."""
+    if t1 <= t0 or t.size < 2:
         return 0.0
-    # Restrict to indices inside [t0, t1] (with linear endpoint interpolation only if needed)
-    mask = (t >= t0) & (t <= t1)
-    idx = np.nonzero(mask)[0]
-    if idx.size == 0:
+    a = max(float(t0), float(t[0]))
+    b = min(float(t1), float(t[-1]))
+    if b <= a:
         return 0.0
-    ts = t[idx]
-    ns = N[idx]
-    # Add interpolated left/right boundary if t0/t1 fall strictly between grid points
-    parts_t = [ts]
-    parts_n = [ns]
-    if ts[0] > t0 and idx[0] > 0:
-        i_l = idx[0] - 1
-        denom = t[idx[0]] - t[i_l]
-        if denom > 0.0:
-            n0 = N[i_l] + (N[idx[0]] - N[i_l]) * (t0 - t[i_l]) / denom
-            parts_t.insert(0, np.array([t0]))
-            parts_n.insert(0, np.array([n0]))
-    if ts[-1] < t1 and idx[-1] + 1 < t.size:
-        i_r = idx[-1] + 1
-        denom = t[i_r] - t[idx[-1]]
-        if denom > 0.0:
-            n1 = N[idx[-1]] + (N[i_r] - N[idx[-1]]) * (t1 - t[idx[-1]]) / denom
-            parts_t.append(np.array([t1]))
-            parts_n.append(np.array([n1]))
-    tt = np.concatenate(parts_t)
-    nn = np.concatenate(parts_n)
+
+    # Indices strictly inside (a, b)
+    i_first = int(np.searchsorted(t, a, side="right"))
+    i_last = int(np.searchsorted(t, b, side="left"))  # first index >= b
+    n_a = _interp_at(t, N, a, side="left")
+    n_b = _interp_at(t, N, b, side="right")
+
+    if i_first >= i_last:
+        # Entire window [a, b] lies inside a single grid interval (no strictly interior samples)
+        return 0.5 * (n_a + n_b) * (b - a)
+
+    tt = np.concatenate([np.array([a]), t[i_first:i_last], np.array([b])])
+    nn = np.concatenate([np.array([n_a]), N[i_first:i_last], np.array([n_b])])
     return _trapz_slice(tt, nn, 0, tt.size - 1)
 
 
@@ -636,13 +753,34 @@ def extract_event_sequence(
     ``max_omitted_impulse_total``; otherwise they are retained and
     ``omitted_impulse_budget_exceeded`` is set True.
 
-    Episodes whose onset times lie within ``time_tol`` are grouped into an
-    unordered simultaneous/unresolved cluster so sub-tolerance timing jitter
-    cannot flip the signature. Pairwise overlaps between distinct contacts are
-    qualified by overlap impulse as well as overlap duration.
+    When ``min_overlap_impulse > 0``, ``signals_by_contact`` is required (refusing
+    to substitute full-episode impulse for overlap impulse) and must cover every
+    contact present in ``episodes_by_contact``.
     """
-    if time_tol < 0.0 or min_impulse < 0.0 or max_omitted_impulse_total < 0.0 or min_overlap_impulse < 0.0:
-        raise ValueError("tolerances and impulse budgets must be >= 0")
+    t_tol = _validate_nonneg("time_tol", time_tol)
+    m_imp = _validate_nonneg("min_impulse", min_impulse)
+    max_omit = _validate_nonneg("max_omitted_impulse_total", max_omitted_impulse_total)
+    min_ov = _validate_nonneg("min_overlap_impulse", min_overlap_impulse)
+
+    if min_ov > 0.0 and signals_by_contact is None:
+        raise ValueError(
+            "signals_by_contact is required when min_overlap_impulse > 0 "
+            "(will not substitute full-episode impulse for overlap impulse)"
+        )
+
+    sig_arrays: dict[str, tuple[np.ndarray, np.ndarray]] = {}
+    if signals_by_contact is not None:
+        missing = sorted(set(episodes_by_contact.keys()) - set(signals_by_contact.keys()))
+        if missing:
+            raise ValueError(f"signals_by_contact is missing contacts present in episodes_by_contact: {missing}")
+        for cname, (tt, nn) in signals_by_contact.items():
+            t_a = _as_1d_finite(f"{cname}.t", tt)
+            if np.any(np.diff(t_a) < 0.0):
+                raise ValueError(f"signals_by_contact[{cname!r}].t must be non-decreasing")
+            n_a = _as_1d_finite(f"{cname}.N", nn, t_a.size)
+            if float(np.min(n_a)) < -1.0e-9:
+                raise ValueError(f"signals_by_contact[{cname!r}].N contains negative values")
+            sig_arrays[cname] = (t_a, n_a)
 
     raw_episodes: list[dict[str, Any]] = []
     for cname in sorted(episodes_by_contact.keys()):
@@ -650,21 +788,20 @@ def extract_event_sequence(
             raw_episodes.append(dict(ep))
     raw_episodes.sort(key=lambda e: (e["t_on"], e["contact"], e["t_off"]))
 
-    candidates_omit = [e for e in raw_episodes if e["impulse"] < min_impulse]
+    candidates_omit = [e for e in raw_episodes if e["impulse"] < m_imp]
     omitted_total = float(sum(e["impulse"] for e in candidates_omit))
-    budget_exceeded = bool(min_impulse > 0.0 and omitted_total > max_omitted_impulse_total)
+    budget_exceeded = bool(m_imp > 0.0 and omitted_total > max_omit)
 
     if budget_exceeded:
         retained = list(raw_episodes)
         omitted: list[dict[str, Any]] = []
     else:
-        retained = [e for e in raw_episodes if e["impulse"] >= min_impulse]
+        retained = [e for e in raw_episodes if e["impulse"] >= m_imp]
         omitted = candidates_omit
 
-    # Cluster onsets within time_tol (single-linkage in sorted onset order)
     clusters: list[list[dict[str, Any]]] = []
     for ep in retained:
-        if not clusters or (ep["t_on"] - clusters[-1][-1]["t_on"]) > time_tol:
+        if not clusters or (ep["t_on"] - clusters[-1][-1]["t_on"]) > t_tol:
             clusters.append([ep])
         else:
             clusters[-1].append(ep)
@@ -673,43 +810,39 @@ def extract_event_sequence(
         tuple(sorted(e["contact"] for e in cl)) for cl in clusters
     )
 
-    # Pre-convert signals for exact overlap-window impulse calculation
-    sig_arrays: dict[str, tuple[np.ndarray, np.ndarray]] = {}
-    if signals_by_contact is not None:
-        for cname, (tt, nn) in signals_by_contact.items():
-            t_a = _as_1d_finite(f"{cname}.t", tt)
-            n_a = _as_1d_finite(f"{cname}.N", nn, t_a.size)
-            sig_arrays[cname] = (t_a, n_a)
-
     overlaps: list[dict[str, Any]] = []
     sig_overlap_pairs: set[tuple[str, str]] = set()
     for i in range(len(retained)):
         e1 = retained[i]
+        s1 = float(e1.get("t_bracket_start", e1["t_on"]))
         for j in range(i + 1, len(retained)):
             e2 = retained[j]
             if e1["contact"] == e2["contact"]:
                 continue
-            ov_start = max(e1["t_on"], e2["t_on"])
-            ov_end = min(e1["t_off"], e2["t_off"])
+            s2 = float(e2.get("t_bracket_start", e2["t_on"]))
+            ov_start = max(s1, s2)
+            ov_end = min(float(e1["t_off"]), float(e2["t_off"]))
             if ov_end <= ov_start:
                 continue
             ov_dur = float(ov_end - ov_start)
             c1, c2 = e1["contact"], e2["contact"]
-            if c1 in sig_arrays and c2 in sig_arrays:
+            pair = (c1, c2) if c1 <= c2 else (c2, c1)
+            if sig_arrays:
                 imp1 = _window_impulse(sig_arrays[c1][0], sig_arrays[c1][1], ov_start, ov_end)
                 imp2 = _window_impulse(sig_arrays[c2][0], sig_arrays[c2][1], ov_start, ov_end)
+                significant = bool(min(imp1, imp2) >= min_ov)
+                ov_imps: dict[str, float] | None = {c1: float(imp1), c2: float(imp2)}
             else:
-                imp1 = float(e1["impulse"])
-                imp2 = float(e2["impulse"])
-            significant = bool(min(imp1, imp2) >= min_overlap_impulse)
-            pair = (c1, c2) if c1 <= c2 else (c2, c1)
+                # min_ov == 0.0 and no raw signals supplied: purely timing-based overlap
+                significant = True
+                ov_imps = None
             overlaps.append(
                 {
                     "contacts": pair,
                     "t_start": float(ov_start),
                     "t_end": float(ov_end),
                     "duration": ov_dur,
-                    "overlap_impulses": {c1: float(imp1), c2: float(imp2)},
+                    "overlap_impulses": ov_imps,
                     "significant": significant,
                 }
             )
@@ -767,8 +900,8 @@ def _compare_matched_pulses(
         for idx, (re, ce) in enumerate(zip(r_list, c_list)):
             pulse_rec: dict[str, float] = {}
             for key in ("delta_max", "N_max", "impulse"):
-                rv = float(re[key])
-                cv = float(ce[key])
+                rv = _validate_finite(f"{cname}[{idx}].{key}", re[key])
+                cv = _validate_finite(f"{cname}[{idx}].{key}", ce[key])
                 scale = max(abs(cv), abs(rv), 1.0e-15)
                 rel = abs(cv - rv) / scale
                 pulse_rec[f"{key}_rel_diff"] = rel
@@ -796,26 +929,47 @@ def audit_numerical_refinement(
 ) -> dict[str, Any]:
     """Gate 1: independent solver-tolerance and output-grid refinement audit.
 
-    Each run mapping must provide:
-      - ``tolerance`` (float): solver tolerance
-      - ``step_size`` (float): output grid interval
-      - ``observables`` (Mapping[str, float]): declared target observables
-      - ``episodes`` (Mapping[str, dict]): output of ``extract_contact_episodes`` per contact
+    Enforces independent-axis refinement (``tol_refined`` must keep ``step_size``
+    fixed to ``baseline`` while strictly tightening ``tolerance``; ``grid_refined``
+    must keep ``tolerance`` fixed to ``baseline`` while strictly shrinking
+    ``step_size``). Also compares retained ``event_sequence`` signatures across
+    all three runs when present.
     """
     if not observable_tols:
         raise ValueError("observable_tols must declare at least one target observable")
+    p_rel = _validate_nonneg("pulse_rel_tol", pulse_rel_tol)
+    m_imp = _validate_nonneg("min_pulse_impulse", min_pulse_impulse)
+    max_dtf = _validate_pos("max_dt_fraction", max_dt_fraction)
+    if not isinstance(min_scheduled_interior, int) or min_scheduled_interior < 0:
+        raise ValueError(f"min_scheduled_interior must be an integer >= 0; got {min_scheduled_interior!r}")
+
+    tol_b = _validate_pos("baseline.tolerance", baseline["tolerance"])
+    tol_t = _validate_pos("tol_refined.tolerance", tol_refined["tolerance"])
+    tol_g = _validate_pos("grid_refined.tolerance", grid_refined["tolerance"])
+    step_b = _validate_pos("baseline.step_size", baseline["step_size"])
+    step_t = _validate_pos("tol_refined.step_size", tol_refined["step_size"])
+    step_g = _validate_pos("grid_refined.step_size", grid_refined["step_size"])
+
+    if not (tol_t < tol_b):
+        raise ValueError(f"tol_refined.tolerance ({tol_t}) must be strictly tighter than baseline.tolerance ({tol_b})")
+    if abs(step_t - step_b) > 1.0e-12 * max(step_b, step_t):
+        raise ValueError(
+            f"confounded tolerance refinement: tol_refined.step_size ({step_t}) must match baseline.step_size ({step_b})"
+        )
+    if not (step_g < step_b):
+        raise ValueError(f"grid_refined.step_size ({step_g}) must be strictly smaller than baseline.step_size ({step_b})")
+    if abs(tol_g - tol_b) > 1.0e-12 * max(tol_b, tol_g):
+        raise ValueError(
+            f"confounded grid refinement: grid_refined.tolerance ({tol_g}) must match baseline.tolerance ({tol_b})"
+        )
 
     failures: list[str] = []
-    if not (float(tol_refined["tolerance"]) < float(baseline["tolerance"])):
-        raise ValueError("tol_refined.tolerance must be strictly tighter than baseline.tolerance")
-    if not (float(grid_refined["step_size"]) < float(baseline["step_size"])):
-        raise ValueError("grid_refined.step_size must be strictly smaller than baseline.step_size")
-
     u_num: dict[str, float] = {}
     obs_details: dict[str, dict[str, float]] = {}
+    checked_tols: dict[str, float] = {}
     for obs, tol in observable_tols.items():
-        if tol <= 0.0 or not math.isfinite(tol):
-            raise ValueError(f"observable tolerance for {obs!r} must be finite and > 0")
+        t_val = _validate_pos(f"observable_tols[{obs!r}]", tol)
+        checked_tols[obs] = t_val
         vb = _validate_finite(f"baseline[{obs}]", baseline["observables"][obs])
         vt = _validate_finite(f"tol_refined[{obs}]", tol_refined["observables"][obs])
         vg = _validate_finite(f"grid_refined[{obs}]", grid_refined["observables"][obs])
@@ -830,25 +984,38 @@ def audit_numerical_refinement(
             "tol_diff": dtol,
             "grid_diff": dgrid,
             "u_num": u_obs,
-            "tol": float(tol),
+            "tol": t_val,
         }
-        if dtol > tol:
-            failures.append(f"tolerance refinement: {obs} shifted {dtol:.3e} > {tol:.3e}")
-        if dgrid > tol:
-            failures.append(f"grid refinement: {obs} shifted {dgrid:.3e} > {tol:.3e}")
+        if dtol > t_val:
+            failures.append(f"tolerance refinement: {obs} shifted {dtol:.3e} > {t_val:.3e}")
+        if dgrid > t_val:
+            failures.append(f"grid refinement: {obs} shifted {dgrid:.3e} > {t_val:.3e}")
+
+    # Compare retained event signatures across numerical refinements if supplied
+    has_sig = [r.get("event_sequence") is not None for r in (baseline, tol_refined, grid_refined)]
+    if any(has_sig):
+        if not all(has_sig):
+            raise ValueError("if event_sequence is provided on one Gate 1 run, it must be provided on all three")
+        sig_b = baseline["event_sequence"]["signature"]
+        sig_t = tol_refined["event_sequence"]["signature"]
+        sig_g = grid_refined["event_sequence"]["signature"]
+        if sig_t != sig_b:
+            failures.append(f"tolerance refinement changed event signature: {sig_b!r} -> {sig_t!r}")
+        if sig_g != sig_b:
+            failures.append(f"grid refinement changed event signature: {sig_b!r} -> {sig_g!r}")
 
     tol_p_fail, tol_p_det = _compare_matched_pulses(
         baseline["episodes"],
         tol_refined["episodes"],
-        rel_tol=pulse_rel_tol,
-        min_impulse=min_pulse_impulse,
+        rel_tol=p_rel,
+        min_impulse=m_imp,
         label="tolerance refinement",
     )
     grid_p_fail, grid_p_det = _compare_matched_pulses(
         baseline["episodes"],
         grid_refined["episodes"],
-        rel_tol=pulse_rel_tol,
-        min_impulse=min_pulse_impulse,
+        rel_tol=p_rel,
+        min_impulse=m_imp,
         label="grid refinement",
     )
     failures.extend(tol_p_fail)
@@ -864,16 +1031,17 @@ def audit_numerical_refinement(
     for cname, rec in sorted(cov_target["episodes"].items()):
         c_cov = []
         for idx, ep in enumerate(rec.get("force_episodes", [])):
-            if ep["impulse"] < min_pulse_impulse:
+            if ep["impulse"] < m_imp:
                 continue
             ok_int = ep["n_scheduled_interior"] >= min_scheduled_interior
-            ok_dt = ep["max_dt_fraction"] <= max_dt_fraction
+            ok_dt = ep["max_dt_fraction"] <= max_dtf
             c_cov.append(
                 {
                     "pulse": idx,
                     "duration": ep["duration"],
                     "n_scheduled_interior": ep["n_scheduled_interior"],
                     "max_dt_fraction": ep["max_dt_fraction"],
+                    "onset_bracket_dt": ep.get("onset_bracket_dt", 0.0),
                     "truncated_at_end": ep["truncated_at_end"],
                     "passed": bool(ok_int and ok_dt),
                 }
@@ -886,7 +1054,7 @@ def audit_numerical_refinement(
             if not ok_dt:
                 failures.append(
                     f"pulse coverage ({check_pulse_coverage_on}): {cname}[{idx}] max_dt_fraction "
-                    f"{ep['max_dt_fraction']:.3f} > {max_dt_fraction:.3f}"
+                    f"{ep['max_dt_fraction']:.3f} > {max_dtf:.3f}"
                 )
         coverage_details[cname] = c_cov
 
@@ -894,6 +1062,7 @@ def audit_numerical_refinement(
     return {
         "passed": passed,
         "status": "PASS" if passed else "NUMERICAL_UNRESOLVED",
+        "observable_tols": checked_tols,
         "u_num": u_num,
         "observable_details": obs_details,
         "pulse_tol_details": tol_p_det,
@@ -901,6 +1070,46 @@ def audit_numerical_refinement(
         "pulse_coverage": coverage_details,
         "failures": failures,
     }
+
+
+def _solve_empirical_order(abs_d_prev: float, abs_d_last: float, r_p: float, r_f: float) -> float:
+    """Solve |d_prev|/|d_last| = (r_p^p - 1) / (1 - r_f^(-p)) for p in Q(c) = Q_inf + A*c^(-p).
+
+    Assumes abs_d_prev > 0, abs_d_last > 0, r_p > 1, r_f > 1.
+    Returns p > 0 when log-normalized rate shrinks (|d_prev|/ln(r_p) > |d_last|/ln(r_f)),
+    0.0 at equality, and a negative value when the rate grows.
+    """
+    ratio_d = abs_d_prev / abs_d_last
+    if abs(r_f - r_p) / max(r_f, r_p) < 1.0e-6:
+        return math.log(ratio_d) / math.log(r_f)
+
+    # As p -> 0+, f(p) = (r_p^p - 1) / (1 - r_f^(-p)) -> ln(r_p) / ln(r_f).
+    # f(p) is strictly increasing for all real p (negative p corresponds to growing |d|).
+    lim0 = math.log(r_p) / math.log(r_f)
+    if abs(ratio_d - lim0) <= 1.0e-14 * lim0:
+        return 0.0
+
+    def f_diff(p: float) -> float:
+        if abs(p) < 1.0e-12:
+            return lim0 - ratio_d
+        num = math.expm1(p * math.log(r_p))
+        den = -math.expm1(-p * math.log(r_f))
+        return (num / den) - ratio_d
+
+    if ratio_d > lim0:
+        hi = 1.0
+        while f_diff(hi) < 0.0 and hi < 100.0:
+            hi *= 2.0
+        if f_diff(hi) < 0.0:
+            return hi
+        return float(brentq(f_diff, 1.0e-12, hi, xtol=1.0e-13, rtol=1.0e-13, maxiter=200))
+    else:
+        lo = -1.0
+        while f_diff(lo) > 0.0 and lo > -100.0:
+            lo *= 2.0
+        if f_diff(lo) > 0.0:
+            return lo
+        return float(brentq(f_diff, lo, -1.0e-12, xtol=1.0e-13, rtol=1.0e-13, maxiter=200))
 
 
 def audit_stiffness_convergence(
@@ -914,45 +1123,70 @@ def audit_stiffness_convergence(
     noise_floor_by_obs: Mapping[str, float] | None = None,
     min_levels: int = 3,
     min_step_ratio: float = 2.0,
+    min_empirical_order: float = 0.2,
 ) -> dict[str, Any]:
     """Gate 2: geometrically spaced absolute-stiffness convergence & penetration audit.
 
-    Each element of ``levels`` must provide:
-      - ``stiffness_scale`` (float): common positive stiffness multiplier c (strictly increasing)
-      - ``observables`` (Mapping[str, float]): declared rigid-limit target observables
-      - ``event_sequence`` (Mapping[str, Any]): output of ``extract_event_sequence``
-      - ``max_delta_by_contact`` (Mapping[str, float]): max active penetration per contact
-      - optional ``max_curvature_pen_by_contact`` (Mapping[str, float]): max_t(delta * |kappa|)
-
-    Uses Richardson O(c^-1/2) remaining-bias estimation ``|Q_n - Q_{n-1}| / (sqrt(r) - 1)``
-    at the finest level and checks signed-difference consistency across the top three levels.
+    Enforces:
+      - ``min_levels >= 3`` and ``r >= min_step_ratio > 1.0`` across all consecutive steps.
+      - Complete contact budgeting (``geom_scales`` keys match ``max_delta_by_contact``
+        and cover ``max_curvature_pen_by_contact``; nonnegative penetrations).
+      - Event-sequence topology stability across the finest two levels.
+      - Log-normalized shrinkage (``|d_last|/ln(r_f) < |d_prev|/ln(r_p)``), no sign
+        reversal above noise, and exact empirical power-law remaining bias
+        ``|d_last| / (r_f^p_emp - 1)`` (without upward clamping of slow orders; refuses
+        when ``p_emp < min_empirical_order`` above noise).
     """
     if not damping_policy or not damping_policy.strip():
         raise ValueError("damping_policy must be explicitly documented (non-empty string)")
+    if not isinstance(min_levels, int) or min_levels < 3:
+        raise ValueError(f"min_levels must be an integer >= 3; got {min_levels!r}")
     if len(levels) < min_levels:
         raise ValueError(f"need at least {min_levels} stiffness levels; got {len(levels)}")
     if not observable_tols:
         raise ValueError("observable_tols must declare at least one target observable")
-    if max_pen_ratio <= 0.0 or max_curvature_pen <= 0.0:
-        raise ValueError("penetration budgets must be > 0")
+    if not geom_scales:
+        raise ValueError("geom_scales must declare a positive geometric length scale for every contact")
+    max_pr = _validate_pos("max_pen_ratio", max_pen_ratio)
+    max_cp = _validate_pos("max_curvature_pen", max_curvature_pen)
+    min_sr = _validate_pos("min_step_ratio", min_step_ratio)
+    if min_sr <= 1.0:
+        raise ValueError(f"min_step_ratio must be > 1.0; got {min_sr}")
+    min_ord = _validate_pos("min_empirical_order", min_empirical_order)
 
-    scales = [_validate_finite(f"levels[{i}].stiffness_scale", lv["stiffness_scale"]) for i, lv in enumerate(levels)]
-    for i, sc in enumerate(scales):
-        if sc <= 0.0:
-            raise ValueError(f"stiffness_scale must be > 0; got {sc}")
-        if i > 0 and sc <= scales[i - 1]:
+    scales = [_validate_pos(f"levels[{i}].stiffness_scale", lv["stiffness_scale"]) for i, lv in enumerate(levels)]
+    for i in range(1, len(scales)):
+        if scales[i] <= scales[i - 1]:
             raise ValueError(f"stiffness_scale must be strictly increasing; got {scales}")
 
     step_ratios = [scales[i] / scales[i - 1] for i in range(1, len(scales))]
-    if step_ratios[-1] < min_step_ratio:
+    for i, r_val in enumerate(step_ratios):
+        if r_val < min_sr:
+            raise ValueError(
+                f"stiffness step ratio[{i}]={r_val:.3g} < min_step_ratio {min_sr:.3g} (scales={scales})"
+            )
+
+    finest = levels[-1]
+    finest_deltas = finest["max_delta_by_contact"]
+    if set(geom_scales.keys()) != set(finest_deltas.keys()):
         raise ValueError(
-            f"finest stiffness step ratio {step_ratios[-1]:.3g} < min_step_ratio {min_step_ratio:.3g}"
+            f"geom_scales keys {sorted(geom_scales.keys())} must match finest max_delta_by_contact keys "
+            f"{sorted(finest_deltas.keys())} (no unbudgeted contacts)"
         )
+    curv_map = finest.get("max_curvature_pen_by_contact")
+    if curv_map is not None:
+        extra_curv = sorted(set(curv_map.keys()) - set(geom_scales.keys()))
+        if extra_curv:
+            raise ValueError(f"max_curvature_pen_by_contact contains unknown contacts not in geom_scales: {extra_curv}")
+
+    if noise_floor_by_obs is not None:
+        for ok, nv in noise_floor_by_obs.items():
+            _validate_nonneg(f"noise_floor_by_obs[{ok!r}]", nv)
 
     failures: list[str] = []
     status_flags: list[str] = []
 
-    # 1. Event-sequence stability across finest two levels (and flag coarse-level flips)
+    # 1. Event-sequence stability across finest two levels
     sigs = [lv["event_sequence"]["signature"] for lv in levels]
     coarse_flips = [i for i in range(1, len(sigs) - 1) if sigs[i] != sigs[-1]]
     if sigs[-1] != sigs[-2]:
@@ -962,68 +1196,64 @@ def audit_stiffness_convergence(
             f"{sigs[-2]!r} -> {sigs[-1]!r}"
         )
 
-    # 2. Geometric penetration & curvature-penetration budgets at the finest level
-    finest = levels[-1]
+    # 2. Complete geometric penetration & curvature-penetration budgets at the finest level
     pen_details: dict[str, dict[str, float]] = {}
-    for cname, l_geom in geom_scales.items():
-        lg = _validate_finite(f"geom_scales[{cname}]", l_geom)
-        if lg <= 0.0:
-            raise ValueError(f"geom_scales[{cname!r}] must be > 0; got {lg}")
-        d_max = _validate_finite(f"max_delta[{cname}]", finest["max_delta_by_contact"][cname])
+    for cname, l_geom in sorted(geom_scales.items()):
+        lg = _validate_pos(f"geom_scales[{cname!r}]", l_geom)
+        d_max = _validate_nonneg(f"max_delta[{cname!r}]", finest_deltas[cname])
         ratio = d_max / lg
-        rec: dict[str, float] = {"delta_max": d_max, "geom_scale": lg, "pen_ratio": ratio, "budget": max_pen_ratio}
-        if ratio > max_pen_ratio:
+        rec: dict[str, float] = {"delta_max": d_max, "geom_scale": lg, "pen_ratio": ratio, "budget": max_pr}
+        if ratio > max_pr:
             status_flags.append("PENETRATION_EXCEEDED")
             failures.append(
                 f"contact {cname!r} penetration ratio {ratio:.4e} (delta={d_max:.4e}, L={lg:.4e}) "
-                f"> budget {max_pen_ratio:.4e}"
+                f"> budget {max_pr:.4e}"
             )
-        curv_map = finest.get("max_curvature_pen_by_contact")
         if curv_map is not None and cname in curv_map:
-            dk = _validate_finite(f"max_curvature_pen[{cname}]", curv_map[cname])
+            dk = _validate_nonneg(f"max_curvature_pen[{cname!r}]", curv_map[cname])
             rec["curvature_pen"] = dk
-            rec["curvature_budget"] = max_curvature_pen
-            if dk > max_curvature_pen:
+            rec["curvature_budget"] = max_cp
+            if dk > max_cp:
                 status_flags.append("PENETRATION_EXCEEDED")
                 failures.append(
-                    f"contact {cname!r} curvature-penetration delta*|kappa|={dk:.4e} > budget {max_curvature_pen:.4e}"
+                    f"contact {cname!r} curvature-penetration delta*|kappa|={dk:.4e} > budget {max_cp:.4e}"
                 )
         pen_details[cname] = rec
 
-    # 3. Signed-difference convergence & O(c^-1/2) Richardson remaining-bias test
+    # 3. Log-normalized shrinkage, exact empirical order, and remaining-bias bound
     r_f = step_ratios[-1]
     r_p = step_ratios[-2]
     denom_half = math.sqrt(r_f) - 1.0
+    checked_tols: dict[str, float] = {}
     u_stiff: dict[str, float] = {}
     obs_details: dict[str, dict[str, Any]] = {}
 
     for obs, tol in observable_tols.items():
-        if tol <= 0.0 or not math.isfinite(tol):
-            raise ValueError(f"observable tolerance for {obs!r} must be finite and > 0")
+        t_val = _validate_pos(f"observable_tols[{obs!r}]", tol)
+        checked_tols[obs] = t_val
         vals = [_validate_finite(f"levels[{i}].observables[{obs}]", lv["observables"][obs]) for i, lv in enumerate(levels)]
         diffs = [vals[i] - vals[i - 1] for i in range(1, len(vals))]
         d_prev = diffs[-2]
         d_last = diffs[-1]
         noise = float(noise_floor_by_obs.get(obs, 0.0)) if noise_floor_by_obs is not None else 0.0
+        eff_noise = max(noise, 1.0e-15 * max(1.0, max(abs(v) for v in vals)))
 
         bias_half = abs(d_last) / denom_half
-        above_noise = max(abs(d_prev), abs(d_last)) > max(noise, 1.0e-15)
-        sign_reversed = (d_prev * d_last < 0.0) and (min(abs(d_prev), abs(d_last)) > max(noise, 1.0e-15))
+        both_above_noise = (abs(d_prev) > eff_noise) and (abs(d_last) > eff_noise)
+        any_above_noise = max(abs(d_prev), abs(d_last)) > eff_noise
 
-        # Empirical convergence order p in Q(c) = Q_inf + A * c^(-p)
+        rate_prev = abs(d_prev) / math.log(r_p)
+        rate_last = abs(d_last) / math.log(r_f)
         p_emp: float | None = None
-        if abs(d_prev) > max(noise, 1.0e-15) and abs(d_last) > max(noise, 1.0e-15):
-            # For geometric ratios r_p, r_f:
-            # |d_prev| / |d_last| = ((r_p^p - 1)/(1 - r_f^-p)) * ... -> exact when r_p == r_f: r^p
-            if abs(r_f - r_p) / max(r_f, r_p) < 1.0e-3:
-                p_emp = math.log(abs(d_prev) / abs(d_last)) / math.log(r_f)
-            else:
-                p_emp = math.log(abs(d_prev) / abs(d_last)) / (0.5 * math.log(r_f * r_p))
+        if both_above_noise:
+            p_emp = _solve_empirical_order(abs(d_prev), abs(d_last), r_p, r_f)
 
-        # If empirical rate is slower than 0.5 (and well above noise), inflate remaining bias conservatively
-        if p_emp is not None and 0.0 < p_emp < 0.45 and abs(d_last) > max(noise, 1.0e-15):
-            p_eff = max(p_emp, 0.25)
-            bias_est = max(bias_half, abs(d_last) / (r_f**p_eff - 1.0))
+        # Conservative remaining-bias estimate using measured order when below 0.5 (never clamp upward!)
+        if p_emp is not None and p_emp > 0.0 and p_emp < 0.5:
+            bias_emp = abs(d_last) / math.expm1(p_emp * math.log(r_f))
+            bias_est = max(bias_half, bias_emp)
+        elif p_emp is not None and p_emp <= 0.0:
+            bias_est = math.inf
         else:
             bias_est = bias_half
 
@@ -1031,7 +1261,8 @@ def audit_stiffness_convergence(
         obs_ok = True
         obs_notes: list[str] = []
 
-        if sign_reversed and bias_est > 0.25 * tol:
+        # Sign reversal above numerical noise floor
+        if d_prev * d_last < 0.0 and (max(abs(d_prev), abs(d_last)) > max(eff_noise, 0.25 * t_val)):
             obs_ok = False
             obs_notes.append("signed_difference_reversal_above_noise")
             status_flags.append("UNCONVERGED_STIFFNESS")
@@ -1039,20 +1270,32 @@ def audit_stiffness_convergence(
                 f"{obs}: signed differences reversed above noise ({d_prev:+.3e} -> {d_last:+.3e}); "
                 "add another stiffness level"
             )
-        if above_noise and abs(d_last) >= abs(d_prev) and abs(d_last) > 0.1 * tol:
+
+        # Non-shrinking log-normalized rate above noise (no 0.1*tol loophole)
+        if any_above_noise and rate_last >= rate_prev:
             obs_ok = False
-            obs_notes.append("non_shrinking_differences")
+            obs_notes.append("non_shrinking_log_rate")
             status_flags.append("UNCONVERGED_STIFFNESS")
             failures.append(
-                f"{obs}: differences did not shrink ({abs(d_prev):.3e} -> {abs(d_last):.3e})"
+                f"{obs}: log-normalized step rate did not shrink ({rate_prev:.3e} -> {rate_last:.3e})"
             )
-        if bias_est > tol:
+
+        # Too-slow or non-positive empirical order above noise
+        if both_above_noise and p_emp is not None and p_emp < min_ord:
+            obs_ok = False
+            obs_notes.append("empirical_order_below_minimum")
+            status_flags.append("UNCONVERGED_STIFFNESS")
+            failures.append(
+                f"{obs}: empirical convergence order p={p_emp:.4f} < min_empirical_order {min_ord:.3f}"
+            )
+
+        if bias_est > t_val:
             obs_ok = False
             obs_notes.append("bias_exceeds_tol")
             status_flags.append("UNCONVERGED_STIFFNESS")
             failures.append(
-                f"{obs}: estimated remaining bias {bias_est:.3e} > tol {tol:.3e} "
-                f"(last_step={d_last:+.3e}, r={r_f:.3g})"
+                f"{obs}: estimated remaining bias {bias_est:.3e} > tol {t_val:.3e} "
+                f"(last_step={d_last:+.3e}, r={r_f:.3g}, p_emp={p_emp})"
             )
 
         obs_details[obs] = {
@@ -1064,7 +1307,7 @@ def audit_stiffness_convergence(
             "bias_est": bias_est,
             "p_empirical": p_emp,
             "noise_floor": noise,
-            "tol": float(tol),
+            "tol": t_val,
             "passed": obs_ok,
             "notes": obs_notes,
         }
@@ -1082,6 +1325,7 @@ def audit_stiffness_convergence(
         "passed": len(failures) == 0,
         "status": status,
         "damping_policy": damping_policy,
+        "observable_tols": checked_tols,
         "stiffness_scales": scales,
         "step_ratios": step_ratios,
         "finest_signature": sigs[-1],
@@ -1093,45 +1337,91 @@ def audit_stiffness_convergence(
     }
 
 
+def _single_path_is_isolated(rep: Mapping[str, Any]) -> bool:
+    """Return True iff the path report proves at most one contact with zero overlaps."""
+    pen = rep["stiffness"].get("penetration_details", {})
+    sig = rep["signature"]
+    if len(pen) > 1:
+        return False
+    # signature = (cluster_signature, overlap_pairs)
+    if isinstance(sig, tuple) and len(sig) == 2:
+        clusters, overlaps = sig
+        if overlaps:
+            return False
+        contacts_in_sig = {c for cl in clusters for c in cl}
+        if len(contacts_in_sig) > 1:
+            return False
+    return True
+
+
 def audit_ratio_sensitivity(
     path_reports: Mapping[str, Mapping[str, Any]],
     observable_tols: Mapping[str, float],
     *,
     declared_ratio_only: bool = False,
+    isolated_single_contact: bool = False,
 ) -> dict[str, Any]:
     """Gate 3: between-path stiffness-ratio sensitivity and final verdict.
 
-    Each entry in ``path_reports`` must provide:
-      - ``ratio``: descriptive stiffness ratio (float or dict)
-      - ``damping_policy`` (str)
-      - ``numerical`` (dict): output of ``audit_numerical_refinement``
-      - ``stiffness`` (dict): output of ``audit_stiffness_convergence``
-      - ``observables`` (Mapping[str, float]): finest-level observables on that path
-      - ``signature``: finest-level canonical event signature on that path
+    Verifies that every path passed Gate 1 and Gate 2 at tolerances ``<= observable_tols``
+    for each declared observable.
+
+    For multiple paths (``>= 2``), evaluates **every pair** ``(p1, p2)`` on each
+    observable using separation bounds ``[max(0, diff - u_pair), diff + u_pair]``:
+      - ``CONFIRMED_SHIFT``: ``diff - u_pair > tol`` (lower bound exceeds tol).
+      - ``AGREED_WITHIN_TOL``: ``diff + u_pair <= tol`` (upper bound within tol).
+      - ``UNRESOLVED``: otherwise (comparison cannot resolve agreement vs shift).
 
     Verdicts:
-      - ``PATH_UNQUALIFIED``: one or more paths failed Gate 1 or Gate 2.
+      - ``PATH_UNQUALIFIED``: any path failed Gate 1/2 or used looser Gate 1/2 tolerances.
       - ``CONVERGED_DECLARED_RATIO``: single qualified path with ``declared_ratio_only=True``.
-      - ``CONVERGED_PATH_DEPENDENT``: all paths independently qualified, but between-path
-        shifts exceed within-path numerical + stiffness uncertainty and observable tolerances,
-        or separately resolved event topologies differ across paths.
-      - ``CONVERGED_RIGID_LIKE``: multiple paths (or isolated single contact) all qualified
-        and agreeing within observable tolerances and sharing the same event topology.
+      - ``RATIO_UNEXPLORED``: single qualified multi-contact path without ``declared_ratio_only=True``.
+      - ``CONVERGED_PATH_DEPENDENT``: all paths qualified, and either resolved topologies differ
+        or at least one observable pair has ``CONFIRMED_SHIFT``.
+      - ``CONVERGED_RIGID_LIKE``: all paths qualified, topologies match, and every observable
+        pair has ``AGREED_WITHIN_TOL`` (or verified isolated single contact).
+      - ``INCONCLUSIVE_WITHIN_PATH_UNCERTAINTY``: all paths qualified and topologies match,
+        no confirmed shift, but at least one observable pair is ``UNRESOLVED``.
     """
     if not path_reports:
         raise ValueError("path_reports must contain at least one path")
     if not observable_tols:
         raise ValueError("observable_tols must declare at least one target observable")
 
+    checked_tols = {obs: _validate_pos(f"observable_tols[{obs!r}]", tol) for obs, tol in observable_tols.items()}
+    pnames = sorted(path_reports.keys())
+
+    # Validate finite observables and Gate 1/2 pass + tolerance consistency on ALL paths first
     unqualified: dict[str, dict[str, Any]] = {}
-    for pname, rep in sorted(path_reports.items()):
-        num_ok = bool(rep["numerical"]["passed"])
-        stf_ok = bool(rep["stiffness"]["passed"])
-        if not (num_ok and stf_ok):
+    for pname in pnames:
+        rep = path_reports[pname]
+        num = rep["numerical"]
+        stf = rep["stiffness"]
+        reasons: list[str] = []
+        if not bool(num["passed"]):
+            reasons.extend(list(num["failures"]))
+        if not bool(stf["passed"]):
+            reasons.extend(list(stf["failures"]))
+        for obs, tol in checked_tols.items():
+            _validate_finite(f"{pname}.observables[{obs}]", rep["observables"][obs])
+            if obs not in num["u_num"] or obs not in stf["u_stiff"]:
+                reasons.append(f"observable {obs!r} was not audited by Gate 1 and Gate 2")
+                continue
+            g1_tol = num.get("observable_tols", {}).get(obs)
+            g2_tol = stf.get("observable_tols", {}).get(obs)
+            if g1_tol is not None and g1_tol > tol * (1.0 + 1.0e-12):
+                reasons.append(f"Gate 1 audited {obs!r} at looser tol {g1_tol:.3e} > Gate 3 tol {tol:.3e}")
+            if g2_tol is not None and g2_tol > tol * (1.0 + 1.0e-12):
+                reasons.append(f"Gate 2 audited {obs!r} at looser tol {g2_tol:.3e} > Gate 3 tol {tol:.3e}")
+            if _validate_nonneg(f"{pname}.u_num[{obs}]", num["u_num"][obs]) > tol:
+                reasons.append(f"Gate 1 u_num[{obs!r}]={num['u_num'][obs]:.3e} > tol {tol:.3e}")
+            if _validate_nonneg(f"{pname}.u_stiff[{obs}]", stf["u_stiff"][obs]) > tol:
+                reasons.append(f"Gate 2 u_stiff[{obs!r}]={stf['u_stiff'][obs]:.3e} > tol {tol:.3e}")
+        if reasons:
             unqualified[pname] = {
-                "numerical_status": rep["numerical"]["status"],
-                "stiffness_status": rep["stiffness"]["status"],
-                "failures": list(rep["numerical"]["failures"]) + list(rep["stiffness"]["failures"]),
+                "numerical_status": num["status"],
+                "stiffness_status": stf["status"],
+                "failures": reasons,
             }
 
     if unqualified:
@@ -1143,11 +1433,18 @@ def audit_ratio_sensitivity(
             "topology_differs": False,
             "observable_spreads": {},
             "shifted_observables": [],
+            "unresolved_observables": [],
         }
 
-    pnames = sorted(path_reports.keys())
     if len(pnames) == 1:
-        verdict = "CONVERGED_DECLARED_RATIO" if declared_ratio_only else "CONVERGED_RIGID_LIKE"
+        p0 = pnames[0]
+        rep0 = path_reports[p0]
+        if declared_ratio_only:
+            verdict = "CONVERGED_DECLARED_RATIO"
+        elif isolated_single_contact and _single_path_is_isolated(rep0):
+            verdict = "CONVERGED_RIGID_LIKE"
+        else:
+            verdict = "RATIO_UNEXPLORED"
         return {
             "verdict": verdict,
             "rigid_like": verdict == "CONVERGED_RIGID_LIKE",
@@ -1156,18 +1453,17 @@ def audit_ratio_sensitivity(
             "topology_differs": False,
             "observable_spreads": {
                 obs: {
-                    "values": {pnames[0]: float(path_reports[pnames[0]]["observables"][obs])},
+                    "values": {p0: float(rep0["observables"][obs])},
                     "spread": 0.0,
-                    "tol": float(tol),
-                    "within_path_uncertainty": float(
-                        path_reports[pnames[0]]["numerical"]["u_num"][obs]
-                        + path_reports[pnames[0]]["stiffness"]["u_stiff"][obs]
-                    ),
+                    "tol": tol,
+                    "within_path_uncertainty": float(rep0["numerical"]["u_num"][obs] + rep0["stiffness"]["u_stiff"][obs]),
+                    "status": "SINGLE_PATH",
                     "significant_shift": False,
                 }
-                for obs, tol in observable_tols.items()
+                for obs, tol in checked_tols.items()
             },
             "shifted_observables": [],
+            "unresolved_observables": [],
         }
 
     sigs = {p: path_reports[p]["signature"] for p in pnames}
@@ -1175,33 +1471,72 @@ def audit_ratio_sensitivity(
 
     obs_spreads: dict[str, dict[str, Any]] = {}
     shifted_obs: list[str] = []
-    for obs, tol in observable_tols.items():
-        if tol <= 0.0 or not math.isfinite(tol):
-            raise ValueError(f"observable tolerance for {obs!r} must be finite and > 0")
-        vals = {p: _validate_finite(f"{p}.observables[{obs}]", path_reports[p]["observables"][obs]) for p in pnames}
+    unresolved_obs: list[str] = []
+
+    for obs, tol in checked_tols.items():
+        vals = {p: float(path_reports[p]["observables"][obs]) for p in pnames}
         u_each = {
             p: float(path_reports[p]["numerical"]["u_num"][obs] + path_reports[p]["stiffness"]["u_stiff"][obs])
             for p in pnames
         }
+        pair_results: list[dict[str, Any]] = []
+        any_shift = False
+        any_unresolved = False
+        for i in range(len(pnames)):
+            for j in range(i + 1, len(pnames)):
+                p1, p2 = pnames[i], pnames[j]
+                diff = abs(vals[p2] - vals[p1])
+                u_pair = u_each[p1] + u_each[p2]
+                lower = max(0.0, diff - u_pair)
+                upper = diff + u_pair
+                if lower > tol:
+                    p_status = "CONFIRMED_SHIFT"
+                    any_shift = True
+                elif upper <= tol:
+                    p_status = "AGREED_WITHIN_TOL"
+                else:
+                    p_status = "UNRESOLVED"
+                    any_unresolved = True
+                pair_results.append(
+                    {
+                        "pair": (p1, p2),
+                        "diff": diff,
+                        "u_pair": u_pair,
+                        "lower_bound": lower,
+                        "upper_bound": upper,
+                        "status": p_status,
+                    }
+                )
+
         p_min = min(pnames, key=lambda p: vals[p])
         p_max = max(pnames, key=lambda p: vals[p])
         spread = vals[p_max] - vals[p_min]
-        u_pair = u_each[p_min] + u_each[p_max]
-        sig_shift = bool(spread > tol and spread > u_pair)
+        u_minmax = u_each[p_min] + u_each[p_max]
+        if any_shift:
+            obs_status = "CONFIRMED_SHIFT"
+            shifted_obs.append(obs)
+        elif any_unresolved:
+            obs_status = "UNRESOLVED"
+            unresolved_obs.append(obs)
+        else:
+            obs_status = "AGREED_WITHIN_TOL"
+
         obs_spreads[obs] = {
             "values": vals,
             "min_path": p_min,
             "max_path": p_max,
             "spread": spread,
-            "tol": float(tol),
-            "within_path_uncertainty_pair": u_pair,
-            "significant_shift": sig_shift,
+            "tol": tol,
+            "within_path_uncertainty_pair": u_minmax,
+            "status": obs_status,
+            "significant_shift": any_shift,
+            "pair_results": pair_results,
         }
-        if sig_shift:
-            shifted_obs.append(obs)
 
     if topology_differs or shifted_obs:
         verdict = "CONVERGED_PATH_DEPENDENT"
+    elif unresolved_obs:
+        verdict = "INCONCLUSIVE_WITHIN_PATH_UNCERTAINTY"
     else:
         verdict = "CONVERGED_RIGID_LIKE"
 
@@ -1214,4 +1549,5 @@ def audit_ratio_sensitivity(
         "signatures_by_path": sigs,
         "observable_spreads": obs_spreads,
         "shifted_observables": shifted_obs,
+        "unresolved_observables": unresolved_obs,
     }

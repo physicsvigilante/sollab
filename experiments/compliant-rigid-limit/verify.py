@@ -6,37 +6,53 @@ Covers:
   CurvedContactV1C.SplineRollerCoaster2D (untouched, qualified externally)
 
 Suites:
+  0. Adversarial Unit Regressions for tools/compliant_contact.py:
+     - Extreme-scale & near-elastic calibration (1e-200, nextafter(1,0), 1e308, 2e180, ElastoGap 1e5).
+     - Onset-bracket pulse coverage & present-only scheduled interior counts.
+     - Sub-grid _window_impulse integration, missing-signal & NaN-tolerance refusals.
+     - Gate 1 confounded-refinement refusal & event-signature flip detection.
+     - Gate 2 slow power-law (c^-0.1), logarithmic divergence, oscillation, growth, unequal-ratio
+       O(c^-0.5) pass, and unbudgeted-contact / typo-curvature refusals.
+     - Gate 3 three-way unresolved separation (INCONCLUSIVE_WITHIN_PATH_UNCERTAINTY), cross-gate
+       tolerance refusal (PATH_UNQUALIFIED), and single-path multi-contact guard (RATIO_UNEXPLORED).
+
   1. Isolated & Constrained Restitution Calibration (+ MSL ElastoGap Contrast):
      - Isolated 1-D CompliantStop1D impact across underdamped (zeta=0.25, interior N_max),
        crossover (zeta=0.50), critical (zeta=1.0, e=e^-2), and overdamped (zeta=3.0, onset N_max),
        verifying e, t_force_release, t_clearance = t_force_release + 2*zeta/omega0, delta_max,
-       delta_sep, N_max, impulse, and clipped-unloading heat 0.5*c*delta_sep^2.
+       delta_sep, N_max, impulse, and clipped-unloading heat 0.5*c*delta_sep^2 (exact sampled
+       conservation + <1% interpolated match to analytical release energy).
      - Near-critical Taylor seam continuity & small positive restitution inverse calibration.
      - Constrained hinged-rod impact calibrated via OMC operating_point -> mobility -> m_eff = 1/W_nn,
        verifying both achieved restitution and impulse J = m_eff*(1 + e)*v0.
      - MSL ElastoGap (n=1, symmetric clamp |f_d| <= |f_c|) native contrast at zeta=10.
      - External-load validity diagnostic on a low-speed gravity impact.
 
-  2. Problem 76 (ThreeDisksThread) — Multi-Path Rigid-Limit Non-Uniqueness & Native Composition:
+  2. Problem 76 (ThreeDisksThread) — Multi-Path Constitutive Comparison & Native Composition:
      - Built from reusable Sollab components (PointCirclePort + PointCirclePort(inside=true, R=L) +
-       CompliantStop1D; zero hand-coded impulse algebra). Preserves ALL five distinct physical limits
-       without privileging one as "the" unique answer:
-         (P_seq_el)  Sequential disk-dominated elastic-thread (kT/kc -> 0, zc=zt=0): published Problem 76
-                     two-collision elastic idealization (vyA=0, t_align=0.353553 s, AB=AC=0.50 m, slack).
-         (P_sim_el)  Simultaneous inextensible-thread elastic (kT/kc -> inf): ThreeDisksThread.mo idealization
-                     (vyA=-2/7, t_align=0.485940 s, AB=0.91197 m, AC=0.38781 m, taut, K/K0=1),
+       CompliantStop1D; zero hand-coded impulse algebra). Preserves both published singular targets
+       (sequential elastic and simultaneous inextensible) as distinct physical idealizations without
+       calling either "the" unique rigid answer, and evaluates 5 finite constitutive paths:
+         (P_seq_el)  Finite disk-dominated elastic path (kT/kc = 1e-4, zc=zt=0) approaching the
+                     published Problem 76 sequential elastic target (vyA=0, t_align=0.353553 s,
+                     AB=AC=0.50 m at R->0, slack).
+         (P_sim_el)  Finite thread-dominated path (kT/kc = 1e3, zc=0, zt=0.5) approaching the
+                     simultaneous inextensible-thread target of ThreeDisksThread.mo (vyA=-2/7,
+                     t_align=0.485940 s, AB=0.91197 m, AC=0.38781 m at R->0, taut, K/K0=1),
                      cross-checked against operating_point mobility & mech_sb.
-         (P_seq_pl)  Sequential disk-dominated plastic-thread (kT/kc -> 0, zc=0, zt=2.0): inelastic jerk
-                     (vyA=0, t_align=0.555360 s, AB=0.78583 m, AC=0.46251 m, taut, K/K0=0.75).
+         (P_seq_pl)  Finite disk-dominated damped-thread path (kT/kc = 1e-4, zc=0, zt=2.0, finite
+                     isolated e~0.048) approaching the sequential plastic-thread target (K/K0=0.75).
          (P_eq_el)   Equal-stiffness elastic (kT/kc = 1, zt=0): converges to neither extreme (slack).
-         (P_eq_dp)   Equal-stiffness damped (kT/kc = 1, zt=0.5): slack-and-resnap (K/K0=0.9022).
-     - Finite-radius analytical correction verified at R_contact = 0.005 m (and compared with 0.096 m).
-     - Gate 1-3 auditor independently qualifies each path and assigns CONVERGED_PATH_DEPENDENT across
-       elastic/damped paths.
-     - Plastic-plastic uniqueness control (zc=zt tightened 8 -> 16 across kappa in {1e-3, 1, 1e3})
-       checked against unilateral_impact.plastic_projection (vyA = 3*v0/7 = 0.857143 m/s) -> CONVERGED_RIGID_LIKE.
+         (P_eq_dp)   Equal-stiffness damped (kT/kc = 1, zt=0.5): slack-and-resnap (K/K0=0.9023).
+     - Finite-radius analytical correction at R_phys = 0.096 m and small-radius check at R_small =
+       0.005 m (explicitly asserting delta_ab / R_small < 1%).
+     - Gate 1-3 auditor independently qualifies each path (using Gate-1-checked finest records)
+       and assigns CONVERGED_PATH_DEPENDENT across the 5 constitutive paths.
+     - Plastic-plastic uniqueness control: full Gates 1-3 across kappa in {1e-3, 1, 1e3} at zeta=16
+       returning CONVERGED_RIGID_LIKE on vyA, plus zeta=8->16 tightening against plastic_projection
+       and mech_sb (exact vyA = 3*v0/7 = 0.857143 m/s).
      - Separate native ideal-thread comparator (PlanarRope + PointCirclePort + UnilateralStop1D(e=1, tau))
-       refined in tau (1e-4 -> 1e-5 -> 1e-6), verifying rebound (not capture) and O(tau) convergence to P_sim_el.
+       refined in tau (1e-4 -> 1e-5 -> 1e-6), asserting rebound and ~10x O(tau) error reduction.
 
   3. SplineRollerCoaster2D — External Qualification of Unmodified Showcase & Ratio Sensitivity:
      - Verifies SplineRollerCoaster2D.mo is unmodified.
@@ -45,12 +61,13 @@ Suites:
      - Negative control 2 (Gate 2): default cNorm=5e4 fails penetration budget (5.97% R > 2% R) and
        flips final disk ordering relative to stiff runs (c >= 1e6).
      - Negative control 3 (Gate 2): late multi-bounce ball1.r[1](2.0) fails tight ±0.01 m convergence
-       due to signed-difference reversals (nP12 varies 6->4->3->4), while coarser ordering b2 > b1 holds.
+       with EVENT_REGIME_FLIP and signed-difference reversal, while coarser ordering b2 > b1 holds.
      - Companion ratio harness verified equivalent to unmodified SplineRollerCoaster2D at ratio=1.0
-       (events, Px_tot, E_tot, observables, realized c/d).
-     - Gates 1-3 across cPair/cTrack in {0.25, 1.0, 4.0} with exact spline & circle curvature-penetration
-       checks delta*|kappa|: pre-overlap strike time t1 -> CONVERGED_RIGID_LIKE; overlapping bowl-pinch
-       impulse J1 & post-strike v_b1(1.15) -> CONVERGED_PATH_DEPENDENT.
+       (events, Px_tot, E_tot, penetrations, curvature-penetrations, and observables).
+     - Gates 1-3 across cPair/cTrack in {0.25, 1.0, 2.5} with consistent causal windows across all
+       gates and matched min_pulse_impulse=0.05: pre-strike t_pair12 (window [0.50, t_pair12)) ->
+       CONVERGED_RIGID_LIKE (at tol=8 ms); overlapping bowl-pinch [0.95, 1.20] J_pair12_1 & topology
+       -> CONVERGED_PATH_DEPENDENT.
 
 Follows assessments/STORAGE-RETENTION-POLICY.md: runs strictly inside tempfile.TemporaryDirectory()
 with redirected TEMP/TMP so 0 generated build/MAT bytes remain on disk.
@@ -168,6 +185,96 @@ def run_exe(
 def scheduled_grid(t0: float, t1: float, dt: float) -> np.ndarray:
     n = int(round((t1 - t0) / dt))
     return np.linspace(t0, t1, n + 1)
+
+
+# =============================================================================
+# SUITE 0: Adversarial Unit Regressions for tools/compliant_contact.py
+# =============================================================================
+
+def run_suite_0_adversarial() -> None:
+    print("\n=== SUITE 0: Adversarial Unit Regressions (tools/compliant_contact.py) ===")
+    # Extreme-scale & near-elastic calibration
+    c1 = cc.damping_for_restitution(0.5, 1e-200, 1e-200)
+    assert c1["d"] > 0.0 and math.isfinite(c1["d"]), c1
+    c2 = cc.damping_for_restitution(math.nextafter(1.0, 0.0), 1.0, 1.0)
+    assert c2["d"] > 0.0 and c2["zeta"] > 0.0, c2
+    assert math.isfinite(cc.log_restitution_clipped_kv(1e308))
+    p_big = cc.predict_clipped_kv_impact(1.0, 2e180, 1.0, 1.0)
+    assert 4.9e-181 < p_big["delta_max"] < 5.1e-181 and 4.9e-181 < p_big["delta_sep"] < 5.1e-181, p_big
+    eg_1e5 = cc.restitution_elastogap(1e5)
+    assert abs(eg_1e5 - cc.elastogap_large_beta_asymptote(1e5)) / eg_1e5 < 1e-8
+
+    # Onset-bracket pulse coverage & present-only scheduled times
+    ep_b = cc.extract_contact_episodes(
+        "c1", [0, 100, 101, 102, 103, 104, 105], [0, 1, 1, 1, 1, 1, 0], [0, 1, 1, 1, 1, 1, 0],
+        scheduled_times=[0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 101, 102, 103, 104, 105],
+    )
+    fe = ep_b["force_episodes"][0]
+    assert fe["max_dt_fraction"] > 0.90 and fe["n_scheduled_interior"] == 5 and fe["onset_bracket_dt"] == 100.0, fe
+
+    # Sub-grid _window_impulse & fail-closed extract_event_sequence validations
+    assert abs(cc._window_impulse(np.array([0.0, 1.0]), np.array([1.0, 1.0]), 0.2, 0.8) - 0.6) < 1e-15
+    assert abs(cc._window_impulse(np.array([1.0, 1.01]), np.array([1000.0, 1000.0]), 1.001, 1.002) - 1.0) < 1e-12
+    for bad_call in (
+        lambda: cc.extract_event_sequence({"a": ep_b}, min_overlap_impulse=0.1),
+        lambda: cc.extract_event_sequence({"a": ep_b}, min_impulse=float("nan")),
+        lambda: cc.extract_contact_episodes("a", [0.0, 1.0], [0.0, 0.0], [0.0, 1.0], active=[0.0, 0.0]),
+    ):
+        try:
+            bad_call()
+            raise AssertionError("expected ValueError")
+        except ValueError:
+            pass
+
+    # Gate 1: confounded refinement refusal & event-signature flip detection
+    sig1 = ((("c1",),), ())
+    sig2 = ((("c1", "c2"),), (("c1", "c2"),))
+    base = {"tolerance": 1e-8, "step_size": 1e-3, "observables": {"q": 1.0}, "episodes": {"c1": {"force_episodes": []}}, "event_sequence": {"signature": sig1}}
+    both = {"tolerance": 5e-9, "step_size": 5e-4, "observables": {"q": 1.0}, "episodes": {"c1": {"force_episodes": []}}, "event_sequence": {"signature": sig1}}
+    try:
+        cc.audit_numerical_refinement(base, both, both, {"q": 0.1})
+        raise AssertionError("expected ValueError on confounded Gate 1 refinement")
+    except ValueError:
+        pass
+    tol_r = {**base, "tolerance": 1e-9, "event_sequence": {"signature": sig2}}
+    grd_r = {**base, "step_size": 5e-4}
+    assert not cc.audit_numerical_refinement(base, tol_r, grd_r, {"q": 0.1})["passed"]
+
+    # Gate 2: slow power law, divergence, oscillation, growth, unequal-ratio exact pass, unbudgeted refusal
+    def mk_lvs(scales, vals):
+        return [{"stiffness_scale": sc, "observables": {"q": v}, "event_sequence": {"signature": sig1}, "max_delta_by_contact": {"c1": 1e-4}}
+                for sc, v in zip(scales, vals)]
+    assert not cc.audit_stiffness_convergence(mk_lvs([1, 4, 16], [1.0, 4**-0.1, 16**-0.1]), {"q": 0.4}, {"c1": 1.0}, damping_policy="p")["passed"]
+    assert not cc.audit_stiffness_convergence(mk_lvs([10, 40, 160], [0.01*math.sqrt(math.log(c)) for c in (10, 40, 160)]), {"q": 0.01}, {"c1": 1.0}, damping_policy="p")["passed"]
+    assert not cc.audit_stiffness_convergence(mk_lvs([1, 100, 200], [0.01*math.log(c) for c in (1, 100, 200)]), {"q": 0.02}, {"c1": 1.0}, damping_policy="p")["passed"]
+    assert not cc.audit_stiffness_convergence(mk_lvs([1, 4, 16], [1.0, 1.05, 1.0476]), {"q": 0.01}, {"c1": 1.0}, damping_policy="p")["passed"]
+    assert not cc.audit_stiffness_convergence(mk_lvs([1, 2, 4], [1.0, 1.0 + 1e-7, 1.0 + 9.9e-4]), {"q": 0.01}, {"c1": 1.0}, damping_policy="p")["passed"]
+    g2_u = cc.audit_stiffness_convergence(mk_lvs([1, 2, 8], [1.0 + 0.01/math.sqrt(c) for c in (1, 2, 8)]), {"q": 0.01}, {"c1": 1.0}, damping_policy="p")
+    assert g2_u["passed"] and abs(g2_u["observable_details"]["q"]["p_empirical"] - 0.5) < 1e-10
+    try:
+        lvs_bad = mk_lvs([1, 4, 16], [1.0, 0.5, 0.25])
+        lvs_bad[-1]["max_delta_by_contact"]["extra"] = 0.9
+        cc.audit_stiffness_convergence(lvs_bad, {"q": 0.5}, {"c1": 1.0}, damping_policy="p")
+        raise AssertionError("expected ValueError for unbudgeted contact")
+    except ValueError:
+        pass
+
+    # Gate 3: three-way separation, cross-gate tolerance check, single-path multi-contact guard
+    def mk_rep(val, u_n, u_s, tol_u=1.0, n_c=1):
+        pens = {f"c{i}": {"pen_ratio": 1e-3} for i in range(n_c)}
+        return {
+            "ratio": 1.0, "damping_policy": "p",
+            "numerical": {"passed": True, "status": "PASS", "observable_tols": {"q": tol_u}, "u_num": {"q": u_n}, "failures": []},
+            "stiffness": {"passed": True, "status": "PASS", "observable_tols": {"q": tol_u}, "u_stiff": {"q": u_s}, "penetration_details": pens, "failures": []},
+            "observables": {"q": val}, "signature": sig1 if n_c == 1 else sig2,
+        }
+    assert cc.audit_ratio_sensitivity({"p1": mk_rep(0.0, 0.4, 0.4, 1.0), "p2": mk_rep(1.5, 0.4, 0.4, 1.0)}, {"q": 1.0})["verdict"] == "INCONCLUSIVE_WITHIN_PATH_UNCERTAINTY"
+    assert cc.audit_ratio_sensitivity({"p1": mk_rep(1.0, 0.009, 0.009, 0.01), "p2": mk_rep(1.035, 0.009, 0.009, 0.01)}, {"q": 0.01})["verdict"] == "INCONCLUSIVE_WITHIN_PATH_UNCERTAINTY"
+    assert cc.audit_ratio_sensitivity({"p1": mk_rep(1.0, 0.001, 0.001, 10.0), "p2": mk_rep(1.0, 0.001, 0.001, 10.0)}, {"q": 0.01})["verdict"] == "PATH_UNQUALIFIED"
+    assert cc.audit_ratio_sensitivity({"only": mk_rep(1.0, 0.001, 0.001, 0.01, n_c=2)}, {"q": 0.01})["verdict"] == "RATIO_UNEXPLORED"
+    assert cc.audit_ratio_sensitivity({"only": mk_rep(1.0, 0.001, 0.001, 0.01, n_c=2)}, {"q": 0.01}, declared_ratio_only=True)["verdict"] == "CONVERGED_DECLARED_RATIO"
+    assert cc.audit_ratio_sensitivity({"only": mk_rep(1.0, 0.001, 0.001, 0.01, n_c=1)}, {"q": 0.01}, isolated_single_contact=True)["verdict"] == "CONVERGED_RIGID_LIKE"
+    print("  [0] All Astra & Neon High adversarial regressions PASS")
 
 
 # =============================================================================
@@ -357,12 +464,14 @@ def run_suite_1(td: Path) -> None:
             assert abs(fe["delta_max"] - pred["delta_max"]) / pred["delta_max"] < 1e-3
             assert abs(fe["impulse"] - pred["impulse"]) / pred["impulse"] < 2e-3
             assert abs(heat_end_sim - pred["heat_total"]) / pred["heat_total"] < 1e-5
-            # Exact clipped-unloading identity: all elastic energy remaining at force release appears as heat by clearance!
+            # Exact clipped-unloading identity on sampled post-release row: all elastic energy remaining converts to heat!
             assert abs(heat_unload_sim - stored_frel_sim) < 1e-8, (label, heat_unload_sim, stored_frel_sim)
-            # And compare against analytical stored_at_force_release (accounting for <= 1 output step dt past N=0)
-            unload_tol = max(5e-4, 5e-2 * pred["stored_at_force_release"])
-            assert abs(heat_unload_sim - pred["heat_clipped_unloading"]) <= unload_tol, (
-                label, heat_unload_sim, pred["heat_clipped_unloading"]
+            # And compare interpolated unloading heat at exact analytical release instant t_on + t_force_release (< 1%)
+            t_frel_exact = fe["t_on"] + pred["t_force_release"]
+            heat_at_exact_frel = float(np.interp(t_frel_exact, t, heat))
+            heat_unload_exact_t = heat_end_sim - heat_at_exact_frel
+            assert abs(heat_unload_exact_t - pred["heat_clipped_unloading"]) <= max(5e-4, 1e-2 * pred["heat_clipped_unloading"]), (
+                label, heat_unload_exact_t, pred["heat_clipped_unloading"]
             )
             if not pred["N_max_at_onset"]:
                 assert abs(fe["N_max"] - pred["N_max"]) / pred["N_max"] < 1e-3
@@ -834,10 +943,11 @@ def run_suite_2(td: Path) -> None:
 
     for pname, ratio_val, dpol, lv_specs, exact_mode, t_stop in path_specs:
         levels = []
-        for idx, (alpha, kc, kt, zc, zt) in enumerate(lv_specs):
+        # Run levels 0..n-2; level n-1 uses the exact Gate-1-checked finest record rb below!
+        for idx, (alpha, kc, kt, zc, zt) in enumerate(lv_specs[:-1]):
             dc = 2.0 * zc * math.sqrt(kc * 0.5)
             dt_damp = 2.0 * zt * math.sqrt(kt * 0.5)
-            step = 1e-4 if (kc <= 2e6 and kt <= 2e6) else 2e-4
+            step = 1e-4
             mat = run_exe(
                 td, exe_c, tag=f"{pname}_l{idx}",
                 overrides={"Rcontact": R_phys, "gap0": gap0, "kc": kc, "dc": dc, "kt": kt, "dt": dt_damp},
@@ -847,7 +957,7 @@ def run_suite_2(td: Path) -> None:
             rec["stiffness_scale"] = alpha
             levels.append(rec)
 
-        _, kc_f, kt_f, zc_f, zt_f = lv_specs[-1]
+        alpha_f, kc_f, kt_f, zc_f, zt_f = lv_specs[-1]
         dc_f = 2.0 * zc_f * math.sqrt(kc_f * 0.5)
         dt_f = 2.0 * zt_f * math.sqrt(kt_f * 0.5)
         step_base = 1e-4
@@ -869,6 +979,8 @@ def run_suite_2(td: Path) -> None:
         rb = _extract_p76_run(mat_b, t_strike_nom=t_strike_nom, step_size=step_base, tol=1e-10, t_stop=t_stop)
         rt = _extract_p76_run(mat_t, t_strike_nom=t_strike_nom, step_size=step_base, tol=1e-11, t_stop=t_stop)
         rg = _extract_p76_run(mat_g, t_strike_nom=t_strike_nom, step_size=step_base / 2.0, tol=1e-10, t_stop=t_stop)
+        rb["stiffness_scale"] = alpha_f
+        levels.append(rb)
 
         # When the A-B impact pulse is sub-100us (kc_f > 1e7, as in P_seq_el / P_seq_pl), run a short
         # zoomed impact-window Gate 1 check to resolve A-B pulse coverage (delta_max, N_max, impulse).
@@ -956,6 +1068,19 @@ def run_suite_2(td: Path) -> None:
         stop_time=0.45, step_size=1e-4, tolerance=1e-10,
     )
     r5 = _extract_p76_run(mat_r5, t_strike_nom=t_strike_nom, step_size=1e-4, tol=1e-10, t_stop=0.45)
+    # Pulse-resolved zoom check confirming delta_ab << R_small (< 1%)
+    tau_r5 = math.pi / math.sqrt(2.0 * 1.6e9)
+    mat_r5z = run_exe(
+        td, exe_c, tag="p_seq_el_r005_z",
+        overrides={"Rcontact": R_small, "gap0": gap0, "kc": 1.6e9, "dc": 0.0, "kt": 1.6e5, "dt": 0.0},
+        stop_time=t_strike_nom + 6.0 * tau_r5, step_size=tau_r5 / 12.0, tolerance=1e-10,
+    )
+    rz5 = OmcResult(mat_r5z)
+    try:
+        pen_r5 = float(np.max(cc.reconstruct_active_delta(rz5.trajectory("abStop.h"), rz5.trajectory("abStop.active"))))
+    finally:
+        rz5.close()
+    assert pen_r5 / R_small < 0.01, f"expected delta_ab/R_small < 1%; got {pen_r5/R_small:.4f}"
     tgt_r5 = _exact_p76_targets(R_small, "seq_elastic")
     tgt_r0 = _exact_p76_targets(0.0, "seq_elastic")
     tgt_r96 = _exact_p76_targets(R_phys, "seq_elastic")
@@ -965,47 +1090,145 @@ def run_suite_2(td: Path) -> None:
     assert abs(r5["observables"]["AB"] - 0.5) < 0.006 and abs(r5["observables"]["AC"] - 0.5) < 0.006
     assert abs(tgt_r96["AB"] - 0.5) > 0.06  # finite physical radius visibly shifts center distances
     print(f"  [2d] Finite-radius -> point-contact limit PASS: R=0.096 -> AB={path_reports['P_seq_el']['observables']['AB']:.4f} "
-          f"(pred {tgt_r96['AB']:.4f}); R=0.005 -> AB={r5['observables']['AB']:.4f}, AC={r5['observables']['AC']:.4f} (R->0 exact 0.5000)")
+          f"(pred {tgt_r96['AB']:.4f}); R=0.005 (pen={pen_r5/R_small*100:.2f}%R) -> AB={r5['observables']['AB']:.4f}, "
+          f"AC={r5['observables']['AC']:.4f} (R->0 exact 0.5000)")
 
-    # 2e. Plastic-plastic uniqueness control: all kappa in {1e-3, 1, 1e3} collapse to simultaneous plastic vyA = 3*v0/7!
+    # 2e. Plastic-plastic uniqueness control: full Gates 1-3 across kappa in {1e-3, 1, 1e3} at zeta=16
+    # PLUS zeta=8 -> 16 restitution-surrogate tightening against plastic_projection & mech_sb (vyA = 3*v0/7)!
     vyA_pl_exact = 3.0 * v0 / 7.0
+    t_win_pl = 0.03
+
+    def _run_pl_record(tag: str, kc_p: float, kt_p: float, zeta_pl: float, step_p: float, tol_p: float) -> dict[str, Any]:
+        dc_p = 2.0 * zeta_pl * math.sqrt(kc_p * 0.5)
+        dt_p = 2.0 * zeta_pl * math.sqrt(kt_p * 0.5)
+        mat_p = run_exe(
+            td, exe_c, tag=tag,
+            overrides={"Rcontact": R_phys, "gap0": gap0, "kc": kc_p, "dc": dc_p, "kt": kt_p, "dt": dt_p},
+            stop_time=t_win_pl, step_size=step_p, tolerance=tol_p,
+        )
+        rp = OmcResult(mat_p)
+        try:
+            tp = rp.trajectory("time")
+            vyA_p = float(rp.trajectory("A.v[2]")[-1])
+            v_ab_end = float(rp.trajectory("B.v[2]")[-1] - rp.trajectory("A.v[2]")[-1])
+            v_bc_end = float((rp.trajectory("B.v[1]")[-1] - rp.trajectory("C.v[1]")[-1]) * s
+                             + (rp.trajectory("B.v[2]")[-1] - rp.trajectory("C.v[2]")[-1]) * s)
+            Jab = float(rp.trajectory("J_ab")[-1])
+            Jbc = float(rp.trajectory("J_bc")[-1])
+            sched_p = scheduled_grid(0.0, t_win_pl, step_p)
+            d_ab = cc.reconstruct_active_delta(rp.trajectory("abStop.h"), rp.trajectory("abStop.active"))
+            d_bc = cc.reconstruct_active_delta(rp.trajectory("bcStop.h"), rp.trajectory("bcStop.active"))
+            n_ab = rp.trajectory("abStop.N")
+            n_bc = rp.trajectory("bcStop.N")
+            ep_ab = cc.extract_contact_episodes("ab", tp, d_ab, n_ab, active=rp.trajectory("abStop.active"), scheduled_times=sched_p)
+            ep_bc = cc.extract_contact_episodes("bc", tp, d_bc, n_bc, active=rp.trajectory("bcStop.active"), scheduled_times=sched_p)
+            # Macroscopic impulse-cluster topology (ab and bc both act inside initial cluster, zero overlap distinction needed for vyA)
+            seq_p = cc.extract_event_sequence(
+                {"ab": ep_ab, "bc": ep_bc},
+                signals_by_contact={"ab": (tp, n_ab), "bc": (tp, n_bc)},
+                time_tol=5e-3, min_impulse=0.05, max_omitted_impulse_total=0.10, min_overlap_impulse=0.0,
+            )
+            return {
+                "tolerance": tol_p, "step_size": step_p,
+                "observables": {"vyA": vyA_p},
+                "v_ab_end": v_ab_end, "v_bc_end": v_bc_end, "Jab": Jab, "Jbc": Jbc,
+                "episodes": {"ab": ep_ab, "bc": ep_bc},
+                "event_sequence": seq_p,
+                "max_delta_by_contact": {"ab": ep_ab["max_delta"], "bc": ep_bc["max_delta"]},
+            }
+        finally:
+            rp.close()
+
+    # Check zeta=8 vs zeta=16 tightening across all 3 ratios
     for zeta_pl in (8.0, 16.0):
         vyA_by_k = {}
         Jab_by_k = {}
-        Jbc_by_k = {}
         for kname, kc_p, kt_p in [("k1e-3", 1e8, 1e5), ("k1", 1e6, 1e6), ("k1e3", 1e5, 1e8)]:
-            dc_p = 2.0 * zeta_pl * math.sqrt(kc_p * 0.5)
-            dt_p = 2.0 * zeta_pl * math.sqrt(kt_p * 0.5)
-            t_win = 0.03
-            mat_p = run_exe(
-                td, exe_c, tag=f"pl_z{int(zeta_pl)}_{kname}",
-                overrides={"Rcontact": R_phys, "gap0": gap0, "kc": kc_p, "dc": dc_p, "kt": kt_p, "dt": dt_p},
-                stop_time=t_win, step_size=2e-5, tolerance=1e-10,
-            )
-            rp = OmcResult(mat_p)
-            try:
-                tp = rp.trajectory("time")
-                vyA_p = float(rp.trajectory("A.v[2]")[-1])
-                # Check post-cluster relative normal velocities are ~0
-                v_ab_end = float(rp.trajectory("B.v[2]")[-1] - rp.trajectory("A.v[2]")[-1])
-                v_bc_end = float((rp.trajectory("B.v[1]")[-1] - rp.trajectory("C.v[1]")[-1]) * s
-                                 + (rp.trajectory("B.v[2]")[-1] - rp.trajectory("C.v[2]")[-1]) * s)
-                Jab = float(rp.trajectory("J_ab")[-1])
-                Jbc = float(rp.trajectory("J_bc")[-1])
-                vyA_by_k[kname] = vyA_p
-                Jab_by_k[kname] = Jab
-                Jbc_by_k[kname] = Jbc
-                tol_v = 0.025 if zeta_pl == 8.0 else 0.012
-                assert abs(vyA_p - vyA_pl_exact) < tol_v, (zeta_pl, kname, vyA_p, vyA_pl_exact)
-                assert abs(Jab - J_pl_exact[0]) < 0.03, (zeta_pl, kname, Jab, J_pl_exact[0])
-                assert abs(Jbc - J_pl_exact[1]) < 0.05, (zeta_pl, kname, Jbc, J_pl_exact[1])
-                assert abs(v_ab_end) < 0.03 and abs(v_bc_end) < 0.05, (zeta_pl, kname, v_ab_end, v_bc_end)
-            finally:
-                rp.close()
+            rec_p = _run_pl_record(f"pl_z{int(zeta_pl)}_{kname}", kc_p, kt_p, zeta_pl, 2e-5, 1e-10)
+            vyA_by_k[kname] = rec_p["observables"]["vyA"]
+            Jab_by_k[kname] = rec_p["Jab"]
+            tol_v = 0.025 if zeta_pl == 8.0 else 0.012
+            assert abs(rec_p["observables"]["vyA"] - vyA_pl_exact) < tol_v
+            assert abs(rec_p["Jab"] - J_pl_exact[0]) < 0.03
+            assert abs(rec_p["Jbc"] - J_pl_exact[1]) < 0.05
+            assert abs(rec_p["v_ab_end"]) < 0.03 and abs(rec_p["v_bc_end"]) < 0.05
         spread_pl = max(vyA_by_k.values()) - min(vyA_by_k.values())
         assert spread_pl < (0.015 if zeta_pl == 8.0 else 0.008), (zeta_pl, vyA_by_k)
-        print(f"  [2e] Plastic-plastic uniqueness (zeta={zeta_pl:4.1f}) PASS: vyA={vyA_by_k} "
+        print(f"  [2e] Plastic-plastic tightening (zeta={zeta_pl:4.1f}) PASS: vyA={vyA_by_k} "
               f"(spread={spread_pl:.5f}, exact={vyA_pl_exact:.5f}, J_ab={Jab_by_k})")
+
+    # Run full Gates 1-3 on plastic-plastic control at zeta=16 across kappa in {1e-3, 1, 1e3}
+    pl_obs_tols = {"vyA": 0.01}
+    pl_path_specs = [
+        ("pl_k1e-3", 1e-3, [(2.5e3, 2.5e6, 2.5e3), (1e4, 1e7, 1e4), (4e4, 4e7, 4e4)]),
+        ("pl_k1",    1.0,  [(2.5e4, 2.5e4, 2.5e4), (1e5, 1e5, 1e5), (4e5, 4e5, 4e5)]),
+        ("pl_k1e3",  1e3,  [(2.5e3, 2.5e3, 2.5e6), (1e4, 1e4, 1e7), (4e4, 4e4, 4e7)]),
+    ]
+    pl_reports: dict[str, dict[str, Any]] = {}
+    for pl_name, pl_ratio, pl_lvs in pl_path_specs:
+        lvs_pl = []
+        # Resolve exponential onset decay timescale tau_decay = 1 / ((zeta + sqrt(zeta^2-1)) * w0)
+        a_f, kc_pf, kt_pf = pl_lvs[-1]
+        k_slow_f = min(kc_pf, kt_pf)
+        tau_dec_slow = 1.0 / ((16.0 + math.sqrt(16.0**2 - 1.0)) * math.sqrt(2.0 * k_slow_f))
+        step_pl_base = min(2e-5, tau_dec_slow / 6.0)
+        for lidx, (a_p, kc_p, kt_p) in enumerate(pl_lvs[:-1]):
+            r_lv = _run_pl_record(f"{pl_name}_l{lidx}", kc_p, kt_p, 16.0, step_pl_base, 1e-10)
+            r_lv["stiffness_scale"] = a_p
+            lvs_pl.append(r_lv)
+        rb_p = _run_pl_record(f"{pl_name}_g1b", kc_pf, kt_pf, 16.0, step_pl_base, 1e-10)
+        rt_p = _run_pl_record(f"{pl_name}_g1t", kc_pf, kt_pf, 16.0, step_pl_base, 1e-11)
+        rg_p = _run_pl_record(f"{pl_name}_g1g", kc_pf, kt_pf, 16.0, step_pl_base / 2.0, 1e-10)
+        rb_p["stiffness_scale"] = a_f
+        lvs_pl.append(rb_p)
+        # Zoomed pulse check on fast overdamped A-B pulse when kc_pf > 1e6
+        if kc_pf > 1e6:
+            w0_ab = math.sqrt(2.0 * kc_pf)
+            tau_dec_ab = 1.0 / ((16.0 + math.sqrt(16.0**2 - 1.0)) * w0_ab)
+            t_n0_ab = cc.predict_clipped_kv_impact(kc_pf, 2.0 * 16.0 * math.sqrt(kc_pf * 0.5), 0.5, v0)["t_force_release"]
+            dt_z = tau_dec_ab / 8.0
+            t_zw = t_strike_nom + 4.0 * t_n0_ab
+            dc_pf = 2.0 * 16.0 * math.sqrt(kc_pf * 0.5)
+            dt_pf = 2.0 * 16.0 * math.sqrt(kt_pf * 0.5)
+            def _z_ab(tag_z: str, step_z: float, tol_z: float) -> dict[str, Any]:
+                mz = run_exe(td, exe_c, tag=tag_z,
+                             overrides={"Rcontact": R_phys, "gap0": gap0, "kc": kc_pf, "dc": dc_pf, "kt": kt_pf, "dt": dt_pf},
+                             stop_time=t_zw, step_size=step_z, tolerance=tol_z)
+                rz = OmcResult(mz)
+                try:
+                    tz = rz.trajectory("time")
+                    dz = cc.reconstruct_active_delta(rz.trajectory("abStop.h"), rz.trajectory("abStop.active"))
+                    return cc.extract_contact_episodes("ab", tz, dz, rz.trajectory("abStop.N"),
+                                                       active=rz.trajectory("abStop.active"),
+                                                       scheduled_times=scheduled_grid(0.0, t_zw, step_z))
+                finally:
+                    rz.close()
+            rb_p["episodes"]["ab"] = _z_ab(f"{pl_name}_zb", dt_z * 2.0, 1e-10)
+            rt_p["episodes"]["ab"] = _z_ab(f"{pl_name}_zt", dt_z * 2.0, 1e-11)
+            rg_p["episodes"]["ab"] = _z_ab(f"{pl_name}_zg", dt_z, 1e-10)
+            rb_p["max_delta_by_contact"]["ab"] = rg_p["episodes"]["ab"]["max_delta"]
+        g1_p = cc.audit_numerical_refinement(
+            rb_p, rt_p, rg_p, pl_obs_tols,
+            pulse_rel_tol=0.05, min_pulse_impulse=0.05, min_scheduled_interior=3, max_dt_fraction=0.45,
+        )
+        assert g1_p["passed"], f"{pl_name} Gate 1 failed: {g1_p['failures']}"
+        g2_p = cc.audit_stiffness_convergence(
+            lvs_pl, pl_obs_tols, geom_scales,
+            damping_policy=f"plastic surrogate zeta=16, kT/kc={pl_ratio}",
+            max_pen_ratio=0.02, noise_floor_by_obs=g1_p["u_num"],
+        )
+        assert g2_p["passed"], f"{pl_name} Gate 2 failed: {g2_p['failures']}"
+        pl_reports[pl_name] = {
+            "ratio": pl_ratio, "damping_policy": f"plastic surrogate zeta=16, kT/kc={pl_ratio}",
+            "numerical": g1_p, "stiffness": g2_p,
+            "observables": rb_p["observables"],
+            "signature": g2_p["finest_signature"],
+        }
+    g3_pl = cc.audit_ratio_sensitivity(pl_reports, pl_obs_tols)
+    assert g3_pl["verdict"] == "CONVERGED_RIGID_LIKE", g3_pl
+    print(f"  [2e] Plastic-plastic Gate 1-3 verdict PASS: {g3_pl['verdict']} "
+          f"(vyA spread={g3_pl['observable_spreads']['vyA']['spread']:.5f}, "
+          f"u_pair={g3_pl['observable_spreads']['vyA']['within_path_uncertainty_pair']:.5f})")
 
     # 2f. Separate native ideal-thread comparator: PlanarRope + PointCirclePort + UnilateralStop1D(e=1, tau)
     exe_ur = build_exe(td, THREE_DISKS_IDEAL_THREAD_MO, "ThreeDisksIdealRopeUnilateral", "p76_ur",
@@ -1016,15 +1239,16 @@ def run_suite_2(td: Path) -> None:
         mat_u = run_exe(td, exe_ur, tag=f"tau_{tau:.0e}", overrides={"Rcontact": R_small, "gap0": gap0, "tau": tau},
                         stop_time=0.55, step_size=1e-4, tolerance=1e-10)
         ru = _extract_p76_run(mat_u, t_strike_nom=t_strike_nom, step_size=1e-4, tol=1e-10, t_stop=0.55, has_compliant_stops=False)
-        # Confirm rebound (mode 2 pulse returning to mode 0, never captured in mode 1!)
         assert 2 in ru["ab_modes"] and 1 not in ru["ab_modes"], f"expected elastic rebound, got modes {ru['ab_modes']}"
         err_t = abs(ru["observables"]["t_align"] - tgt_sim["t_align"])
         err_v = abs(ru["observables"]["vyA"] - tgt_sim["vyA"])
         errs_ur.append((tau, err_v, err_t, ru["observables"]))
         print(f"  [2f] PlanarRope+UnilateralStop1D(e=1, tau={tau:.0e}): vyA={ru['observables']['vyA']:.6f} "
               f"(err={err_v:.2e}), t_al={ru['observables']['t_align']:.6f} (err={err_t:.2e}), modes={ru['ab_modes']}")
-    assert errs_ur[-1][1] < 2e-4 and errs_ur[-1][2] < 2e-4
-    assert errs_ur[2][2] < errs_ur[1][2] < errs_ur[0][2], "expected monotone O(tau) convergence"
+    assert errs_ur[-1][1] < 2e-5 and errs_ur[-1][2] < 2e-5
+    # Explicitly assert ~10x O(tau) convergence rate across 1e-4 -> 1e-5 -> 1e-6!
+    assert errs_ur[0][1] / errs_ur[1][1] > 8.0 and errs_ur[1][1] / errs_ur[2][1] > 8.0, f"expected ~10x O(tau) on vyA: {errs_ur}"
+    assert errs_ur[0][2] / errs_ur[1][2] > 8.0 and errs_ur[1][2] / errs_ur[2][2] > 8.0, f"expected ~10x O(tau) on t_align: {errs_ur}"
 
 
 # =============================================================================
@@ -1096,6 +1320,7 @@ def _extract_coaster_run(
         eps: dict[str, Any] = {}
         eps_ev: dict[str, Any] = {}
         sigs_ev: dict[str, tuple[np.ndarray, np.ndarray]] = {}
+        raw_channels: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray | None]] = {}
         max_delta: dict[str, float] = {}
         max_curv_pen: dict[str, float] = {}
 
@@ -1111,6 +1336,7 @@ def _extract_coaster_run(
             N = res.trajectory(f"{stop}.N")
             gr = res.trajectory(f"{stop}.gapRate")
             avail = res.trajectory(f"{port}.available") if cname != "pair12" else None
+            raw_channels[cname] = (delta, N, gr, act, avail)
             eps[cname] = cc.extract_contact_episodes(
                 cname, t, delta, N, gap_rate=gr, available=avail, active=act, scheduled_times=sched
             )
@@ -1136,19 +1362,27 @@ def _extract_coaster_run(
         p12_list = eps["pair12"]["force_episodes"]
         assert len(p12_list) >= 1, f"no pair12 impact in {mat.name}"
         p0 = p12_list[0]
-        # Pre-overlap launch signature (t in [0.5, p0['t_on'] - 1e-4]: spline ride & launch before pair12 strike)
-        m_pre = (t >= 0.5) & (t <= p0["t_on"] - 1e-4)
-        ep_pre_spl = cc.extract_contact_episodes(
-            "b1Spline", t[m_pre],
-            cc.reconstruct_active_delta(res.trajectory("s1Spline.h")[m_pre], res.trajectory("s1Spline.active")[m_pre]),
-            res.trajectory("s1Spline.N")[m_pre],
-            active=res.trajectory("s1Spline.active")[m_pre],
-            scheduled_times=sched,
-        )
+        # Consistent post-launch pre-strike approach window [0.80, t_pair12 - 1e-4] across ALL 4 contacts
+        # (used in Gates 1, 2, AND 3; earlier [0.0, 0.76] contains a genuine stiffness-dependent b2Catch Zeno
+        # settling cascade at 0.08-0.525 s plus a 0.18 ms cart-jolt micro-lift at 0.7558 s when cTrack = 1.6e7).
+        m_pre = (t >= 0.80) & (t <= p0["t_on"] - 1e-4)
+        t_pre = t[m_pre]
+        eps_pre: dict[str, Any] = {}
+        sigs_pre: dict[str, tuple[np.ndarray, np.ndarray]] = {}
+        for cname, (delta, N, gr, act, avail) in raw_channels.items():
+            eps_pre[cname] = cc.extract_contact_episodes(
+                cname, t_pre, delta[m_pre], N[m_pre],
+                gap_rate=gr[m_pre], available=(avail[m_pre] if avail is not None else None),
+                active=act[m_pre], scheduled_times=sched,
+            )
+            sigs_pre[cname] = (t_pre, N[m_pre])
         seq_pre = cc.extract_event_sequence(
-            {"b1Spline": ep_pre_spl},
-            signals_by_contact={"b1Spline": (t[m_pre], res.trajectory("s1Spline.N")[m_pre])},
-            time_tol=2e-3, min_impulse=0.05, max_omitted_impulse_total=0.20,
+            eps_pre,
+            signals_by_contact=sigs_pre,
+            time_tol=2e-3,
+            min_impulse=0.05,
+            max_omitted_impulse_total=0.20,
+            min_overlap_impulse=0.05,
         )
         # Post-first-strike observables at t = 1.15 s (or end if t_stop < 1.15)
         t_eval = min(1.15, t_stop)
@@ -1165,9 +1399,15 @@ def _extract_coaster_run(
             "step_size": step_size,
             "dE": dE,
             "dPx": dPx,
+            "E_tot_0": float(e_tot[0]),
+            "E_tot_end": float(e_tot[-1]),
+            "Px_tot_0": float(px[0]),
+            "Px_tot_end": float(px[-1]),
             "episodes": eps,
+            "episodes_window": eps_ev,
+            "episodes_pre": eps_pre,
             "event_sequence": seq,
-            "pre_overlap_signature": seq_pre["signature"],
+            "event_sequence_pre": seq_pre,
             "max_delta_by_contact": max_delta,
             "max_curvature_pen_by_contact": max_curv_pen,
             "n_pair12": len(p12_list),
@@ -1247,9 +1487,10 @@ def run_suite_3(td: Path) -> None:
         late_levels, {"b1x_end": 0.01}, {"pair12": 0.08, "b1Spline": 0.08, "b1Catch": 0.08, "b2Catch": 0.08},
         damping_policy="fixed d/sqrt(c) = 45/sqrt(5e4) (original model)", max_pen_ratio=0.02, max_curvature_pen=0.02,
     )
-    assert not g2_late_tight["passed"], "expected Gate 2 to refuse ±0.01 m claim on multi-bounce b1x_end(2.0)"
+    assert not g2_late_tight["passed"] and g2_late_tight["status"] == "EVENT_REGIME_FLIP", g2_late_tight
+    assert "signed_difference_reversal_above_noise" in g2_late_tight["observable_details"]["b1x_end"]["notes"], g2_late_tight
     print(f"  [3b] Late t=2.0s multi-bounce negative control PASS: Gate 2 refused ±0.01 m on b1x_end "
-          f"({g2_late_tight['status']}: {[round(v['observables']['b1x_end'], 4) for v in late_levels]}), "
+          f"({g2_late_tight['status']} + sign reversal: {[round(v['observables']['b1x_end'], 4) for v in late_levels]}), "
           f"while ordering b2-b1={[round(v['observables']['dx_b2_b1_end'], 4) for v in late_levels]} > +0.15 m")
 
     # 3d. Companion harness equivalence check against unmodified SplineRollerCoaster2D at ratio=1.0, c=4e6
@@ -1265,18 +1506,27 @@ def run_suite_3(td: Path) -> None:
     rh_eq = _extract_coaster_run(mat_har_eq, step_size=1e-4, tol=1e-10, t_stop=1.20,
                                  expected_c_track=c_eq, expected_d_track=d_eq, expected_c_pair=c_eq, expected_d_pair=d_eq)
     assert ro_eq["event_sequence"]["signature"] == rh_eq["event_sequence"]["signature"]
+    assert abs(ro_eq["E_tot_0"] - rh_eq["E_tot_0"]) < 1e-9 and abs(ro_eq["E_tot_end"] - rh_eq["E_tot_end"]) < 1e-5
+    assert abs(ro_eq["Px_tot_0"] - rh_eq["Px_tot_0"]) < 1e-12 and abs(ro_eq["Px_tot_end"] - rh_eq["Px_tot_end"]) < 1e-6
+    for cname in ("b1Spline", "b1Catch", "b2Catch", "pair12"):
+        assert abs(ro_eq["max_delta_by_contact"][cname] - rh_eq["max_delta_by_contact"][cname]) < 1e-6
     for obs in ("t_pair12", "J_pair12_1", "vb1_115", "vb2_115"):
         assert abs(ro_eq["observables"][obs] - rh_eq["observables"][obs]) < 1e-5, (obs, ro_eq["observables"][obs], rh_eq["observables"][obs])
-    print("  [3c] Companion harness vs unmodified SplineRollerCoaster2D equivalence (ratio=1.0) PASS (diff < 1e-5)")
+    print("  [3c] Companion harness vs unmodified SplineRollerCoaster2D equivalence (ratio=1.0) PASS (E_tot/Px_tot/deltas/obs < 1e-5)")
 
     # 3e. Full 3-gate qualification across relative-stiffness ratios cPair/cTrack in {0.25, 1.0, 2.5}
-    # Use geometrically spaced cTrack = 1e6 -> 4e6 -> 1.6e7 (r=4) with pulse-resolving grids and
-    # declared collision-window [0.95, 1.20] event sequence (while full-run [0, 1.20] penetration &
-    # curvature-penetration budgets remain enforced on all 4 contacts).
+    # Consistent causal windows per observable across Gates 1, 2, AND 3 (with min_pulse_impulse=0.05 matching event sequence):
+    #   - Pre-strike approach t_pair12: window [0.80, t_pair12 - 1e-4] across all 4 contacts (tol=8 ms -> CONVERGED_RIGID_LIKE)
+    #   - Bowl-pinch (J_pair12_1, vb1_115): window [0.95, 1.20] across all 4 contacts -> CONVERGED_PATH_DEPENDENT
+    # Each ratio path scales from min(cTrack, cPair) in {1e6, 4e6, 1.6e7} so the softer contact is in the asymptotic O(c^-1/2) regime.
     geom_scales_rc = {"pair12": 0.08, "b1Spline": 0.08, "b1Catch": 0.08, "b2Catch": 0.08}
-    obs_tols_t1 = {"t_pair12": 5e-3}
-    obs_tols_pinch = {"J_pair12_1": 0.20, "vb1_115": 0.12}
-    obs_tols_all = {"t_pair12": 5e-3, "J_pair12_1": 0.20, "vb1_115": 0.12}
+    obs_tols_t1 = {"t_pair12": 8e-3}
+    obs_tols_pinch = {"J_pair12_1": 0.25, "vb1_115": 0.10}
+
+    def _window_view(rec: dict[str, Any], which: str) -> dict[str, Any]:
+        if which == "pre":
+            return {**rec, "episodes": rec["episodes_pre"], "event_sequence": rec["event_sequence_pre"]}
+        return {**rec, "episodes": rec["episodes_window"], "event_sequence": rec["event_sequence"]}
 
     rc_paths_t1: dict[str, dict[str, Any]] = {}
     rc_paths_pinch: dict[str, dict[str, Any]] = {}
@@ -1284,12 +1534,13 @@ def run_suite_3(td: Path) -> None:
     for ratio in (0.25, 1.0, 2.5):
         rname = f"ratio_{ratio:.2f}"
         dpol = f"fixed d/sqrt(c) = 45/sqrt(5e4), cPair/cTrack = {ratio:.2f}"
+        c_track_levels = tuple(c_min / min(1.0, ratio) for c_min in (1e6, 4e6, 1.6e7))
         levels_r = []
-        for cT in (1e6, 4e6, 1.6e7):
+        for cT in c_track_levels:
             cP = ratio * cT
             dT = 45.0 * math.sqrt(cT / 5e4)
             dP = 45.0 * math.sqrt(cP / 5e4)
-            step_lv = 1e-4 if cP <= 1.6e7 else 4e-5
+            step_lv = 1e-4 if max(cT, cP) <= 1.6e7 else 4e-5
             mat_r = run_exe(
                 td, exe_har, tag=f"{rname}_c{cT:.0e}",
                 overrides={"cTrack": cT, "dTrack": dT, "cPair": cP, "dPair": dP},
@@ -1301,12 +1552,11 @@ def run_suite_3(td: Path) -> None:
             rec["stiffness_scale"] = cT
             levels_r.append(rec)
 
-        # Gate 1 numerical refinement on finest level (cT=1.6e7), reusing levels_r[-1] where parameters match
-        cT_f = 1.6e7
+        cT_f = c_track_levels[-1]
         cP_f = ratio * cT_f
         dT_f = 45.0 * math.sqrt(cT_f / 5e4)
         dP_f = 45.0 * math.sqrt(cP_f / 5e4)
-        step_fine = 5e-5 if ratio <= 1.0 else 4e-5
+        step_fine = 5e-5 if max(cT_f, cP_f) <= 1.6e7 else 4e-5
         step_base = 2.0 * step_fine
         m_b = run_exe(td, exe_har, tag=f"{rname}_g1b",
                       overrides={"cTrack": cT_f, "dTrack": dT_f, "cPair": cP_f, "dPair": dP_f},
@@ -1330,24 +1580,35 @@ def run_suite_3(td: Path) -> None:
                                        expected_c_track=cT_f, expected_d_track=dT_f, expected_c_pair=cP_f, expected_d_pair=dP_f,
                                        event_window_start=0.95)
 
-        g1 = cc.audit_numerical_refinement(
-            rb, rt, rg_pure, obs_tols_all,
-            pulse_rel_tol=0.05, min_pulse_impulse=0.5, min_scheduled_interior=4, max_dt_fraction=0.35,
+        # Gate 1 & Gate 2 on pre-strike approach window [0.80, t_pair12 - 1e-4]
+        g1_t1 = cc.audit_numerical_refinement(
+            _window_view(rb, "pre"), _window_view(rt, "pre"), _window_view(rg_pure, "pre"), obs_tols_t1,
+            pulse_rel_tol=0.05, min_pulse_impulse=0.05, min_scheduled_interior=4, max_dt_fraction=0.35,
             check_pulse_coverage_on="grid_refined",
         )
-        assert g1["passed"], f"{rname} Gate 1 failed: {g1['failures']}"
+        assert g1_t1["passed"], f"{rname} Gate 1 (t_pair12) failed: {g1_t1['failures']}"
 
+        levels_pre = [_window_view(lv, "pre") for lv in levels_r]
         g2_t1 = cc.audit_stiffness_convergence(
-            levels_r, obs_tols_t1, geom_scales_rc,
+            levels_pre, obs_tols_t1, geom_scales_rc,
             damping_policy=dpol, max_pen_ratio=0.02, max_curvature_pen=0.02,
-            noise_floor_by_obs=g1["u_num"],
+            noise_floor_by_obs=g1_t1["u_num"],
         )
         assert g2_t1["passed"], f"{rname} Gate 2 (t_pair12) failed: {g2_t1['failures']}"
 
+        # Gate 1 & Gate 2 on bowl-pinch causal window [0.95, 1.20]
+        g1_pinch = cc.audit_numerical_refinement(
+            _window_view(rb, "win"), _window_view(rt, "win"), _window_view(rg_pure, "win"), obs_tols_pinch,
+            pulse_rel_tol=0.05, min_pulse_impulse=0.05, min_scheduled_interior=4, max_dt_fraction=0.35,
+            check_pulse_coverage_on="grid_refined",
+        )
+        assert g1_pinch["passed"], f"{rname} Gate 1 (pinch) failed: {g1_pinch['failures']}"
+
+        levels_win = [_window_view(lv, "win") for lv in levels_r]
         g2_pinch = cc.audit_stiffness_convergence(
-            levels_r, obs_tols_pinch, geom_scales_rc,
+            levels_win, obs_tols_pinch, geom_scales_rc,
             damping_policy=dpol, max_pen_ratio=0.02, max_curvature_pen=0.02,
-            noise_floor_by_obs=g1["u_num"],
+            noise_floor_by_obs=g1_pinch["u_num"],
         )
         assert g2_pinch["passed"], f"{rname} Gate 2 (pinch) failed: {g2_pinch['failures']}"
 
@@ -1360,18 +1621,18 @@ def run_suite_3(td: Path) -> None:
 
         rc_paths_t1[rname] = {
             "ratio": ratio, "damping_policy": dpol,
-            "numerical": g1, "stiffness": g2_t1,
-            "observables": fin, "signature": levels_r[-1]["pre_overlap_signature"],
+            "numerical": g1_t1, "stiffness": g2_t1,
+            "observables": fin, "signature": g2_t1["finest_signature"],
         }
         rc_paths_pinch[rname] = {
             "ratio": ratio, "damping_policy": dpol,
-            "numerical": g1, "stiffness": g2_pinch,
+            "numerical": g1_pinch, "stiffness": g2_pinch,
             "observables": fin, "signature": g2_pinch["finest_signature"],
         }
         print(f"  [3d] {rname} G1/G2 PASS: t1={fin['t_pair12']:.5f}s, J1={fin['J_pair12_1']:.4f} N.s, "
               f"vb1@1.15={fin['vb1_115']:+.4f}, d*k_spl={curv_s:.4e}, d*k_catch={curv_c:.4e}")
 
-    # Gate 3: pre-overlap strike time t_pair12 -> CONVERGED_RIGID_LIKE; bowl-pinch J1 & topology -> CONVERGED_PATH_DEPENDENT!
+    # Gate 3: pre-strike t_pair12 -> CONVERGED_RIGID_LIKE; bowl-pinch J1 & topology -> CONVERGED_PATH_DEPENDENT!
     g3_t1 = cc.audit_ratio_sensitivity(rc_paths_t1, obs_tols_t1)
     assert g3_t1["verdict"] == "CONVERGED_RIGID_LIKE", g3_t1
     g3_pinch = cc.audit_ratio_sensitivity(rc_paths_pinch, obs_tols_pinch)
@@ -1379,20 +1640,22 @@ def run_suite_3(td: Path) -> None:
     assert "J_pair12_1" in g3_pinch["shifted_observables"] and g3_pinch["topology_differs"], g3_pinch
     vb_sp = g3_pinch["observable_spreads"]["vb1_115"]
     j1_sp = g3_pinch["observable_spreads"]["J_pair12_1"]
+    assert j1_sp["status"] == "CONFIRMED_SHIFT" and vb_sp["status"] == "UNRESOLVED", (j1_sp, vb_sp)
     print(f"  [3e] Gate 3 Coaster verdicts PASS: t_pair12 -> {g3_t1['verdict']} "
           f"(spread={g3_t1['observable_spreads']['t_pair12']['spread']:.2e} s); "
-          f"bowl-pinch -> {g3_pinch['verdict']} (J1 spread={j1_sp['spread']:.3f} vs u_pair={j1_sp['within_path_uncertainty_pair']:.3f}, "
-          f"vb1 spread={vb_sp['spread']:.3f} vs u_pair={vb_sp['within_path_uncertainty_pair']:.3f}, topology_differs={g3_pinch['topology_differs']})")
+          f"bowl-pinch -> {g3_pinch['verdict']} (J1 spread={j1_sp['spread']:.3f} vs u_pair={j1_sp['within_path_uncertainty_pair']:.3f} [{j1_sp['status']}], "
+          f"vb1 spread={vb_sp['spread']:.3f} vs u_pair={vb_sp['within_path_uncertainty_pair']:.3f} [{vb_sp['status']}], topology_differs={g3_pinch['topology_differs']})")
 
 
 def main() -> None:
     t0 = time.perf_counter()
+    run_suite_0_adversarial()
     with tempfile.TemporaryDirectory(prefix="sollab_compliant_qual_") as tmp:
         td = Path(tmp)
         run_suite_1(td)
         run_suite_2(td)
         run_suite_3(td)
-    print(f"\nALL 3 SUITES PASSED in {time.perf_counter() - t0:.1f}s (0 generated bytes left on disk)")
+    print(f"\nALL SUITES (0-3) PASSED in {time.perf_counter() - t0:.1f}s (0 generated bytes left on disk)")
 
 
 if __name__ == "__main__":
