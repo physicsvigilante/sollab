@@ -169,8 +169,11 @@ def run_exe(
         timeout=120,
     )
     out = (p.stdout or "") + "\n" + (p.stderr or "")
-    if not allow_fail and (p.returncode != 0 or not mat.exists()):
-        raise RuntimeError(f"run {tag} failed (rc={p.returncode}):\n{out}")
+    if not allow_fail:
+        if p.returncode != 0 or not mat.exists():
+            raise RuntimeError(f"run {tag} failed (rc={p.returncode}):\n{out}")
+        if "it is not possible to override" in out.lower():
+            raise RuntimeError(f"run {tag} had ignored OMC parameter override:\n{out}")
     return mat, p.returncode, out
 
 
@@ -277,15 +280,20 @@ def run_suite_1(td: Path) -> None:
         finally:
             res.close()
 
-    # 1b. Canonical 180 s driven turntable example (animate=false, nonzero initialNormalSpin)
+    # 1b. Canonical 180 s driven turntable example (headless wrapper with animate=false bound before translation)
+    tt_headless_mo = """
+model TurntableHeadless180
+  extends Sollab.Examples.SphereOnTurntableRolling(animate = false);
+end TurntableHeadless180;
+"""
     exe_tt = build_exe(
-        td, None, "Sollab.Examples.SphereOnTurntableRolling", "s1_tt",
+        td, tt_headless_mo, "TurntableHeadless180", "s1_tt",
         stop_time=180.0, intervals=900, tolerance=1e-10,
     )
     t0 = time.perf_counter()
     mat_tt, _, _ = run_exe(
         td, exe_tt, tag="tt_180s",
-        overrides={"animate": False, "initialNormalSpin": 2.5},
+        overrides={"initialNormalSpin": 2.5},
         stop_time=180.0, step_size=0.2, tolerance=1e-10,
     )
     dt_sim = time.perf_counter() - t0
@@ -310,9 +318,25 @@ def run_suite_1(td: Path) -> None:
         assert float(res.trajectory("contact.slipTriggered")[-1]) < 0.5
         assert float(res.trajectory("contact.exitedSurface")[-1]) < 0.5
         print(
-            f"  [1b] 180 s Canonical Turntable PASS ({dt_sim:.2f}s): max orbitErr={orb_err:.2e} m, "
+            f"  [1b] 180 s Canonical Turntable (animate=false) PASS ({dt_sim:.2f}s): max orbitErr={orb_err:.2e} m, "
             f"max signed |dFt_0|={f_err:.2e} N, max |dwz|={wz_err:.2e}, max slip={max_slip:.2e} m/s"
         )
+    finally:
+        res.close()
+
+    # 1c. Small valid turnRate = 7e-12 rad/s cancellation-free analytical orbit reference check
+    mat_sm, _, _ = run_exe(
+        td, exe_tt, tag="tt_small_omega",
+        overrides={"turnRate": 7e-12},
+        stop_time=1.0, step_size=0.1, tolerance=1e-10,
+    )
+    res = OmcResult(mat_sm)
+    try:
+        x_ex0 = float(res.trajectory("xExact")[0])
+        orb_err_sm = float(np.max(res.trajectory("orbitError")))
+        assert abs(x_ex0 - 0.58) < 1e-15, f"small-turnRate xExact(0) cancellation: {x_ex0}"
+        assert orb_err_sm < 1e-11, f"small-turnRate orbitError={orb_err_sm}"
+        print(f"  [1c] Small turnRate=7e-12 rad/s Reference PASS: xExact(0)={x_ex0:.16f}, max orbitErr={orb_err_sm:.2e} m")
     finally:
         res.close()
 
@@ -645,10 +669,11 @@ def run_suite_3(td: Path) -> None:
     mat1, _, out1 = run_exe(td, exe_p, tag="plank_stop", stop_time=2.5, step_size=0.05, tolerance=1e-10)
     res = OmcResult(mat1)
     try:
-        t_end = float(res.trajectory("time")[-1])
-        t_lat = float(res.trajectory("port.tSlipTriggered")[-1])
-        assert abs(t_end - t_slip_exact) < 1e-5, (t_end, t_slip_exact)
-        assert abs(t_lat - t_slip_exact) < 1e-5, (t_lat, t_slip_exact)
+        t_stop_end = float(res.trajectory("time")[-1])
+        t_stop_lat = float(res.trajectory("port.tSlipTriggered")[-1])
+        t_stop_err = abs(t_stop_end - t_slip_exact)
+        assert t_stop_err < 1e-5, (t_stop_end, t_slip_exact)
+        assert abs(t_stop_lat - t_slip_exact) < 1e-5, (t_stop_lat, t_slip_exact)
         assert float(res.trajectory("port.slipTriggered")[-1]) > 0.5
         assert float(res.trajectory("port.contactLost")[-1]) < 0.5
         assert float(res.trajectory("port.exitedSurface")[-1]) < 0.5
@@ -660,11 +685,11 @@ def run_suite_3(td: Path) -> None:
     mat2, _, _ = run_exe(td, exe_p, tag="plank_cont", overrides={"stopOnSlip": False}, stop_time=2.0, step_size=0.05, tolerance=1e-10)
     res = OmcResult(mat2)
     try:
-        t_end = float(res.trajectory("time")[-1])
-        t_lat = float(res.trajectory("port.tSlipTriggered")[-1])
-        assert abs(t_end - 2.0) < 1e-9, t_end
+        t_cont_end = float(res.trajectory("time")[-1])
+        t_cont_lat = float(res.trajectory("port.tSlipTriggered")[-1])
+        assert abs(t_cont_end - 2.0) < 1e-9, t_cont_end
         assert float(res.trajectory("port.slipTriggered")[-1]) > 0.5
-        assert abs(t_lat - t_slip_exact) < 1e-5, (t_lat, t_slip_exact)
+        assert abs(t_cont_lat - t_slip_exact) < 1e-5, (t_cont_lat, t_slip_exact)
         assert float(res.trajectory("port.requiredMu")[-1]) > 0.25
         assert float(np.max(res.trajectory("port.slipSpeed"))) < 1e-9
     finally:
@@ -686,12 +711,12 @@ def run_suite_3(td: Path) -> None:
     mat4, _, _ = run_exe(td, exe_p, tag="plank_mu0", overrides={"mu": 0.0}, stop_time=2.0, step_size=0.05, tolerance=1e-10)
     res = OmcResult(mat4)
     try:
-        t_end = float(res.trajectory("time")[-1])
-        assert abs(t_end - t_mu0_exact) < 1e-5, (t_end, t_mu0_exact)
+        t_mu0_end = float(res.trajectory("time")[-1])
+        assert abs(t_mu0_end - t_mu0_exact) < 1e-5, (t_mu0_end, t_mu0_exact)
         assert float(res.trajectory("port.slipTriggered")[-1]) > 0.5
     finally:
         res.close()
-    print(f"  [3a] Accelerating Plank Guards PASS: stop err={abs(t_lat - t_slip_exact):.2e}s, continuation, unlimited-traction, mu=0")
+    print(f"  [3a] Accelerating Plank Guards PASS: default stop err={t_stop_err:.2e}s, cont lat err={abs(t_cont_lat - t_slip_exact):.2e}s, unlimited-traction, mu=0")
 
     # 3b. Dropping elevator (mu = 2.0 > 1.0 -> proves contactLost=true & slipTriggered=false!)
     exe_e = build_exe(td, ELEVATOR_GUARD_MO, "DroppingElevatorGuard", "s3_elev", stop_time=2.0, intervals=100, tolerance=1e-10)
@@ -765,12 +790,17 @@ model SkewPatchExit
   // Shifted, scaled, skew Plane3D basis with side = -1 -> n_s = {0, 0, -1}!
   // Reverse gravity (+z) presses sphere upward against the underside of the plane (N > 0).
   parameter Real R = 0.10, m = 1.0, g = 9.80665;
-  parameter Real vx = 1.0, vy = 0.5;
+  parameter Real vx = 1.0 annotation(Evaluate = false);
+  parameter Real vy = 0.5 annotation(Evaluate = false);
   parameter Real patchTol = 1e-2;
   parameter Boolean useCircularPatch = false annotation(Evaluate = false);
   parameter Real patchRadius = 0.80;
   parameter Boolean useRegionInput = false annotation(Evaluate = true);
+  parameter Boolean stopOnExit = true annotation(Evaluate = false);
   parameter Real tRegionCut = 0.637;
+  parameter Real tRegionReenter = 0.85;
+  parameter Real tRegionCut2 = 1.137;
+  parameter Boolean pulseRegion = false annotation(Evaluate = false);
 
   // p0 = {0.3, -0.2, 0.1}, e1 = {1.5, 0, 0}, e2 = {0.6, 1.2, 0} -> |e1 x e2| = 1.8
   // Initial center at p0 + R*n_s = {0.3, -0.2, 0.0} (so contact P(0) = p0, u(0)=v(0)=0, gap(0)=0)
@@ -791,8 +821,9 @@ model SkewPatchExit
       side = -1.0),
     R = R, mu = 0.5, patchTol = patchTol,
     useCircularPatch = useCircularPatch, patchRadius = patchRadius,
-    useRegionInput = useRegionInput);
-  Modelica.Blocks.Sources.BooleanExpression regExpr(y = time < tRegionCut) if useRegionInput;
+    useRegionInput = useRegionInput, stopOnExit = stopOnExit);
+  Modelica.Blocks.Sources.BooleanExpression regExpr(
+    y = if pulseRegion then ((time < tRegionCut) or (time > tRegionReenter and time < tRegionCut2)) else (time < tRegionCut)) if useRegionInput;
 equation
   connect(world.frame_b, port.surface);
   connect(sphere.frame_a, port.sphere);
@@ -869,19 +900,38 @@ def run_suite_4(td: Path) -> None:
     # u hits uMax + duTol at t_u = (0.5 + duTol) / 0.5; v hits vMax + dvTol at t_v = (0.5 + dvTol) / (5/12) -> u exits first!
     patch_tol = 1e-2
     du_tol = patch_tol * math.sqrt(0.6**2 + 1.2**2) / 1.8
-    t_rect_exact = (0.5 + du_tol) / 0.5
+    dv_tol = patch_tol * 1.5 / 1.8
+    t_rect_u_exact = (0.5 + du_tol) / 0.5
+    # v-first trajectory: vx = 0.4, vy = 1.0 -> u(t) = (1.2*0.4 - 0.6*1.0)/1.8 * t = (-1/15)*t, v(t) = (1.5*1.0)/1.8 * t = (5/6)*t
+    t_rect_v_exact = (0.5 + dv_tol) / (5.0 / 6.0)
     t_circ_exact = (0.80 + patch_tol) / math.hypot(1.0, 0.5)
     t_reg_exact = 0.637
 
     exe_sk = build_exe(td, SKEW_EXIT_MO, "SkewPatchExit", "s4_skew", stop_time=2.0, intervals=40, tolerance=1e-10)
-    # Rect exit
-    m_rect, _, _ = run_exe(td, exe_sk, tag="skew_rect", overrides={"useCircularPatch": False}, stop_time=2.0, step_size=0.05, tolerance=1e-10)
+    # Rect exit (u-edge first -> verifies duTol)
+    m_rect, _, _ = run_exe(td, exe_sk, tag="skew_rect_u", overrides={"useCircularPatch": False}, stop_time=2.0, step_size=0.05, tolerance=1e-10)
     res = OmcResult(m_rect)
     try:
-        t_end = float(res.trajectory("time")[-1])
-        assert abs(t_end - t_rect_exact) < 1e-5, (t_end, t_rect_exact)
+        t_end_u = float(res.trajectory("time")[-1])
+        t_ex_u = float(res.trajectory("port.tExitedSurface")[-1])
+        assert abs(t_end_u - t_rect_u_exact) < 1e-5 and abs(t_ex_u - t_rect_u_exact) < 1e-5, (t_end_u, t_ex_u, t_rect_u_exact)
         assert float(res.trajectory("port.exitedSurface")[-1]) > 0.5
         assert abs(float(res.trajectory("port.N")[0]) - G_STD) < 1e-8
+    finally:
+        res.close()
+
+    # Rect exit (v-edge first -> verifies dvTol)
+    m_rect_v, _, _ = run_exe(
+        td, exe_sk, tag="skew_rect_v",
+        overrides={"useCircularPatch": False, "vx": 0.4, "vy": 1.0},
+        stop_time=2.0, step_size=0.05, tolerance=1e-10,
+    )
+    res = OmcResult(m_rect_v)
+    try:
+        t_end_v = float(res.trajectory("time")[-1])
+        t_ex_v = float(res.trajectory("port.tExitedSurface")[-1])
+        assert abs(t_end_v - t_rect_v_exact) < 1e-5 and abs(t_ex_v - t_rect_v_exact) < 1e-5, (t_end_v, t_ex_v, t_rect_v_exact)
+        assert float(res.trajectory("port.exitedSurface")[-1]) > 0.5
     finally:
         res.close()
 
@@ -890,12 +940,13 @@ def run_suite_4(td: Path) -> None:
     res = OmcResult(m_circ)
     try:
         t_end_c = float(res.trajectory("time")[-1])
-        assert abs(t_end_c - t_circ_exact) < 1e-5, (t_end_c, t_circ_exact)
+        t_ex_c = float(res.trajectory("port.tExitedSurface")[-1])
+        assert abs(t_end_c - t_circ_exact) < 1e-5 and abs(t_ex_c - t_circ_exact) < 1e-5, (t_end_c, t_ex_c, t_circ_exact)
         assert float(res.trajectory("port.exitedSurface")[-1]) > 0.5
     finally:
         res.close()
 
-    # External regionValid exit (requires compile-time Evaluate=true useRegionInput=true)
+    # External regionValid exit (stopOnExit=true) + exit/re-entry/second-exit continuation (stopOnExit=false)
     exe_sk_reg = build_exe(
         td,
         SKEW_EXIT_MO.replace("parameter Boolean useRegionInput = false", "parameter Boolean useRegionInput = true"),
@@ -909,13 +960,36 @@ def run_suite_4(td: Path) -> None:
     res = OmcResult(m_reg)
     try:
         t_end_r = float(res.trajectory("time")[-1])
-        assert abs(t_end_r - t_reg_exact) < 1e-5, (t_end_r, t_reg_exact)
+        t_ex_r = float(res.trajectory("port.tExitedSurface")[-1])
+        assert abs(t_end_r - t_reg_exact) < 1e-5 and abs(t_ex_r - t_reg_exact) < 1e-5, (t_end_r, t_ex_r, t_reg_exact)
         assert float(res.trajectory("port.exitedSurface")[-1]) > 0.5
     finally:
         res.close()
+
+    # Exit at 0.637, re-enter at 0.85, exit again at 1.137 with stopOnExit=false -> must reach 1.5 and retain FIRST timestamp 0.637
+    m_reg_cont, _, _ = run_exe(
+        td, exe_sk_reg, tag="skew_reg_cont",
+        overrides={"stopOnExit": False, "pulseRegion": True, "vx": 0.1, "vy": 0.05},
+        stop_time=1.5, step_size=0.05, tolerance=1e-10,
+    )
+    res = OmcResult(m_reg_cont)
+    try:
+        t_end_rc = float(res.trajectory("time")[-1])
+        t_ex_rc = float(res.trajectory("port.tExitedSurface")[-1])
+        on_arr = res.trajectory("port.onSurface")
+        assert abs(t_end_rc - 1.5) < 1e-9, f"stopOnExit=false stopped early at {t_end_rc}"
+        assert float(res.trajectory("port.exitedSurface")[-1]) > 0.5
+        assert abs(t_ex_rc - t_reg_exact) < 1e-5, f"first exit timestamp overwritten: {t_ex_rc} vs {t_reg_exact}"
+        # Confirm re-entry actually occurred between 0.85 and 1.137
+        t_arr = res.trajectory("time")
+        mid_on = on_arr[(t_arr > 0.90) & (t_arr < 1.10)]
+        assert mid_on.size > 0 and float(np.max(mid_on)) > 0.5, "expected re-entry during (0.85, 1.137)"
+    finally:
+        res.close()
     print(
-        f"  [4a] Skew/Flipped (side=-1) Exits (dt=0.05s) PASS: rect err={abs(t_end - t_rect_exact):.2e}s, "
-        f"circ err={abs(t_end_c - t_circ_exact):.2e}s, external region err={abs(t_end_r - t_reg_exact):.2e}s"
+        f"  [4a] Skew/Flipped (side=-1) Exits (dt=0.05s) PASS: u-edge err={abs(t_end_u - t_rect_u_exact):.2e}s, "
+        f"v-edge err={abs(t_end_v - t_rect_v_exact):.2e}s, circ err={abs(t_end_c - t_circ_exact):.2e}s, "
+        f"ext-region err={abs(t_end_r - t_reg_exact):.2e}s, stopOnExit=false re-entry retained t1={t_ex_rc:.6f}s"
     )
 
     # 4b. All 7 t=0 fail-closed initialization refusals
@@ -964,6 +1038,8 @@ def run_suite_4(td: Path) -> None:
 
 
 def main() -> None:
+    if not __debug__:
+        raise RuntimeError("verify.py must not be executed with Python -O / PYTHONOPTIMIZE (asserts disabled)")
     t0 = time.perf_counter()
     _check_untouched_components()
     with tempfile.TemporaryDirectory(prefix="sollab_plane_roll_") as tmp:

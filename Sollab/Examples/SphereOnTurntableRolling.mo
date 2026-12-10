@@ -70,9 +70,25 @@ model SphereOnTurntableRolling
     each radius = 0.009,
     color = {{if i == 8 then 238 else 120, if i == 8 then 218 else 173, if i == 8 then 167 else 186} for i in 1:8}) if animate;
 
-  // Analytical orbit & signed world tangential force observables
-  SI.Position xExact = (releaseRadius - orbitRadius) + orbitRadius*cos(omegaOrbit*time);
-  SI.Position yExact = if abs(omegaOrbit) > 1e-12 then orbitRadius*sin(omegaOrbit*time) else initialTangentialSpeed*time;
+  // Cancellation-free analytical orbit & signed world tangential force observables
+  // (accurate for arbitrary turnRate including small non-zero rates and turnRate = 0)
+  function sinc
+    input Real x;
+    output Real y;
+  protected
+    Real x2;
+  algorithm
+    if abs(x) < 1e-4 then
+      x2 := x*x;
+      y := 1.0 - x2*(1.0/6.0 - x2/120.0);
+    else
+      y := sin(x)/x;
+    end if;
+  end sinc;
+
+  Real halfTheta = 0.5*omegaOrbit*time;
+  SI.Position xExact = releaseRadius - initialTangentialSpeed*time*sin(halfTheta)*sinc(halfTheta);
+  SI.Position yExact = initialTangentialSpeed*time*sinc(omegaOrbit*time);
   SI.Position orbitError = sqrt((sphere.r_0[1] - xExact)^2 + (sphere.r_0[2] - yExact)^2);
   SI.Force FtExact_0[3] = {
     -ballMass*omegaOrbit*initialTangentialSpeed*cos(omegaOrbit*time),
