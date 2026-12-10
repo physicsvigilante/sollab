@@ -1324,10 +1324,27 @@ end CrankSliderChecks;
     assert ba_huge.identifiable and np.all(np.isfinite(ba_huge.u_plus)) and abs(float(ba_huge.u_plus[0])) == 0.0
     assert np.all(np.isfinite(ba_huge.J)) and abs(float(ba_huge.J[0])) == 0.0
 
-    # (iv) diag_tol excludes diagonal from off-diagonal coupling check
+    # (iv) diag_tol excludes diagonal from off-diagonal coupling check & rejects Schur-indefinite coupled matrices!
     aud_dt = ui.check_active_set_rank(np.diag([1.0, 1e-6]), diag_tol=1e-5)
     assert not aud_dt.full_rank and aud_dt.rank == 1 and aud_dt.zero_mobility_rows == ["row1"]
-    print("  [PASS] 4b Rank oracle regressions: crank-tip (1/2), Stress S1 (3/6), all indefinite/1e13-masked matrices rejected, mixed-scale full-rank, 1e308 overflow-safe, diag_tol verified")
+    for bad_dt_W, bad_dt, desc in [
+        ([[1e-6, 0.003, 0.003], [0.003, 1.0, 0.0], [0.003, 0.0, 1.0]], 1e-5, "Schur-indefinite under positive diag_tol"),
+        ([[1e200, 1e300], [1e300, 1e201]], 1e200, "huge-scale indefinite under diag_tol=1e200"),
+    ]:
+        raised_dt = False
+        try:
+            ui.check_active_set_rank(bad_dt_W, diag_tol=bad_dt)
+        except ValueError as e:
+            raised_dt = "not positive semidefinite" in str(e)
+        assert raised_dt, f"check_active_set_rank failed to reject {desc}"
+    # Underflow-safe positive definite at diag_tol=1e-200
+    aud_tiny = ui.check_active_set_rank([[1e-200, 1e-200], [1e-200, 2e-200]], diag_tol=1e-200)
+    assert aud_tiny.rank == 1 and aud_tiny.zero_mobility_rows == ["row0"]
+    # Subnormal diagonal preserved intact in W_sym
+    d_sub = float(np.nextafter(0.0, 1.0))
+    aud_sub = ui.check_active_set_rank([[d_sub]])
+    assert aud_sub.full_rank and float(aud_sub.W_sym[0, 0]) == d_sub
+    print("  [PASS] 4b Rank oracle regressions: crank-tip (1/2), Stress S1 (3/6), all indefinite/Schur/1e13/1e200 matrices rejected, mixed-scale/subnormal/1e-200/1e308 verified")
 
 
 # =============================================================================

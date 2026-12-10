@@ -260,16 +260,54 @@ def check_active_set_rank(W, *, rank_rtol=1e-9, sym_rtol=1e-9, diag_tol=0.0, lab
     if np.min(diag) < -diag_tol:
         raise ValueError(f"Mobility is not positive semidefinite: negative diagonal entries {diag.tolist()}")
 
+    # Preserve already-equal entries (including diagonals and subnormals) while avoiding W + W.T overflow.
+    Ws_sym = np.where(W == W.T, W, 0.5 * W + 0.5 * W.T)
+    if not np.all(np.isfinite(Ws_sym)):
+        raise ValueError("Symmetrized mobility contains nonfinite entries")
+
+    # 1. Check symmetry & PSD across the FULL coupled matrix BEFORE discarding diag_tol rows for rank reporting.
+    #    (a) Any row with diag <= 0 must have strictly zero off-diagonal couplings (otherwise indefinite).
+    nonpos = [i for i in range(n) if diag[i] <= 0.0]
+    for i in nonpos:
+        for j in range(n):
+            if j == i:
+                continue
+            if float(W[i, j]) != 0.0 or float(W[j, i]) != 0.0:
+                raise ValueError(
+                    f"Mobility is not positive semidefinite: non-positive diagonal row {labels[i]!r} has nonzero "
+                    f"off-diagonal coupling with {labels[j]!r} (W[{i},{j}]={W[i,j]}, W[{j},{i}]={W[j,i]})"
+                )
+    #    (b) All strictly positive-diagonal rows must be equilibrated-symmetric and globally PSD.
+    pos = np.nonzero(diag > 0.0)[0]
+    if pos.size:
+        r_pos = 1.0 / np.sqrt(diag[pos])
+        if not np.all(np.isfinite(r_pos)):
+            raise ValueError("Equilibration scaling overflowed/underflowed to nonfinite values")
+        W_pos = W[np.ix_(pos, pos)]
+        W_pos_eq = (W_pos * r_pos[:, None]) * r_pos[None, :]
+        if not np.all(np.isfinite(W_pos_eq)):
+            raise ValueError("Equilibrated mobility contains nonfinite entries")
+        if np.max(np.abs(W_pos_eq - W_pos_eq.T)) > 1e3 * EPS + sym_rtol:
+            raise ValueError(f"Equilibrated mobility is not symmetric: check port conjugacy (Ws={W_pos_eq.tolist()})")
+        Ws_pos = np.where(W_pos_eq == W_pos_eq.T, W_pos_eq, 0.5 * W_pos_eq + 0.5 * W_pos_eq.T)
+        ev_pos = np.linalg.eigvalsh(Ws_pos)
+        if not np.all(np.isfinite(ev_pos)):
+            raise ValueError("Equilibrated eigendecomposition produced nonfinite values")
+        if ev_pos[0] < -rank_rtol:
+            raise ValueError(
+                f"Mobility is not positive semidefinite (min equilibrated eigenvalue {float(ev_pos[0]):.3e} < -{rank_rtol})"
+            )
+
+    # 2. Partition live (diag > diag_tol) vs zero-mobility (diag <= diag_tol) rows for rank/kernel reporting.
     live = np.nonzero(diag > diag_tol)[0]
     zero_idx = [i for i in range(n) if i not in set(live.tolist())]
-
-    # Zero-diagonal rows (W_ii <= diag_tol) of a PSD matrix must satisfy Cauchy-Schwarz on EVERY
-    # off-diagonal entry j != i, independent of the magnitude of unrelated rows.
+    # Overflow/underflow-safe pairwise Cauchy-Schwarz check (sqrt(a)*sqrt(b), excluding diagonal j == i)
+    sqrt_dt = float(np.sqrt(diag_tol)) if diag_tol > 0.0 else 0.0
     for i in zero_idx:
         for j in range(n):
             if j == i:
                 continue
-            local_bound = float(np.sqrt(diag_tol * max(float(diag[j]), diag_tol))) if diag_tol > 0.0 else 0.0
+            local_bound = sqrt_dt * float(np.sqrt(max(float(diag[j]), diag_tol))) if diag_tol > 0.0 else 0.0
             if abs(float(W[i, j])) > local_bound or abs(float(W[j, i])) > local_bound:
                 raise ValueError(
                     f"Mobility is not positive semidefinite: zero-diagonal row {labels[i]!r} has nonzero "
@@ -282,16 +320,9 @@ def check_active_set_rank(W, *, rank_rtol=1e-9, sym_rtol=1e-9, diag_tol=0.0, lab
     eigvecs = np.zeros((0, 0), dtype=float)
     if live.size:
         r = 1.0 / np.sqrt(diag[live])
-        if not np.all(np.isfinite(r)):
-            raise ValueError("Equilibration scaling overflowed/underflowed to nonfinite values")
         W_live = W[np.ix_(live, live)]
-        # Scale one side at a time to avoid r_i*r_j overflow before multiplying W_ij
         W_live_eq = (W_live * r[:, None]) * r[None, :]
-        if not np.all(np.isfinite(W_live_eq)):
-            raise ValueError("Equilibrated mobility contains nonfinite entries")
-        if np.max(np.abs(W_live_eq - W_live_eq.T)) > 1e3 * EPS + sym_rtol:
-            raise ValueError(f"Equilibrated mobility is not symmetric: check port conjugacy (Ws={W_live_eq.tolist()})")
-        Ws = 0.5 * W_live_eq + 0.5 * W_live_eq.T
+        Ws = np.where(W_live_eq == W_live_eq.T, W_live_eq, 0.5 * W_live_eq + 0.5 * W_live_eq.T)
         eigvals, eigvecs = np.linalg.eigh(Ws)
         if not (np.all(np.isfinite(eigvals)) and np.all(np.isfinite(eigvecs))):
             raise ValueError("Equilibrated eigendecomposition produced nonfinite values")
@@ -299,10 +330,6 @@ def check_active_set_rank(W, *, rank_rtol=1e-9, sym_rtol=1e-9, diag_tol=0.0, lab
             raise ValueError(
                 f"Mobility is not positive semidefinite (min equilibrated eigenvalue {float(eigvals[0]):.3e} < -{rank_rtol})"
             )
-
-    Ws_sym = 0.5 * W + 0.5 * W.T
-    if not np.all(np.isfinite(Ws_sym)):
-        raise ValueError("Symmetrized mobility contains nonfinite entries")
     sv = np.sort(np.maximum(eigvals, 0.0))[::-1] if live.size else np.zeros(0, dtype=float)
     zero_rows = [labels[i] for i in zero_idx]
     rank = int(np.sum(eigvals > rank_rtol)) if live.size else 0
