@@ -308,11 +308,12 @@ def check_active_set_rank(W, *, rank_rtol=1e-9, sym_rtol=1e-9, diag_tol=0.0, lab
             if j == i:
                 continue
             local_bound = sqrt_dt * float(np.sqrt(max(float(diag[j]), diag_tol))) if diag_tol > 0.0 else 0.0
-            if abs(float(W[i, j])) > local_bound or abs(float(W[j, i])) > local_bound:
-                raise ValueError(
-                    f"Mobility is not positive semidefinite: zero-diagonal row {labels[i]!r} has nonzero "
-                    f"off-diagonal coupling with {labels[j]!r} (W[{i},{j}]={W[i,j]}, W[{j},{i}]={W[j,i]})"
-                )
+            for entry in (abs(float(W[i, j])), abs(float(W[j, i]))):
+                if entry > local_bound and (entry - local_bound) > 4.0 * EPS * local_bound:
+                    raise ValueError(
+                        f"Mobility is not positive semidefinite: zero-diagonal row {labels[i]!r} has nonzero "
+                        f"off-diagonal coupling with {labels[j]!r} (W[{i},{j}]={W[i,j]}, W[{j},{i}]={W[j,i]})"
+                    )
 
     Ws = np.zeros((0, 0), dtype=float)
     r = np.zeros(0, dtype=float)

@@ -1337,9 +1337,11 @@ end CrankSliderChecks;
         except ValueError as e:
             raised_dt = "not positive semidefinite" in str(e)
         assert raised_dt, f"check_active_set_rank failed to reject {desc}"
-    # Underflow-safe positive definite at diag_tol=1e-200
+    # Underflow-safe positive definite at diag_tol=1e-200 & Cauchy-Schwarz equality at diag_tol=3.0 (sqrt(3)*sqrt(3) ULP)
     aud_tiny = ui.check_active_set_rank([[1e-200, 1e-200], [1e-200, 2e-200]], diag_tol=1e-200)
     assert aud_tiny.rank == 1 and aud_tiny.zero_mobility_rows == ["row0"]
+    aud_eq3 = ui.check_active_set_rank([[3.0, 3.0], [3.0, 3.0]], diag_tol=3.0)
+    assert not aud_eq3.full_rank and aud_eq3.rank == 0 and aud_eq3.zero_mobility_rows == ["row0", "row1"]
     # Subnormal diagonal preserved intact in W_sym
     d_sub = float(np.nextafter(0.0, 1.0))
     aud_sub = ui.check_active_set_rank([[d_sub]])
