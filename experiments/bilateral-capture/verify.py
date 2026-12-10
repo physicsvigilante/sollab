@@ -1233,6 +1233,9 @@ end CrankSliderChecks;
             assert np.sum(lck) > 80 and np.max(np.abs(res_s.trajectory("slider.v")[lck])) < 1e-8
             assert np.max(np.abs(res_s.trajectory("jCrank.w")[lck])) < 1e-8
             assert float(res_s.trajectory("brake.exitVelError")[-1]) < 1e-8
+            assert int(round(res_s.trajectory("brake.nLocks")[-1])) == 1
+            assert int(round(res_s.trajectory("brake.nReleases")[-1])) == 1
+            assert int(round(res_s.trajectory("brake.mode")[-1])) == 0
         finally:
             res_s.close()
 
@@ -1244,6 +1247,9 @@ end CrankSliderChecks;
             j_crank_meas = float(res_c.trajectory("crankLock.angularImpulse")[-1])
             assert np.sum(lck_c) > 80 and np.max(np.abs(res_c.trajectory("jCrank.w")[lck_c])) < 1e-8
             assert float(res_c.trajectory("crankLock.exitAngVelError")[-1]) < 1e-8
+            assert int(round(res_c.trajectory("crankLock.nLocks")[-1])) == 1
+            assert int(round(res_c.trajectory("crankLock.nReleases")[-1])) == 1
+            assert int(round(res_c.trajectory("crankLock.mode")[-1])) == 0
         finally:
             res_c.close()
 
@@ -1293,11 +1299,13 @@ end CrankSliderChecks;
     ba_rd = ui.bilateral_activation(W6, u6, allow_rank_deficient=True)
     assert not ba_rd.identifiable and ba_rd.J is None and abs(ba_rd.delta_k - (-4.0 / 3.0)) < 1e-12
 
-    # Astra #1 & Neon #3/#4 rank-oracle regressions:
-    # (i) Indefinite [[1, 1], [1, 0]] (eigenvalue -0.618) MUST raise ValueError!
+    # Astra #1, #2-recheck & Neon #3/#4 rank-oracle regressions:
+    # (i) Indefinite matrices (including with an unrelated 1e13 diagonal row!) MUST raise ValueError!
     for bad_W, desc in [
         ([[1.0, 1.0], [1.0, 0.0]], "zero-diagonal indefinite [[1,1],[1,0]]"),
         ([[1e-12, 1e-3], [1e-3, 1.0]], "tiny-diagonal indefinite [[1e-12,1e-3],[1e-3,1]]"),
+        ([[1.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1e13]], "indefinite block next to 1e13 row"),
+        (np.diag([1.0, -1.0, 1e13]), "negative diagonal -1 next to 1e13 row"),
     ]:
         raised_indef = False
         try:
@@ -1310,7 +1318,16 @@ end CrankSliderChecks;
     for good_W, exp_n in [(np.diag([1.0, 1e-12]), 2), (np.diag([1e-2, 1e-2, 1e8]), 3)]:
         aud_g = ui.check_active_set_rank(good_W)
         assert aud_g.full_rank and aud_g.rank == exp_n and abs(aud_g.condition_number - 1.0) < 1e-12
-    print("  [PASS] 4b Rank oracle regressions: crank-tip (1/2), Stress S1 (3/6), indefinite matrices rejected, mixed-scale diag(1,1e-12) & diag(1e-2,1e-2,1e8) full rank (cond=1.0)")
+
+    # (iii) Overflow-safe symmetrization & finite residual check on [[1e308]], u_minus=[0.0]
+    ba_huge = ui.bilateral_activation([[1e308]], [0.0])
+    assert ba_huge.identifiable and np.all(np.isfinite(ba_huge.u_plus)) and abs(float(ba_huge.u_plus[0])) == 0.0
+    assert np.all(np.isfinite(ba_huge.J)) and abs(float(ba_huge.J[0])) == 0.0
+
+    # (iv) diag_tol excludes diagonal from off-diagonal coupling check
+    aud_dt = ui.check_active_set_rank(np.diag([1.0, 1e-6]), diag_tol=1e-5)
+    assert not aud_dt.full_rank and aud_dt.rank == 1 and aud_dt.zero_mobility_rows == ["row1"]
+    print("  [PASS] 4b Rank oracle regressions: crank-tip (1/2), Stress S1 (3/6), all indefinite/1e13-masked matrices rejected, mixed-scale full-rank, 1e308 overflow-safe, diag_tol verified")
 
 
 # =============================================================================

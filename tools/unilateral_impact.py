@@ -257,22 +257,24 @@ def check_active_set_rank(W, *, rank_rtol=1e-9, sym_rtol=1e-9, diag_tol=0.0, lab
         raise ValueError("Nonfinite mobility matrix W")
 
     diag = np.diag(W)
-    scale = max(float(np.max(np.abs(W))), np.finfo(float).tiny)
-    neg_diag_tol = max(diag_tol, 1e3 * EPS * scale)
-    if np.min(diag) < -neg_diag_tol:
+    if np.min(diag) < -diag_tol:
         raise ValueError(f"Mobility is not positive semidefinite: negative diagonal entries {diag.tolist()}")
 
     live = np.nonzero(diag > diag_tol)[0]
     zero_idx = [i for i in range(n) if i not in set(live.tolist())]
 
-    # Zero-diagonal rows of a PSD matrix must have zero off-diagonal couplings (Cauchy-Schwarz).
-    zero_coup_tol = 1e3 * EPS * scale
+    # Zero-diagonal rows (W_ii <= diag_tol) of a PSD matrix must satisfy Cauchy-Schwarz on EVERY
+    # off-diagonal entry j != i, independent of the magnitude of unrelated rows.
     for i in zero_idx:
-        if np.max(np.abs(W[i, :])) > zero_coup_tol or np.max(np.abs(W[:, i])) > zero_coup_tol:
-            raise ValueError(
-                f"Mobility is not positive semidefinite: zero-diagonal row {labels[i]!r} has nonzero "
-                f"off-diagonal coupling (row={W[i, :].tolist()}, col={W[:, i].tolist()})"
-            )
+        for j in range(n):
+            if j == i:
+                continue
+            local_bound = float(np.sqrt(diag_tol * max(float(diag[j]), diag_tol))) if diag_tol > 0.0 else 0.0
+            if abs(float(W[i, j])) > local_bound or abs(float(W[j, i])) > local_bound:
+                raise ValueError(
+                    f"Mobility is not positive semidefinite: zero-diagonal row {labels[i]!r} has nonzero "
+                    f"off-diagonal coupling with {labels[j]!r} (W[{i},{j}]={W[i,j]}, W[{j},{i}]={W[j,i]})"
+                )
 
     Ws = np.zeros((0, 0), dtype=float)
     r = np.zeros(0, dtype=float)
@@ -280,17 +282,27 @@ def check_active_set_rank(W, *, rank_rtol=1e-9, sym_rtol=1e-9, diag_tol=0.0, lab
     eigvecs = np.zeros((0, 0), dtype=float)
     if live.size:
         r = 1.0 / np.sqrt(diag[live])
-        W_live_eq = W[np.ix_(live, live)] * np.outer(r, r)
+        if not np.all(np.isfinite(r)):
+            raise ValueError("Equilibration scaling overflowed/underflowed to nonfinite values")
+        W_live = W[np.ix_(live, live)]
+        # Scale one side at a time to avoid r_i*r_j overflow before multiplying W_ij
+        W_live_eq = (W_live * r[:, None]) * r[None, :]
+        if not np.all(np.isfinite(W_live_eq)):
+            raise ValueError("Equilibrated mobility contains nonfinite entries")
         if np.max(np.abs(W_live_eq - W_live_eq.T)) > 1e3 * EPS + sym_rtol:
             raise ValueError(f"Equilibrated mobility is not symmetric: check port conjugacy (Ws={W_live_eq.tolist()})")
-        Ws = 0.5 * (W_live_eq + W_live_eq.T)
+        Ws = 0.5 * W_live_eq + 0.5 * W_live_eq.T
         eigvals, eigvecs = np.linalg.eigh(Ws)
+        if not (np.all(np.isfinite(eigvals)) and np.all(np.isfinite(eigvecs))):
+            raise ValueError("Equilibrated eigendecomposition produced nonfinite values")
         if eigvals[0] < -rank_rtol:
             raise ValueError(
                 f"Mobility is not positive semidefinite (min equilibrated eigenvalue {float(eigvals[0]):.3e} < -{rank_rtol})"
             )
 
-    Ws_sym = 0.5 * (W + W.T)
+    Ws_sym = 0.5 * W + 0.5 * W.T
+    if not np.all(np.isfinite(Ws_sym)):
+        raise ValueError("Symmetrized mobility contains nonfinite entries")
     sv = np.sort(np.maximum(eigvals, 0.0))[::-1] if live.size else np.zeros(0, dtype=float)
     zero_rows = [labels[i] for i in zero_idx]
     rank = int(np.sum(eigvals > rank_rtol)) if live.size else 0
@@ -383,11 +395,15 @@ def bilateral_activation(W, u_minus, *, velocity_tol=1e-9, rank_rtol=1e-9, sym_r
                 inv_e = 1.0 / eigvals[keep]
                 J_pinv[live] = r * (V_k @ (inv_e * (V_k.T @ (-r * u_minus[live]))))
         u_plus = u_minus + W_sym @ J_pinv
+        if not (np.all(np.isfinite(J_pinv)) and np.all(np.isfinite(u_plus))):
+            raise ValueError("Rank-deficient activation produced nonfinite impulses or rates")
         if np.max(np.abs(u_plus)) > velocity_tol:
             raise ValueError(f"Rank-deficient activation failed to close rates (max |u_plus|={np.max(np.abs(u_plus))})")
         delta_k = None
         if stationary_references:
             delta_k = 0.5 * float(u_minus @ J_pinv)
+            if not np.isfinite(delta_k):
+                raise ValueError("Rank-deficient activation produced nonfinite port energy")
             if delta_k > velocity_tol * max(1.0, float(np.linalg.norm(J_pinv))):
                 raise ValueError(f"Rank-deficient activation gained port energy ({delta_k} J): check port conjugacy")
         return SimpleNamespace(
@@ -402,11 +418,15 @@ def bilateral_activation(W, u_minus, *, velocity_tol=1e-9, rank_rtol=1e-9, sym_r
 
     J = r * (eigvecs @ ((1.0 / eigvals) * (eigvecs.T @ (-r * u_minus))))
     u_plus = u_minus + W_sym @ J
+    if not (np.all(np.isfinite(J)) and np.all(np.isfinite(u_plus))):
+        raise ValueError("Bilateral activation produced nonfinite impulses or rates")
     if np.max(np.abs(u_plus)) > velocity_tol:
         raise ValueError(f"Bilateral solve failed residual check (max |u_plus|={np.max(np.abs(u_plus))})")
     delta_k = None
     if stationary_references:
         delta_k = 0.5 * float(u_minus @ J)
+        if not np.isfinite(delta_k):
+            raise ValueError("Bilateral activation produced nonfinite port energy")
         if delta_k > velocity_tol * max(1.0, float(np.linalg.norm(J))):
             raise ValueError(f"Bilateral activation gained port energy ({delta_k} J): check port conjugacy")
     state_jump = None
@@ -415,6 +435,8 @@ def bilateral_activation(W, u_minus, *, velocity_tol=1e-9, rank_rtol=1e-9, sym_r
         if B_arr.ndim != 2 or B_arr.shape[1] != n:
             raise ValueError(f"B has shape {B_arr.shape}, expected (*, {n})")
         state_jump = B_arr @ J
+        if not np.all(np.isfinite(state_jump)):
+            raise ValueError("Bilateral activation produced nonfinite state_jump")
     return SimpleNamespace(
         u_plus=u_plus,
         J=J,
