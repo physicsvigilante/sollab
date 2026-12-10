@@ -469,6 +469,7 @@ Composition tips: a force acting along a surface (a spring pushing a block up a 
 |---|---|
 | Release, capture, bounce, sliding, rolling, rough impact, rope slack/re-tension | §12.1 contact library |
 | Curved $C^2$ planar tracks, 3-D paraboloids, 3-D banked V-grooves, multi-feature compliant networks | §12.1b curved-track & 3-D contact library (`PlanarCurvePort`, `SphereSurfacePort`, `CircularVGroovePort3D`, `CompliantStop1D`) |
+| Sustained, initially compatible 3-D pure rolling on stationary, translating, rotating, or precessing planes (zero creep) | §12.1d `Sollab.Mechanics.SpherePlaneRollingPort` (`Sollab.Examples.SphereOnTurntableRolling`) |
 | Soft bumper, or several supports on one rigid body (indeterminate split) | `CompliantStop1D` (with finite-face admission) or MSL `ElastoGap` on the port's `normal` flange |
 | Exact instantaneous jump to verify a result, simultaneous or overlapping impacts, rank-deficient contact sets | §12.2 exact route (`operating_point` → `plastic_projection` → `phase_transfer`; mech_sb as an independent oracle) |
 
@@ -536,6 +537,15 @@ Energy and momentum closure can hold on completely wrong compliant trajectories 
    - `CONVERGED_PATH_DEPENDENT`: resolved topologies differ or at least one pair satisfies `diff - u_pair > tol` (e.g., Problem 76 `ThreeDisksThread` across finite elastic/damped paths $\kappa \in \{10^{-4}, 1, 10^3\}$ approximating the distinct sequential-elastic and simultaneous-inextensible idealizations, and `SplineRollerCoaster2D`'s overlapping `pair12 + b2Catch` bowl pinch).
    - `INCONCLUSIVE_WITHIN_PATH_UNCERTAINTY` / `RATIO_UNEXPLORED`: fail-closed verdicts when `diff - u_pair <= tol < diff + u_pair` or when a multi-contact single-path audit lacks `declared_ratio_only = True` (`CONVERGED_DECLARED_RATIO`).
    - Worked 4-suite qualification (including adversarial regressions): `experiments/compliant-rigid-limit/README.md`.
+
+### 12.1d Plane-first exact 3-D pure rolling (`Sollab.Mechanics.SpherePlaneRollingPort`)
+
+For **sustained, initially compatible pure rolling** of a spherical outer shell (radius `R`, connector `sphere` at the geometric center; arbitrary body inertia and offset COM allowed) on a stationary, translating, rotating, or 3-D precessing rigid plane without regularized-friction creep pumping, use self-contained **`Sollab.Mechanics.SpherePlaneRollingPort`** (no separate `UnilateralStop1D` required):
+
+- **Kinematics & constraints:** Reuses `Plane3D.Spec` (plus optional `useCircularPatch = true` + `patchRadius` for round turntables and optional conditional `BooleanInput regionValid` via `useRegionInput = true`). Enforces three acceleration-level rows in the carrier frame (`der(normalSpeed) + 2*wNormal*normalSpeed + wNormal^2*gap = 0`, `der(u1) + kTan*u1 = 0`, `der(u2) + kTan*u2 = 0`), capturing full 3-D moving/precessing-plane transport terms automatically with default `Modelica.Mechanics.MultiBody.Parts.Body`. Normal pivot spin is free (zero normal contact torque).
+- **Traction feasibility & guards:** Traction checking is enabled by default (`checkTraction = true`, adjustable `mu = 0.35`); set `checkTraction = false` for ideal unlimited-traction investigations. Fails closed at `t = 0` on incompatible gap, normal speed, slip speed, off-patch placement, tensile `N < -NTol`, or excess traction. During runtime, cleanly terminates (or latches `contactLost` / `slipTriggered` / `exitedSurface` and first-crossing times `tContactLost` / `tSlipTriggered` / `tExitedSurface` and continues when `stopOn* = false`) on tensile contact loss, traction exhaustion (`mu*max(0, N) - FtMag < -FtTol` while `N >= -NTol`), or plane-patch exit (`patchTol` is mapped to physical perpendicular edge margins `duTol`, `dvTol`). `requiredMu` is physically meaningful only when `requiredMuValid` (`N > NTol`) is true.
+- **Compatible initialization helpers:** Use `SpherePlaneRollingPort.compatibleSpin(vCenter_0, vSurface_0, n_0, R, spinNormal = 0)` or `SpherePlaneRollingPort.compatibleCenterVelocity(wSphere_0, vSurface_0, n_0, R)` (where `vSurface_0` is the carrier material velocity at contact point `P` in world coordinates; both normalize non-zero `n_0`).
+- **Scope boundary:** Keep `SphereSurfacePort` for sliding, impacts, or curved `BaseSurface3D` surfaces; general 3-D stick–slip transitions and curved-surface exact rolling remain out of scope. Canonical example: `Sollab.Examples.SphereOnTurntableRolling`; qualification: `experiments/plane-rolling-3d/README.md`.
 
 ### 12.2 Fallbacks and exact verification (older formulations)
 
