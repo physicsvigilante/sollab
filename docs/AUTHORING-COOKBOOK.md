@@ -618,6 +618,21 @@ For a linear spring (`n=1`) with constant projected inverse mass W, set `m_eff=1
 
 The guided disk gives rail impulses −8 N·s (arrest) and −129/26 N·s (slide), meeting at μ_J=12/41. In the [hinged arm and sliding cart](../experiments/planar-impact/RodOnCart.mo), W=[[0.64,0.48],[0.48,0.86]] per kg. For u=(−1.6,−1.6) m/s and e=0 the threshold is 8/19. On arrest, the supported state requires (N,T)=(9.25,1) N with the fixture's gravity and drive. At μ_s=0.15 it has 0.3875 N in reserve. At μ_s=0.08 the deficit is 0.26 N.
 
+### 12.3 Bilateral capture, dynamic locking, and release (`BilateralLock1D`, `RotationalLock1D`, `FrameLock2D`)
+
+For permanent attachment, dynamic joint locking, start-locked detachment, or release in a **single run** (without duplicate bodies, hand-derived composite inertias, or manual momentum `reinit` equations), compose the three acceleration-level bilateral lock components sharing `UnilateralStop1D`'s `Free / Arrest / Hold` architecture:
+
+| Component | Connector | Use for |
+|---|---|---|
+| `Sollab.Mechanics.BilateralLock1D` | 1-D translational `Flange_a` | Locking/releasing `Prismatic(useFlange = true)`, `PlanarRope(useLengthPort = true)` (`slackPort`), `PointLinePort.normal` (point captured to slide on a line), or 1-D rails. |
+| `Sollab.Mechanics.RotationalLock1D` | 1-D rotational `Flange_a` | Locking/releasing `PlanarMechanics.Joints.Revolute(useFlange = true)`, `MultiBody.Joints.Revolute(useAxisFlange = true)`, shafts, or double-pendulum knees. |
+| `Sollab.Mechanics.FrameLock2D` | Planar `Frame_a` / `Frame_b` | Geometry-agnostic planar **Pin** (`weld = false`, 2 translational rows) or **Rigid Weld** (`weld = true`, 3 rows) capture, hold, and release between any two moving/loaded bodies. |
+
+- **Trigger vs. anchor contract (`FrameLock2D`):** Wire `engage` to any existing geometry port (`PointLinePort`, `CircleLinePort`, `CircleCirclePort`, `PointCirclePort`, `PlanarCurvePort` with `normal`/`tangent` left unconnected for zero wrench) or to any kinematic/time/angle expression. The trigger specifies **when** to engage; **`frame_b`'s origin specifies where the reaction acts** (pin pivot and `tauWeld`/`maxTorque` reference point, transferred to `frame_a` with exact moment arm `r_b - r_a` and zero spurious world torque). Use `FixedTranslation` on `frame_b` for eccentric rim/tip anchors.
+- **Start-locked separation (`lockStart = true`):** Initializes directly in `Hold` mode (asserting consistent zero initial relative velocity) and detaches cleanly on `release`, `maxForce`, or `maxTorque`.
+- **Fail-closed guards & release semantics:** Incoming relative velocities are sampled once at Arrest onset (`a = -v(t0)/tau` for duration `tau`; check `O(tau)` convergence via `tau/10`). Residual velocities are checked against separate linear (`vExitTol`) and angular (`wExitTol`) bounds **before** entering Baumgarte `Hold` (catching coincident external impulses or singular mobility), alongside `maxFrameRotation` (`|w_frame_a|*tau`) and pulse representability (`time + tau > time`). Release takes priority at events, is irreversible within one event instant, gates `maxForce`/`maxTorque` strictly to `Hold` mode, and requires a cleared `engage` signal before recapture when `allowRecapture = true`.
+- **Scope & offline verification:** Qualified for individually qualified captures and explicitly qualified **full-rank** perfectly plastic simultaneous active sets ([bilateral-capture qualification](../experiments/bilateral-capture/verify.py)). For overlapping elastic/unilateral shocks, arbitrate engagement requests using `capturing` / `UnilateralStop1D.mode == 2`. For statically indeterminate/redundant active sets (where single-run reactions split arbitrarily), audit mobility rank offline via `unilateral_impact.check_active_set_rank` / `bilateral_activation` and cross-check against `mech_sb` (`solve_constraint_activation_impulse`) or use the exact two-phase restart route (§14).
+
 ## 13. 1-D Open-System Variable-Mass Mechanics (`Sollab.Mechanics.OpenMass1D`)
 
 Use `Sollab.Mechanics.OpenMass1D` whenever mass enters or leaves a 1-D translational control volume (finite-burn rockets, braking thrusters, swept accretion in stationary or moving ambient media) while composing directly with standard MSL `Translational` components (`Spring`, `Damper`, `Force`, `Mass`, `Fixed`) via `flange_a` and `flange_b`.
@@ -631,7 +646,7 @@ Use `Sollab.Mechanics.OpenMass1D` whenever mass enters or leaves a 1-D translati
 
 ## 14. Topology changes and state handoff
 
-**First check whether one run with the contact library (§12.1) covers the transition**: wall lift-off, release from a surface, slack and re-tension, capture and bounce all do. Phase handoffs below remain for changes the library does not model: separate bodies sticking together, explosions, launch from a finite edge into a different model, and exact verification.
+**First check whether one run with the contact and bilateral-lock library (§12.1, §12.3) covers the transition**: wall lift-off, release from a surface, slack and re-tension, capture and bounce, full-rank permanent pin/weld capture, dynamic joint locking, and detachment all do. Phase handoffs below remain for changes the single-run library does not model: explosions, launch from a finite edge into a different model, rank-deficient/indeterminate multi-contact jumps, and exact instantaneous verification.
 
 The [native B recipes](../experiments/transitions-b/verify_b.py) use ordinary component assemblies on both sides of each event. Check the native termination reason and the physical boundary, map the event state, audit the jump, then verify each independent start and the dependent states in the first native row.
 

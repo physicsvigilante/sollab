@@ -230,3 +230,144 @@ def plastic_projection(W, u_minus, *, velocity_tol, impulse_tol, rank_rtol=1e-9,
         undecided=[labels[i] for i in undecided], delta_k=delta_k,
         supports=[[labels[i] for i in S] for S, _, _ in members],
     )
+
+
+def check_active_set_rank(W, *, rank_rtol=1e-9, sym_rtol=1e-9, labels=None):
+    """Audit symmetry, PSD property, scale-free equilibrated singular values, rank, and kernel of W.
+
+    Diagonal equilibration (Ws = diag(1/sqrt(W_ii)) W diag(1/sqrt(W_ii))) makes the rank and
+    conditioning audit dimensionally invariant across mixed translational [m/N] and rotational
+    [rad/(N.m)] rows.
+    """
+    W = np.asarray(W, dtype=float)
+    if W.ndim != 2 or W.shape[0] != W.shape[1] or W.shape[0] < 1:
+        raise ValueError(f"Expected non-empty square mobility matrix W (got shape {W.shape})")
+    n = W.shape[0]
+    labels = list(labels) if labels is not None else [f"row{i}" for i in range(n)]
+    if len(labels) != n:
+        raise ValueError("W and labels disagree in size")
+    for name, value in (("rank_rtol", rank_rtol), ("sym_rtol", sym_rtol)):
+        if not np.isfinite(value) or value <= 0:
+            raise ValueError(f"{name} must be finite and positive")
+    if not np.all(np.isfinite(W)):
+        raise ValueError("Nonfinite mobility matrix W")
+    scale = max(float(np.max(np.abs(W))), np.finfo(float).tiny)
+    if np.max(np.abs(W - W.T)) > 1e3 * EPS * scale + sym_rtol * scale:
+        raise ValueError(f"Mobility is not symmetric: check port conjugacy (W={W.tolist()})")
+    Ws_sym = 0.5 * (W + W.T)
+    zero = rank_rtol * scale
+    live, r, Ws = _equilibrated(Ws_sym, zero)
+    if np.min(np.diag(Ws_sym)) < -zero or (live.size and np.linalg.eigvalsh(Ws)[0] < -rank_rtol):
+        raise ValueError(f"Mobility is not positive semidefinite (eigenvalues {np.linalg.eigvalsh(Ws_sym).tolist()})")
+    sv = np.linalg.svd(Ws, compute_uv=False) if live.size else np.zeros(0, dtype=float)
+    zero_rows = [labels[i] for i in range(n) if i not in set(live.tolist())]
+    rank = int(np.sum(sv > rank_rtol))
+    full_rank = (rank == n) and (len(zero_rows) == 0)
+    cond = float(sv[0] / sv[-1]) if (full_rank and sv.size and sv[-1] > 0.0) else float("inf")
+    K = _kernel(Ws_sym, zero, rank_rtol)
+    return SimpleNamespace(
+        W_sym=Ws_sym,
+        equilibrated=Ws,
+        singular_values=sv,
+        rank=rank,
+        expected_rank=n,
+        full_rank=full_rank,
+        condition_number=cond,
+        zero_mobility_rows=zero_rows,
+        kernel=K,
+        labels=labels,
+    )
+
+
+def bilateral_activation(W, u_minus, *, velocity_tol=1e-9, rank_rtol=1e-9, sym_rtol=1e-9,
+                         labels=None, stationary_references=True, allow_rank_deficient=False, B=None):
+    """Solve signed bilateral plastic constraint activation W Lambda = -u_minus.
+
+    Supports arbitrary full-rank sets of simultaneously activated bilateral rows (pins, welds,
+    1-DOF axis locks, or coupled multi-body captures) where reaction impulses may be positive
+    or negative. Fails closed by default when the equilibrated mobility matrix is rank-deficient
+    (statically indeterminate reaction split).
+
+    When allow_rank_deficient=True and u_minus lies in range(W), returns identifiable=False,
+    J=None, and u_plus=0 (never silently returning an arbitrary reaction split).
+    If B (state response matrix from operating_point) is provided and identifiable=True,
+    also returns state_jump = B @ J.
+    """
+    u_minus = np.asarray(u_minus, dtype=float)
+    if u_minus.ndim != 1 or u_minus.size < 1:
+        raise ValueError("u_minus must be a non-empty 1-D array")
+    n = u_minus.size
+    if not np.all(np.isfinite(u_minus)):
+        raise ValueError("Nonfinite incoming rates u_minus")
+    if not np.isfinite(velocity_tol) or velocity_tol <= 0:
+        raise ValueError("velocity_tol must be finite and positive")
+    if velocity_tol < 1e3 * EPS * float(np.max(np.abs(u_minus))):
+        raise ValueError(f"velocity_tol={velocity_tol} is below roundoff of incoming rates")
+
+    audit = check_active_set_rank(W, rank_rtol=rank_rtol, sym_rtol=sym_rtol, labels=labels)
+    if audit.expected_rank != n:
+        raise ValueError("W and u_minus disagree in size")
+    W_sym = audit.W_sym
+    K = audit.kernel
+
+    if K.size:
+        leak = K @ (K.T @ u_minus)
+        if np.max(np.abs(leak)) > velocity_tol:
+            raise ValueError(
+                f"Incoming rates have a component {leak.tolist()} outside range(W) "
+                "(inconsistent kinematic rows, moving reference with stationary_references=True, or miswired rate)"
+            )
+
+    if not audit.full_rank:
+        if not allow_rank_deficient:
+            raise ValueError(
+                f"Rank-deficient bilateral active set (rank {audit.rank}/{n}, "
+                f"zero_mobility={audit.zero_mobility_rows}, sv={audit.singular_values.tolist()}): "
+                "reaction impulses are statically indeterminate"
+            )
+        # Minimum-norm pseudoinverse for energy/u_plus audit only; impulses explicitly withheld!
+        scale = max(float(np.max(np.abs(W_sym))), np.finfo(float).tiny)
+        live, r, Ws = _equilibrated(W_sym, rank_rtol * scale)
+        J_pinv = np.zeros(n, dtype=float)
+        if live.size:
+            J_pinv[live] = r * (np.linalg.pinv(Ws, rcond=rank_rtol) @ (-r * u_minus[live]))
+        u_plus = u_minus + W_sym @ J_pinv
+        if np.max(np.abs(u_plus)) > velocity_tol:
+            raise ValueError(f"Rank-deficient activation failed to close rates (max |u_plus|={np.max(np.abs(u_plus))})")
+        delta_k = 0.5 * float(u_minus @ J_pinv) if stationary_references else None
+        return SimpleNamespace(
+            u_plus=u_plus,
+            J=None,
+            identifiable=False,
+            state_jump=None,
+            delta_k=delta_k,
+            rank_audit=audit,
+            labels=audit.labels,
+        )
+
+    scale = max(float(np.max(np.abs(W_sym))), np.finfo(float).tiny)
+    _, r, Ws = _equilibrated(W_sym, rank_rtol * scale)
+    J = r * np.linalg.solve(Ws, -r * u_minus)
+    u_plus = u_minus + W_sym @ J
+    if np.max(np.abs(u_plus)) > velocity_tol:
+        raise ValueError(f"Bilateral solve failed residual check (max |u_plus|={np.max(np.abs(u_plus))})")
+    delta_k = None
+    if stationary_references:
+        delta_k = 0.5 * float(u_minus @ J)
+        if delta_k > velocity_tol * max(1.0, float(np.linalg.norm(J))):
+            raise ValueError(f"Bilateral activation gained port energy ({delta_k} J): check port conjugacy")
+    state_jump = None
+    if B is not None:
+        B_arr = np.asarray(B, dtype=float)
+        if B_arr.ndim != 2 or B_arr.shape[1] != n:
+            raise ValueError(f"B has shape {B_arr.shape}, expected (*, {n})")
+        state_jump = B_arr @ J
+    return SimpleNamespace(
+        u_plus=u_plus,
+        J=J,
+        identifiable=True,
+        state_jump=state_jump,
+        delta_k=delta_k,
+        rank_audit=audit,
+        labels=audit.labels,
+    )

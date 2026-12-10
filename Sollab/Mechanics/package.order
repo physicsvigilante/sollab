@@ -10,3 +10,6 @@ SphereSurfacePort
 CircularVGroovePort3D
 UnilateralStop1D
 CompliantStop1D
+BilateralLock1D
+RotationalLock1D
+FrameLock2D
