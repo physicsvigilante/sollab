@@ -64,10 +64,10 @@ Suites:
        with EVENT_REGIME_FLIP and signed-difference reversal, while coarser ordering b2 > b1 holds.
      - Companion ratio harness verified equivalent to unmodified SplineRollerCoaster2D at ratio=1.0
        (events, Px_tot, E_tot, penetrations, curvature-penetrations, and observables).
-     - Gates 1-3 across cPair/cTrack in {0.25, 1.0, 2.5} with consistent causal windows across all
-       gates and matched min_pulse_impulse=0.05: pre-strike t_pair12 (window [0.50, t_pair12)) ->
-       CONVERGED_RIGID_LIKE (at tol=8 ms); overlapping bowl-pinch [0.95, 1.20] J_pair12_1 & topology
-       -> CONVERGED_PATH_DEPENDENT.
+     - Gates 1-3 across cPair/cTrack in {0.25, 1.0, 2.5} (min(cTrack, cPair) in {1e6, 4e6, 1.6e7})
+       with consistent causal windows across all gates and matched min_pulse_impulse=0.05: pre-strike
+       approach t_pair12 (window [0.80, t_pair12 - 1e-4]) -> CONVERGED_RIGID_LIKE (at tol=8 ms);
+       overlapping bowl-pinch [0.95, 1.20] J_pair12_1 & topology -> CONVERGED_PATH_DEPENDENT.
 
 Follows assessments/STORAGE-RETENTION-POLICY.md: runs strictly inside tempfile.TemporaryDirectory()
 with redirected TEMP/TMP so 0 generated build/MAT bytes remain on disk.
@@ -201,20 +201,36 @@ def run_suite_0_adversarial() -> None:
     assert math.isfinite(cc.log_restitution_clipped_kv(1e308))
     p_big = cc.predict_clipped_kv_impact(1.0, 2e180, 1.0, 1.0)
     assert 4.9e-181 < p_big["delta_max"] < 5.1e-181 and 4.9e-181 < p_big["delta_sep"] < 5.1e-181, p_big
+    p_hi = cc.predict_clipped_kv_impact(1e-320, 2e-220, 1e-140, 1e220)
+    assert math.isfinite(p_hi["delta_max"]) and 4.9e299 < p_hi["delta_max"] < 5.1e299, p_hi
+    assert math.isfinite(p_hi["delta_sep"]) and 4.9e299 < p_hi["delta_sep"] < 5.1e299, p_hi
+    assert math.isfinite(p_hi["energy_in"]) and math.isfinite(p_hi["stored_at_force_release"]), p_hi
     eg_1e5 = cc.restitution_elastogap(1e5)
     assert abs(eg_1e5 - cc.elastogap_large_beta_asymptote(1e5)) / eg_1e5 < 1e-8
+    assert abs(cc.restitution_elastogap(1.0) - math.exp(-4.0 / 3.0)) < 1e-15
+    assert abs(cc.restitution_elastogap(1.0 - 1.0001e-3) - cc.restitution_elastogap(1.0 - 0.9999e-3)) < 1e-7
+    assert abs(cc.restitution_elastogap(1.0 + 0.9999e-3) - cc.restitution_elastogap(1.0 + 1.0001e-3)) < 1e-7
+    eg_max = cc.restitution_elastogap(1e308)
+    assert eg_max > 0.0 and abs(eg_max - (0.5 / math.sqrt(2.0)) / 1e308) <= 1e-320
 
-    # Onset-bracket pulse coverage & present-only scheduled times
+    # Onset-bracket pulse coverage, present-only & distinct scheduled timestamps
     ep_b = cc.extract_contact_episodes(
         "c1", [0, 100, 101, 102, 103, 104, 105], [0, 1, 1, 1, 1, 1, 0], [0, 1, 1, 1, 1, 1, 0],
         scheduled_times=[0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 101, 102, 103, 104, 105],
     )
     fe = ep_b["force_episodes"][0]
     assert fe["max_dt_fraction"] > 0.90 and fe["n_scheduled_interior"] == 5 and fe["onset_bracket_dt"] == 100.0, fe
+    ep_dup_s = cc.extract_contact_episodes(
+        "c1", [0.0, 1.0 - 4e-12, 1.0, 1.0 + 4e-12, 2.0], [0.0, 1.0, 1.0, 1.0, 0.0], [0.0, 1.0, 1.0, 1.0, 0.0],
+        scheduled_times=[1.0],
+    )
+    assert ep_dup_s["force_episodes"][0]["n_scheduled_interior"] == 1, ep_dup_s["force_episodes"][0]
 
-    # Sub-grid _window_impulse & fail-closed extract_event_sequence validations
+    # Sub-grid & duplicate-boundary _window_impulse + fail-closed extract_event_sequence validations
     assert abs(cc._window_impulse(np.array([0.0, 1.0]), np.array([1.0, 1.0]), 0.2, 0.8) - 0.6) < 1e-15
     assert abs(cc._window_impulse(np.array([1.0, 1.01]), np.array([1000.0, 1000.0]), 1.001, 1.002) - 1.0) < 1e-12
+    assert abs(cc._window_impulse(np.array([0.0, 0.0, 1.0, 1.0]), np.array([0.0, 1.0, 1.0, 0.0]), 0.0, 1.0) - 1.0) < 1e-15
+    assert abs(cc._window_impulse(np.array([0.0, 1.0, 1.0, 2.0, 2.0]), np.array([0.0, 0.0, 10.0, 10.0, 0.0]), 1.0, 2.0) - 10.0) < 1e-15
     for bad_call in (
         lambda: cc.extract_event_sequence({"a": ep_b}, min_overlap_impulse=0.1),
         lambda: cc.extract_event_sequence({"a": ep_b}, min_impulse=float("nan")),
@@ -239,8 +255,12 @@ def run_suite_0_adversarial() -> None:
     tol_r = {**base, "tolerance": 1e-9, "event_sequence": {"signature": sig2}}
     grd_r = {**base, "step_size": 5e-4}
     assert not cc.audit_numerical_refinement(base, tol_r, grd_r, {"q": 0.1})["passed"]
+    comb_ok = {**base, "tolerance": 1e-9, "step_size": 5e-4}
+    comb_bad = {**comb_ok, "observables": {"q": 1.5}}
+    assert cc.audit_numerical_refinement(base, {**base, "tolerance": 1e-9}, grd_r, {"q": 0.1}, combined_refined=comb_ok, check_pulse_coverage_on="combined_refined")["passed"]
+    assert not cc.audit_numerical_refinement(base, {**base, "tolerance": 1e-9}, grd_r, {"q": 0.1}, combined_refined=comb_bad)["passed"]
 
-    # Gate 2: slow power law, divergence, oscillation, growth, unequal-ratio exact pass, unbudgeted refusal
+    # Gate 2: slow power law, divergence, oscillation, growth, unequal-ratio exact pass & extreme ratios, sign reversal, unbudgeted refusal
     def mk_lvs(scales, vals):
         return [{"stiffness_scale": sc, "observables": {"q": v}, "event_sequence": {"signature": sig1}, "max_delta_by_contact": {"c1": 1e-4}}
                 for sc, v in zip(scales, vals)]
@@ -249,8 +269,18 @@ def run_suite_0_adversarial() -> None:
     assert not cc.audit_stiffness_convergence(mk_lvs([1, 100, 200], [0.01*math.log(c) for c in (1, 100, 200)]), {"q": 0.02}, {"c1": 1.0}, damping_policy="p")["passed"]
     assert not cc.audit_stiffness_convergence(mk_lvs([1, 4, 16], [1.0, 1.05, 1.0476]), {"q": 0.01}, {"c1": 1.0}, damping_policy="p")["passed"]
     assert not cc.audit_stiffness_convergence(mk_lvs([1, 2, 4], [1.0, 1.0 + 1e-7, 1.0 + 9.9e-4]), {"q": 0.01}, {"c1": 1.0}, damping_policy="p")["passed"]
+    # Sign reversal: both resolved -> fail; sub-noise second increment -> pass
+    g2_rev_fail = cc.audit_stiffness_convergence(mk_lvs([1, 4, 16], [0.0, 0.1, 0.05]), {"q": 1.0}, {"c1": 1.0}, damping_policy="p")
+    assert not g2_rev_fail["passed"] and "signed_difference_reversal_above_noise" in g2_rev_fail["observable_details"]["q"]["notes"]
+    g2_rev_ok = cc.audit_stiffness_convergence(mk_lvs([1, 4, 16], [0.0, 0.4, 0.399]), {"q": 1.0}, {"c1": 1.0}, damping_policy="p", noise_floor_by_obs={"q": 0.01})
+    assert g2_rev_ok["passed"], g2_rev_ok
     g2_u = cc.audit_stiffness_convergence(mk_lvs([1, 2, 8], [1.0 + 0.01/math.sqrt(c) for c in (1, 2, 8)]), {"q": 0.01}, {"c1": 1.0}, damping_policy="p")
     assert g2_u["passed"] and abs(g2_u["observable_details"]["q"]["p_empirical"] - 0.5) < 1e-10
+    # _solve_empirical_order near lim0 and extreme ratios (no ValueError/OverflowError)
+    assert math.isfinite(cc._solve_empirical_order(0.5 * (1.0 + 1e-13), 1.0, 2.0, 4.0))
+    assert math.isfinite(cc._solve_empirical_order(0.5 * (1.0 - 1e-13), 1.0, 2.0, 4.0))
+    assert math.isfinite(cc._solve_empirical_order(1e300, 1.0, 1e10, 2.0))
+    assert math.isfinite(cc._solve_empirical_order(1e-300, 1.0, 2.0, 1e10))
     try:
         lvs_bad = mk_lvs([1, 4, 16], [1.0, 0.5, 0.25])
         lvs_bad[-1]["max_delta_by_contact"]["extra"] = 0.9
@@ -259,18 +289,34 @@ def run_suite_0_adversarial() -> None:
     except ValueError:
         pass
 
-    # Gate 3: three-way separation, cross-gate tolerance check, single-path multi-contact guard
-    def mk_rep(val, u_n, u_s, tol_u=1.0, n_c=1):
+    # Gate 3: three-way separation, cross-gate & missing tolerance checks, failed Gate 2 u_stiff=inf, duplicate-path & single-path guards
+    def mk_rep(val, u_n, u_s, tol_u=1.0, n_c=1, ratio=1.0, dp="p"):
         pens = {f"c{i}": {"pen_ratio": 1e-3} for i in range(n_c)}
         return {
-            "ratio": 1.0, "damping_policy": "p",
+            "ratio": ratio, "damping_policy": dp,
             "numerical": {"passed": True, "status": "PASS", "observable_tols": {"q": tol_u}, "u_num": {"q": u_n}, "failures": []},
             "stiffness": {"passed": True, "status": "PASS", "observable_tols": {"q": tol_u}, "u_stiff": {"q": u_s}, "penetration_details": pens, "failures": []},
             "observables": {"q": val}, "signature": sig1 if n_c == 1 else sig2,
         }
-    assert cc.audit_ratio_sensitivity({"p1": mk_rep(0.0, 0.4, 0.4, 1.0), "p2": mk_rep(1.5, 0.4, 0.4, 1.0)}, {"q": 1.0})["verdict"] == "INCONCLUSIVE_WITHIN_PATH_UNCERTAINTY"
-    assert cc.audit_ratio_sensitivity({"p1": mk_rep(1.0, 0.009, 0.009, 0.01), "p2": mk_rep(1.035, 0.009, 0.009, 0.01)}, {"q": 0.01})["verdict"] == "INCONCLUSIVE_WITHIN_PATH_UNCERTAINTY"
-    assert cc.audit_ratio_sensitivity({"p1": mk_rep(1.0, 0.001, 0.001, 10.0), "p2": mk_rep(1.0, 0.001, 0.001, 10.0)}, {"q": 0.01})["verdict"] == "PATH_UNQUALIFIED"
+    assert cc.audit_ratio_sensitivity({"p1": mk_rep(0.0, 0.4, 0.4, 1.0, ratio=1.0), "p2": mk_rep(1.5, 0.4, 0.4, 1.0, ratio=2.0)}, {"q": 1.0})["verdict"] == "INCONCLUSIVE_WITHIN_PATH_UNCERTAINTY"
+    assert cc.audit_ratio_sensitivity({"p1": mk_rep(1.0, 0.009, 0.009, 0.01, ratio=1.0), "p2": mk_rep(1.035, 0.009, 0.009, 0.01, ratio=2.0)}, {"q": 0.01})["verdict"] == "INCONCLUSIVE_WITHIN_PATH_UNCERTAINTY"
+    assert cc.audit_ratio_sensitivity({"p1": mk_rep(1.0, 0.001, 0.001, 10.0, ratio=1.0), "p2": mk_rep(1.0, 0.001, 0.001, 10.0, ratio=2.0)}, {"q": 0.01})["verdict"] == "PATH_UNQUALIFIED"
+    # Duplicate path submitted under two names cannot bypass single-path guard
+    dup_rep = mk_rep(1.0, 0.0, 0.0, 0.01, n_c=2, ratio=1.0, dp="p")
+    assert cc.audit_ratio_sensitivity({"copy_a": dup_rep, "copy_b": dup_rep}, {"q": 0.01})["verdict"] == "RATIO_UNEXPLORED"
+    # Failed Gate 2 report with u_stiff = inf returns PATH_UNQUALIFIED instead of raising ValueError
+    g2_div = cc.audit_stiffness_convergence(mk_lvs([1, 4, 16], [0.0, 1.0, 3.0]), {"q": 1.0}, {"c1": 1.0}, damping_policy="p")
+    assert not g2_div["passed"] and math.isinf(g2_div["u_stiff"]["q"])
+    rep_div = {
+        "ratio": 2.0, "damping_policy": "p",
+        "numerical": {"passed": True, "status": "PASS", "observable_tols": {"q": 1.0}, "u_num": {"q": 0.0}, "failures": []},
+        "stiffness": g2_div, "observables": {"q": 3.0}, "signature": sig1,
+    }
+    assert cc.audit_ratio_sensitivity({"p1": mk_rep(0.0, 0.0, 0.0, 1.0, ratio=1.0), "p2": rep_div}, {"q": 1.0})["verdict"] == "PATH_UNQUALIFIED"
+    # Missing Gate 1 observable_tols returns PATH_UNQUALIFIED even with declared_ratio_only=True
+    rep_no_tols = mk_rep(1.0, 0.0, 0.0, 0.01, n_c=2)
+    del rep_no_tols["numerical"]["observable_tols"]
+    assert cc.audit_ratio_sensitivity({"only": rep_no_tols}, {"q": 0.01}, declared_ratio_only=True)["verdict"] == "PATH_UNQUALIFIED"
     assert cc.audit_ratio_sensitivity({"only": mk_rep(1.0, 0.001, 0.001, 0.01, n_c=2)}, {"q": 0.01})["verdict"] == "RATIO_UNEXPLORED"
     assert cc.audit_ratio_sensitivity({"only": mk_rep(1.0, 0.001, 0.001, 0.01, n_c=2)}, {"q": 0.01}, declared_ratio_only=True)["verdict"] == "CONVERGED_DECLARED_RATIO"
     assert cc.audit_ratio_sensitivity({"only": mk_rep(1.0, 0.001, 0.001, 0.01, n_c=1)}, {"q": 0.01}, isolated_single_contact=True)["verdict"] == "CONVERGED_RIGID_LIKE"
@@ -1510,6 +1556,8 @@ def run_suite_3(td: Path) -> None:
     assert abs(ro_eq["Px_tot_0"] - rh_eq["Px_tot_0"]) < 1e-12 and abs(ro_eq["Px_tot_end"] - rh_eq["Px_tot_end"]) < 1e-6
     for cname in ("b1Spline", "b1Catch", "b2Catch", "pair12"):
         assert abs(ro_eq["max_delta_by_contact"][cname] - rh_eq["max_delta_by_contact"][cname]) < 1e-6
+    for cname in ("b1Spline", "b1Catch", "b2Catch"):
+        assert abs(ro_eq["max_curvature_pen_by_contact"][cname] - rh_eq["max_curvature_pen_by_contact"][cname]) < 1e-6
     for obs in ("t_pair12", "J_pair12_1", "vb1_115", "vb2_115"):
         assert abs(ro_eq["observables"][obs] - rh_eq["observables"][obs]) < 1e-5, (obs, ro_eq["observables"][obs], rh_eq["observables"][obs])
     print("  [3c] Companion harness vs unmodified SplineRollerCoaster2D equivalence (ratio=1.0) PASS (E_tot/Px_tot/deltas/obs < 1e-5)")
@@ -1566,6 +1614,8 @@ def run_suite_3(td: Path) -> None:
                                   event_window_start=0.95)
         if abs(levels_r[-1]["step_size"] - step_base) < 1e-12:
             rt = levels_r[-1]
+            rc_comb = None
+            cov_on = "grid_refined"
         else:
             m_t = run_exe(td, exe_har, tag=f"{rname}_g1t",
                           overrides={"cTrack": cT_f, "dTrack": dT_f, "cPair": cP_f, "dPair": dP_f},
@@ -1573,6 +1623,8 @@ def run_suite_3(td: Path) -> None:
             rt = _extract_coaster_run(m_t, step_size=step_base, tol=1e-10, t_stop=1.20,
                                       expected_c_track=cT_f, expected_d_track=dT_f, expected_c_pair=cP_f, expected_d_pair=dP_f,
                                       event_window_start=0.95)
+            rc_comb = levels_r[-1]
+            cov_on = "combined_refined"
         m_g = run_exe(td, exe_har, tag=f"{rname}_g1g",
                       overrides={"cTrack": cT_f, "dTrack": dT_f, "cPair": cP_f, "dPair": dP_f},
                       stop_time=1.20, step_size=step_fine, tolerance=1e-9)
@@ -1583,8 +1635,9 @@ def run_suite_3(td: Path) -> None:
         # Gate 1 & Gate 2 on pre-strike approach window [0.80, t_pair12 - 1e-4]
         g1_t1 = cc.audit_numerical_refinement(
             _window_view(rb, "pre"), _window_view(rt, "pre"), _window_view(rg_pure, "pre"), obs_tols_t1,
+            combined_refined=(_window_view(rc_comb, "pre") if rc_comb is not None else None),
             pulse_rel_tol=0.05, min_pulse_impulse=0.05, min_scheduled_interior=4, max_dt_fraction=0.35,
-            check_pulse_coverage_on="grid_refined",
+            check_pulse_coverage_on=cov_on,
         )
         assert g1_t1["passed"], f"{rname} Gate 1 (t_pair12) failed: {g1_t1['failures']}"
 
@@ -1599,8 +1652,9 @@ def run_suite_3(td: Path) -> None:
         # Gate 1 & Gate 2 on bowl-pinch causal window [0.95, 1.20]
         g1_pinch = cc.audit_numerical_refinement(
             _window_view(rb, "win"), _window_view(rt, "win"), _window_view(rg_pure, "win"), obs_tols_pinch,
+            combined_refined=(_window_view(rc_comb, "win") if rc_comb is not None else None),
             pulse_rel_tol=0.05, min_pulse_impulse=0.05, min_scheduled_interior=4, max_dt_fraction=0.35,
-            check_pulse_coverage_on="grid_refined",
+            check_pulse_coverage_on=cov_on,
         )
         assert g1_pinch["passed"], f"{rname} Gate 1 (pinch) failed: {g1_pinch['failures']}"
 

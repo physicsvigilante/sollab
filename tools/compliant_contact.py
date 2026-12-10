@@ -59,7 +59,6 @@ import math
 from typing import Any, Mapping, Sequence
 
 import numpy as np
-from scipy.integrate import solve_ivp
 from scipy.optimize import brentq
 
 
@@ -90,6 +89,24 @@ def _validate_pos(name: str, value: float) -> float:
     if v <= 0.0:
         raise ValueError(f"{name} must be > 0; got {v}")
     return v
+
+
+def _validate_nonneg_allow_inf(name: str, value: float) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float, np.floating, np.integer)):
+        raise ValueError(f"{name} must be a nonnegative real number; got {value!r}")
+    v = float(value)
+    if math.isnan(v) or v < 0.0:
+        raise ValueError(f"{name} must be >= 0 and non-NaN; got {value!r}")
+    return v
+
+
+def _safe_exp(log_x: float) -> float:
+    """Exponentiate without OverflowError/UnderflowError (IEEE inf / 0.0 at limits)."""
+    if log_x < -745.1332191019412:
+        return 0.0
+    if log_x > 709.782712893384:
+        return math.inf
+    return math.exp(log_x)
 
 
 def half_release_phase(zeta: float) -> float:
@@ -281,14 +298,18 @@ def predict_clipped_kv_impact(
     t_force_release = (2.0 * phi) / omega0
     t_clearance = t_force_release + (2.0 * zeta) / omega0
 
-    # Log-domain penetration products avoid underflow when e underflows at large zeta
-    scale_len = v_val / omega0
-    delta_max = scale_len * math.exp(0.5 * log_e)
+    # Full log-domain products avoid intermediate overflow (e.g. v0/omega0) and underflow
+    log_v0 = math.log(v_val)
+    log_m = math.log(m_val)
+    log_c = math.log(c_val)
+    log_scale_len = log_v0 - math.log(omega0)
+    delta_max = _safe_exp(log_scale_len + 0.5 * log_e)
     if zeta == 0.0:
+        log_delta_sep = -math.inf
         delta_sep = 0.0
     else:
-        log_2z_e = math.log(2.0) + math.log(zeta) + log_e
-        delta_sep = scale_len * math.exp(log_2z_e)
+        log_delta_sep = log_scale_len + math.log(2.0) + math.log(zeta) + log_e
+        delta_sep = _safe_exp(log_delta_sep)
 
     if zeta < 0.5:
         s = math.sqrt((1.0 - zeta) * (1.0 + zeta))
@@ -301,13 +322,12 @@ def predict_clipped_kv_impact(
         N_max_at_onset = True
 
     impulse = m_val * (1.0 + e) * v_val
-    energy_in = 0.5 * m_val * v_val * v_val
+    energy_in = _safe_exp(math.log(0.5) + log_m + 2.0 * log_v0)
     # Log-safe stored_at_force_release: 0.5 * c * delta_sep^2
-    if delta_sep == 0.0:
+    if zeta == 0.0:
         stored_at_force_release = 0.0
     else:
-        log_stored = math.log(0.5) + math.log(c_val) + 2.0 * math.log(delta_sep)
-        stored_at_force_release = math.exp(log_stored) if log_stored > -745.0 else 0.0
+        stored_at_force_release = _safe_exp(math.log(0.5) + log_c + 2.0 * log_delta_sep)
     heat_total = energy_in * (1.0 - e * e)
     heat_clipped_unloading = stored_at_force_release
     heat_force_phase = max(0.0, heat_total - heat_clipped_unloading)
@@ -315,7 +335,7 @@ def predict_clipped_kv_impact(
     f_ext_abs = abs(f_ext)
     ext_imp_force = f_ext_abs * t_force_release
     ext_imp_clear = f_ext_abs * t_clearance
-    rebound_mom = m_val * e * v_val
+    rebound_mom = _safe_exp(log_m + log_e + log_v0)
     ext_ratio_rebound = (
         ext_imp_clear / rebound_mom if rebound_mom > 0.0 else (0.0 if f_ext_abs == 0.0 else math.inf)
     )
@@ -366,7 +386,7 @@ def restitution_elastogap(zeta: float) -> float:
     if z == 0.0:
         return 1.0
     if z > _LARGE_ZETA_ASYMP_THRESHOLD:
-        return 1.0 / (math.sqrt(2.0) * 2.0 * z)
+        return (0.5 / math.sqrt(2.0)) / z
 
     d = 2.0 * z
     s2 = math.sqrt(2.0)
@@ -374,20 +394,33 @@ def restitution_elastogap(zeta: float) -> float:
     x1 = math.sin(theta1) / s2
     v1 = math.cos(theta1)
 
-    if abs(z - 1.0) <= 1.0e-4:
-        # Tiny near-critical band: integrate smooth linear Phase 2 with Radau (instantaneous, ~0.2 ms)
-        def rhs(_t: float, y: Sequence[float]) -> list[float]:
-            return [y[1], -(y[0] + d * y[1])]
+    if abs(z - 1.0) <= 1.0e-3:
+        # Exact closed-form universal entire-function kernel across critical damping z = 1:
+        # q = 1 - z^2; S(q,t2)/C(q,t2) = R = (x1 + 2*z*v1) / (z*x1 + (2*z^2 - 1)*v1),
+        # t2 = R * sum_{k>=0} (-q*R^2)^k / (2k+1), v_sep = exp(-z*t2) * (v1*C - (x1 + z*v1)*S).
+        q = (1.0 - z) * (1.0 + z)
+        r_ratio = (x1 + d * v1) / (z * x1 + (2.0 * z * z - 1.0) * v1)
+        u2 = q * r_ratio * r_ratio
+        term = 1.0
+        t2_scale = 1.0
+        for k in range(1, 10):
+            term *= -u2
+            t2_scale += term / (2 * k + 1)
+        t2 = r_ratio * t2_scale
 
-        def ev(_t: float, y: Sequence[float]) -> float:
-            return (y[0] + d * y[1]) if y[1] < 0.0 else 1.0
-
-        ev.terminal = True  # type: ignore[attr-defined]
-        ev.direction = -1  # type: ignore[attr-defined]
-        sol = solve_ivp(rhs, (0.0, 20.0), [x1, v1], method="Radau", events=ev, rtol=1.0e-12, atol=1.0e-14)
-        if not sol.success or sol.t_events[0].size == 0:
-            raise RuntimeError(f"restitution_elastogap failed near critical zeta={z}")
-        return float(-sol.y_events[0][0][1])
+        qt2 = q * t2 * t2
+        c_val = 1.0
+        s_scale = 1.0
+        c_term = 1.0
+        s_term = 1.0
+        for k in range(1, 9):
+            c_term *= -qt2 / ((2 * k - 1) * (2 * k))
+            s_term *= -qt2 / ((2 * k) * (2 * k + 1))
+            c_val += c_term
+            s_scale += s_term
+        s_val = t2 * s_scale
+        v_sep = math.exp(-z * t2) * (v1 * c_val - (x1 + z * v1) * s_val)
+        return float(-v_sep)
 
     if z < 1.0:
         wd = math.sqrt((1.0 - z) * (1.0 + z))
@@ -422,7 +455,7 @@ def restitution_elastogap(zeta: float) -> float:
 def elastogap_large_beta_asymptote(zeta: float) -> float:
     """Large-damping asymptote 1 / (sqrt(2) * 2 * zeta) for MSL ElastoGap (beta >> 1 only)."""
     z = _validate_pos("zeta", zeta)
-    return 1.0 / (math.sqrt(2.0) * 2.0 * z)
+    return (0.5 / math.sqrt(2.0)) / z
 
 
 # ---------------------------------------------------------------------------
@@ -505,23 +538,30 @@ def _count_present_scheduled_interior(
     t_lo: float,
     t_hi: float,
 ) -> int:
-    """Count strictly-interior unique times in ``uniq_times`` that match ``sched_sorted``."""
+    """Count distinct strictly-interior scheduled timestamps present in ``uniq_times``."""
     eps_end = 1.0e-15 * max(1.0, abs(t_lo), abs(t_hi))
     eps_match = 1.0e-11 * max(1.0, abs(t_lo), abs(t_hi))
     interior = uniq_times[(uniq_times > t_lo + eps_end) & (uniq_times < t_hi - eps_end)]
     if interior.size == 0 or sched_sorted.size == 0:
         return 0
     idx = np.searchsorted(sched_sorted, interior)
-    count = 0
+    matched_sched_indices: set[int] = set()
     for ti, pos in zip(interior, idx):
-        matched = False
-        if pos < sched_sorted.size and abs(float(sched_sorted[pos]) - float(ti)) <= eps_match:
-            matched = True
-        elif pos > 0 and abs(float(sched_sorted[pos - 1]) - float(ti)) <= eps_match:
-            matched = True
-        if matched:
-            count += 1
-    return count
+        t_val = float(ti)
+        best_idx: int | None = None
+        best_err = eps_match + 1.0
+        for cand in (int(pos) - 1, int(pos)):
+            if 0 <= cand < sched_sorted.size:
+                sc = float(sched_sorted[cand])
+                if not (t_lo + eps_end < sc < t_hi - eps_end):
+                    continue
+                err = abs(sc - t_val)
+                if err <= eps_match and err < best_err:
+                    best_err = err
+                    best_idx = cand
+        if best_idx is not None:
+            matched_sched_indices.add(best_idx)
+    return len(matched_sched_indices)
 
 
 def extract_contact_episodes(
@@ -691,9 +731,9 @@ def _interp_at(t: np.ndarray, y: np.ndarray, tq: float, side: str) -> float:
     (post-event row) for a left integration endpoint, and ``side='right'`` returns the
     left-hand limit (pre-event row) for a right integration endpoint.
     """
-    if tq <= t[0]:
+    if tq < t[0]:
         return float(y[0])
-    if tq >= t[-1]:
+    if tq > t[-1]:
         return float(y[-1])
     if side == "left":
         pos = int(np.searchsorted(t, tq, side="right"))  # first index strictly > tq
@@ -921,6 +961,7 @@ def audit_numerical_refinement(
     grid_refined: Mapping[str, Any],
     observable_tols: Mapping[str, float],
     *,
+    combined_refined: Mapping[str, Any] | None = None,
     pulse_rel_tol: float = 0.02,
     min_pulse_impulse: float = 0.0,
     min_scheduled_interior: int = 3,
@@ -932,15 +973,19 @@ def audit_numerical_refinement(
     Enforces independent-axis refinement (``tol_refined`` must keep ``step_size``
     fixed to ``baseline`` while strictly tightening ``tolerance``; ``grid_refined``
     must keep ``tolerance`` fixed to ``baseline`` while strictly shrinking
-    ``step_size``). Also compares retained ``event_sequence`` signatures across
-    all three runs when present.
+    ``step_size``). When a fourth ``combined_refined`` run at ``(step_fine, tol_fine)``
+    supplies downstream Gate 2/3 observables, pass it here so Gate 1 verifies it
+    against both ``tol_refined`` (pure grid refinement at fine tol) and
+    ``grid_refined`` (pure tolerance refinement at fine grid) and folds its
+    differences into ``u_num``. Also compares retained ``event_sequence`` signatures
+    across all provided runs when present.
     """
     if not observable_tols:
         raise ValueError("observable_tols must declare at least one target observable")
     p_rel = _validate_nonneg("pulse_rel_tol", pulse_rel_tol)
     m_imp = _validate_nonneg("min_pulse_impulse", min_pulse_impulse)
     max_dtf = _validate_pos("max_dt_fraction", max_dt_fraction)
-    if not isinstance(min_scheduled_interior, int) or min_scheduled_interior < 0:
+    if isinstance(min_scheduled_interior, bool) or not isinstance(min_scheduled_interior, int) or min_scheduled_interior < 0:
         raise ValueError(f"min_scheduled_interior must be an integer >= 0; got {min_scheduled_interior!r}")
 
     tol_b = _validate_pos("baseline.tolerance", baseline["tolerance"])
@@ -963,6 +1008,18 @@ def audit_numerical_refinement(
             f"confounded grid refinement: grid_refined.tolerance ({tol_g}) must match baseline.tolerance ({tol_b})"
         )
 
+    if combined_refined is not None:
+        tol_c = _validate_pos("combined_refined.tolerance", combined_refined["tolerance"])
+        step_c = _validate_pos("combined_refined.step_size", combined_refined["step_size"])
+        if abs(tol_c - tol_t) > 1.0e-12 * max(tol_c, tol_t):
+            raise ValueError(
+                f"combined_refined.tolerance ({tol_c}) must match tol_refined.tolerance ({tol_t})"
+            )
+        if abs(step_c - step_g) > 1.0e-12 * max(step_c, step_g):
+            raise ValueError(
+                f"combined_refined.step_size ({step_c}) must match grid_refined.step_size ({step_g})"
+            )
+
     failures: list[str] = []
     u_num: dict[str, float] = {}
     obs_details: dict[str, dict[str, float]] = {}
@@ -976,8 +1033,7 @@ def audit_numerical_refinement(
         dtol = abs(vt - vb)
         dgrid = abs(vg - vb)
         u_obs = max(dtol, dgrid)
-        u_num[obs] = u_obs
-        obs_details[obs] = {
+        det: dict[str, float] = {
             "baseline": vb,
             "tol_refined": vt,
             "grid_refined": vg,
@@ -990,12 +1046,28 @@ def audit_numerical_refinement(
             failures.append(f"tolerance refinement: {obs} shifted {dtol:.3e} > {t_val:.3e}")
         if dgrid > t_val:
             failures.append(f"grid refinement: {obs} shifted {dgrid:.3e} > {t_val:.3e}")
+        if combined_refined is not None:
+            vc = _validate_finite(f"combined_refined[{obs}]", combined_refined["observables"][obs])
+            dc_grid = abs(vc - vt)
+            dc_tol = abs(vc - vg)
+            u_obs = max(u_obs, dc_grid, dc_tol)
+            det["combined_refined"] = vc
+            det["combined_grid_diff"] = dc_grid
+            det["combined_tol_diff"] = dc_tol
+            det["u_num"] = u_obs
+            if dc_grid > t_val:
+                failures.append(f"combined vs tol_refined grid shift: {obs} shifted {dc_grid:.3e} > {t_val:.3e}")
+            if dc_tol > t_val:
+                failures.append(f"combined vs grid_refined tol shift: {obs} shifted {dc_tol:.3e} > {t_val:.3e}")
+        u_num[obs] = u_obs
+        obs_details[obs] = det
 
-    # Compare retained event signatures across numerical refinements if supplied
-    has_sig = [r.get("event_sequence") is not None for r in (baseline, tol_refined, grid_refined)]
+    # Compare retained event signatures across all provided Gate 1 runs
+    all_runs = [baseline, tol_refined, grid_refined] + ([combined_refined] if combined_refined is not None else [])
+    has_sig = [r.get("event_sequence") is not None for r in all_runs]
     if any(has_sig):
         if not all(has_sig):
-            raise ValueError("if event_sequence is provided on one Gate 1 run, it must be provided on all three")
+            raise ValueError("if event_sequence is provided on one Gate 1 run, it must be provided on all runs")
         sig_b = baseline["event_sequence"]["signature"]
         sig_t = tol_refined["event_sequence"]["signature"]
         sig_g = grid_refined["event_sequence"]["signature"]
@@ -1003,6 +1075,10 @@ def audit_numerical_refinement(
             failures.append(f"tolerance refinement changed event signature: {sig_b!r} -> {sig_t!r}")
         if sig_g != sig_b:
             failures.append(f"grid refinement changed event signature: {sig_b!r} -> {sig_g!r}")
+        if combined_refined is not None:
+            sig_c = combined_refined["event_sequence"]["signature"]
+            if sig_c != sig_b:
+                failures.append(f"combined refinement changed event signature: {sig_b!r} -> {sig_c!r}")
 
     tol_p_fail, tol_p_det = _compare_matched_pulses(
         baseline["episodes"],
@@ -1020,10 +1096,32 @@ def audit_numerical_refinement(
     )
     failures.extend(tol_p_fail)
     failures.extend(grid_p_fail)
+    if combined_refined is not None:
+        cg_fail, _ = _compare_matched_pulses(
+            tol_refined["episodes"],
+            combined_refined["episodes"],
+            rel_tol=p_rel,
+            min_impulse=m_imp,
+            label="combined vs tol_refined",
+        )
+        ct_fail, _ = _compare_matched_pulses(
+            grid_refined["episodes"],
+            combined_refined["episodes"],
+            rel_tol=p_rel,
+            min_impulse=m_imp,
+            label="combined vs grid_refined",
+        )
+        failures.extend(cg_fail)
+        failures.extend(ct_fail)
 
-    cov_target = {"baseline": baseline, "tol_refined": tol_refined, "grid_refined": grid_refined}.get(
-        check_pulse_coverage_on
-    )
+    cov_map: dict[str, Mapping[str, Any]] = {
+        "baseline": baseline,
+        "tol_refined": tol_refined,
+        "grid_refined": grid_refined,
+    }
+    if combined_refined is not None:
+        cov_map["combined_refined"] = combined_refined
+    cov_target = cov_map.get(check_pulse_coverage_on)
     if cov_target is None:
         raise ValueError(f"invalid check_pulse_coverage_on={check_pulse_coverage_on!r}")
 
@@ -1080,36 +1178,47 @@ def _solve_empirical_order(abs_d_prev: float, abs_d_last: float, r_p: float, r_f
     0.0 at equality, and a negative value when the rate grows.
     """
     ratio_d = abs_d_prev / abs_d_last
+    a = math.log(r_p)
+    b = math.log(r_f)
     if abs(r_f - r_p) / max(r_f, r_p) < 1.0e-6:
-        return math.log(ratio_d) / math.log(r_f)
+        return math.log(ratio_d) / b
 
-    # As p -> 0+, f(p) = (r_p^p - 1) / (1 - r_f^(-p)) -> ln(r_p) / ln(r_f).
-    # f(p) is strictly increasing for all real p (negative p corresponds to growing |d|).
-    lim0 = math.log(r_p) / math.log(r_f)
-    if abs(ratio_d - lim0) <= 1.0e-14 * lim0:
+    # As p -> 0, g(p) = (e^(a*p) - 1) / (1 - e^(-b*p))
+    #   = (a/b) * (1 + (a + b)*p/2 + (a^2 + 3*a*b + b^2)*p^2/12 + O(p^3)),
+    # strictly increasing for all real p.
+    lim0 = a / b
+    if ratio_d == lim0 or abs(ratio_d - lim0) <= 1.0e-15 * lim0:
         return 0.0
 
+    max_ab = max(a, b)
+    c1 = 0.5 * (a + b)
+    c2 = (a * a + 3.0 * a * b + b * b) / 12.0
+
     def f_diff(p: float) -> float:
-        if abs(p) < 1.0e-12:
-            return lim0 - ratio_d
-        num = math.expm1(p * math.log(r_p))
-        den = -math.expm1(-p * math.log(r_f))
+        if abs(p) * max_ab < 1.0e-6:
+            return lim0 * (1.0 + p * (c1 + p * c2)) - ratio_d
+        num = math.expm1(a * p)
+        den = -math.expm1(-b * p)
         return (num / den) - ratio_d
 
+    # Overflow-safe bounds ensuring a*p <= 650 and -b*p <= 650 inside expm1
+    p_max = min(100.0, 650.0 / a)
+    p_min = max(-100.0, -650.0 / b)
+
     if ratio_d > lim0:
-        hi = 1.0
-        while f_diff(hi) < 0.0 and hi < 100.0:
-            hi *= 2.0
+        hi = min(1.0, p_max)
+        while f_diff(hi) < 0.0 and hi < p_max:
+            hi = min(2.0 * hi, p_max)
         if f_diff(hi) < 0.0:
             return hi
-        return float(brentq(f_diff, 1.0e-12, hi, xtol=1.0e-13, rtol=1.0e-13, maxiter=200))
+        return float(brentq(f_diff, 0.0, hi, xtol=1.0e-13, rtol=1.0e-13, maxiter=200))
     else:
-        lo = -1.0
-        while f_diff(lo) > 0.0 and lo > -100.0:
-            lo *= 2.0
+        lo = max(-1.0, p_min)
+        while f_diff(lo) > 0.0 and lo > p_min:
+            lo = max(2.0 * lo, p_min)
         if f_diff(lo) > 0.0:
             return lo
-        return float(brentq(f_diff, lo, -1.0e-12, xtol=1.0e-13, rtol=1.0e-13, maxiter=200))
+        return float(brentq(f_diff, lo, 0.0, xtol=1.0e-13, rtol=1.0e-13, maxiter=200))
 
 
 def audit_stiffness_convergence(
@@ -1139,7 +1248,7 @@ def audit_stiffness_convergence(
     """
     if not damping_policy or not damping_policy.strip():
         raise ValueError("damping_policy must be explicitly documented (non-empty string)")
-    if not isinstance(min_levels, int) or min_levels < 3:
+    if isinstance(min_levels, bool) or not isinstance(min_levels, int) or min_levels < 3:
         raise ValueError(f"min_levels must be an integer >= 3; got {min_levels!r}")
     if len(levels) < min_levels:
         raise ValueError(f"need at least {min_levels} stiffness levels; got {len(levels)}")
@@ -1188,7 +1297,7 @@ def audit_stiffness_convergence(
 
     # 1. Event-sequence stability across finest two levels
     sigs = [lv["event_sequence"]["signature"] for lv in levels]
-    coarse_flips = [i for i in range(1, len(sigs) - 1) if sigs[i] != sigs[-1]]
+    coarse_flips = [i for i in range(len(sigs) - 2) if sigs[i] != sigs[i + 1]]
     if sigs[-1] != sigs[-2]:
         status_flags.append("EVENT_REGIME_FLIP")
         failures.append(
@@ -1261,8 +1370,8 @@ def audit_stiffness_convergence(
         obs_ok = True
         obs_notes: list[str] = []
 
-        # Sign reversal above numerical noise floor
-        if d_prev * d_last < 0.0 and (max(abs(d_prev), abs(d_last)) > max(eff_noise, 0.25 * t_val)):
+        # Sign reversal when BOTH increments are individually resolved above noise
+        if d_prev * d_last < 0.0 and both_above_noise:
             obs_ok = False
             obs_notes.append("signed_difference_reversal_above_noise")
             status_flags.append("UNCONVERGED_STIFFNESS")
@@ -1354,6 +1463,30 @@ def _single_path_is_isolated(rep: Mapping[str, Any]) -> bool:
     return True
 
 
+def _path_identity(rep: Mapping[str, Any]) -> tuple[Any, Any]:
+    """Canonical constitutive path identity ``(ratio, damping_policy)`` for duplicate-path detection."""
+    r_raw = rep.get("ratio")
+    if isinstance(r_raw, bool):
+        raise ValueError(f"path ratio must not be bool; got {r_raw!r}")
+    if isinstance(r_raw, (int, float, np.floating, np.integer)):
+        rf = float(r_raw)
+        if math.isnan(rf):
+            raise ValueError("path ratio must not be NaN")
+        r_key: Any = rf
+    elif r_raw is None:
+        r_key = None
+    else:
+        r_key = str(r_raw).strip()
+
+    dp_raw = rep.get("damping_policy")
+    if dp_raw is None:
+        stf = rep.get("stiffness")
+        if isinstance(stf, Mapping):
+            dp_raw = stf.get("damping_policy")
+    dp_key = str(dp_raw).strip() if dp_raw is not None else None
+    return (r_key, dp_key)
+
+
 def audit_ratio_sensitivity(
     path_reports: Mapping[str, Mapping[str, Any]],
     observable_tols: Mapping[str, float],
@@ -1363,19 +1496,23 @@ def audit_ratio_sensitivity(
 ) -> dict[str, Any]:
     """Gate 3: between-path stiffness-ratio sensitivity and final verdict.
 
-    Verifies that every path passed Gate 1 and Gate 2 at tolerances ``<= observable_tols``
-    for each declared observable.
+    Verifies that every path passed Gate 1 and Gate 2 with documented
+    ``observable_tols <= observable_tols`` (Gate 3) for each declared observable.
+    Counts distinct constitutive path identities ``(ratio, damping_policy)`` so
+    submitting the same path twice under different names cannot bypass the
+    single-path guard.
 
-    For multiple paths (``>= 2``), evaluates **every pair** ``(p1, p2)`` on each
-    observable using separation bounds ``[max(0, diff - u_pair), diff + u_pair]``:
+    For multiple distinct paths (``>= 2``), evaluates **every pair** ``(p1, p2)`` on
+    each observable using separation bounds ``[max(0, diff - u_pair), diff + u_pair]``:
       - ``CONFIRMED_SHIFT``: ``diff - u_pair > tol`` (lower bound exceeds tol).
       - ``AGREED_WITHIN_TOL``: ``diff + u_pair <= tol`` (upper bound within tol).
       - ``UNRESOLVED``: otherwise (comparison cannot resolve agreement vs shift).
 
     Verdicts:
-      - ``PATH_UNQUALIFIED``: any path failed Gate 1/2 or used looser Gate 1/2 tolerances.
-      - ``CONVERGED_DECLARED_RATIO``: single qualified path with ``declared_ratio_only=True``.
-      - ``RATIO_UNEXPLORED``: single qualified multi-contact path without ``declared_ratio_only=True``.
+      - ``PATH_UNQUALIFIED``: any path failed Gate 1/2, omitted/used looser Gate 1/2
+        tolerances, or carried non-finite/excessive Gate 1/2 uncertainties.
+      - ``CONVERGED_DECLARED_RATIO``: single distinct qualified path with ``declared_ratio_only=True``.
+      - ``RATIO_UNEXPLORED``: single distinct qualified multi-contact path without ``declared_ratio_only=True``.
       - ``CONVERGED_PATH_DEPENDENT``: all paths qualified, and either resolved topologies differ
         or at least one observable pair has ``CONFIRMED_SHIFT``.
       - ``CONVERGED_RIGID_LIKE``: all paths qualified, topologies match, and every observable
@@ -1402,21 +1539,31 @@ def audit_ratio_sensitivity(
             reasons.extend(list(num["failures"]))
         if not bool(stf["passed"]):
             reasons.extend(list(stf["failures"]))
+        g1_tols = num.get("observable_tols")
+        g2_tols = stf.get("observable_tols")
         for obs, tol in checked_tols.items():
             _validate_finite(f"{pname}.observables[{obs}]", rep["observables"][obs])
             if obs not in num["u_num"] or obs not in stf["u_stiff"]:
                 reasons.append(f"observable {obs!r} was not audited by Gate 1 and Gate 2")
                 continue
-            g1_tol = num.get("observable_tols", {}).get(obs)
-            g2_tol = stf.get("observable_tols", {}).get(obs)
-            if g1_tol is not None and g1_tol > tol * (1.0 + 1.0e-12):
-                reasons.append(f"Gate 1 audited {obs!r} at looser tol {g1_tol:.3e} > Gate 3 tol {tol:.3e}")
-            if g2_tol is not None and g2_tol > tol * (1.0 + 1.0e-12):
-                reasons.append(f"Gate 2 audited {obs!r} at looser tol {g2_tol:.3e} > Gate 3 tol {tol:.3e}")
-            if _validate_nonneg(f"{pname}.u_num[{obs}]", num["u_num"][obs]) > tol:
-                reasons.append(f"Gate 1 u_num[{obs!r}]={num['u_num'][obs]:.3e} > tol {tol:.3e}")
-            if _validate_nonneg(f"{pname}.u_stiff[{obs}]", stf["u_stiff"][obs]) > tol:
-                reasons.append(f"Gate 2 u_stiff[{obs!r}]={stf['u_stiff'][obs]:.3e} > tol {tol:.3e}")
+            if not isinstance(g1_tols, Mapping) or obs not in g1_tols:
+                reasons.append(f"Gate 1 report missing observable_tols[{obs!r}]")
+            else:
+                g1_tol = _validate_pos(f"{pname}.numerical.observable_tols[{obs!r}]", g1_tols[obs])
+                if g1_tol > tol * (1.0 + 1.0e-12):
+                    reasons.append(f"Gate 1 audited {obs!r} at looser tol {g1_tol:.3e} > Gate 3 tol {tol:.3e}")
+            if not isinstance(g2_tols, Mapping) or obs not in g2_tols:
+                reasons.append(f"Gate 2 report missing observable_tols[{obs!r}]")
+            else:
+                g2_tol = _validate_pos(f"{pname}.stiffness.observable_tols[{obs!r}]", g2_tols[obs])
+                if g2_tol > tol * (1.0 + 1.0e-12):
+                    reasons.append(f"Gate 2 audited {obs!r} at looser tol {g2_tol:.3e} > Gate 3 tol {tol:.3e}")
+            u_n = _validate_nonneg_allow_inf(f"{pname}.u_num[{obs}]", num["u_num"][obs])
+            if not math.isfinite(u_n) or u_n > tol:
+                reasons.append(f"Gate 1 u_num[{obs!r}]={u_n:.3e} > tol {tol:.3e}")
+            u_s = _validate_nonneg_allow_inf(f"{pname}.u_stiff[{obs}]", stf["u_stiff"][obs])
+            if not math.isfinite(u_s) or u_s > tol:
+                reasons.append(f"Gate 2 u_stiff[{obs!r}]={u_s:.3e} > tol {tol:.3e}")
         if reasons:
             unqualified[pname] = {
                 "numerical_status": num["status"],
@@ -1436,12 +1583,13 @@ def audit_ratio_sensitivity(
             "unresolved_observables": [],
         }
 
-    if len(pnames) == 1:
-        p0 = pnames[0]
-        rep0 = path_reports[p0]
+    identities = {p: _path_identity(path_reports[p]) for p in pnames}
+    distinct_identities = set(identities.values())
+
+    if len(distinct_identities) < 2:
         if declared_ratio_only:
             verdict = "CONVERGED_DECLARED_RATIO"
-        elif isolated_single_contact and _single_path_is_isolated(rep0):
+        elif isolated_single_contact and all(_single_path_is_isolated(path_reports[p]) for p in pnames):
             verdict = "CONVERGED_RIGID_LIKE"
         else:
             verdict = "RATIO_UNEXPLORED"
@@ -1451,12 +1599,17 @@ def audit_ratio_sensitivity(
             "path_dependent": False,
             "unqualified_paths": {},
             "topology_differs": False,
+            "distinct_path_count": len(distinct_identities),
             "observable_spreads": {
                 obs: {
-                    "values": {p0: float(rep0["observables"][obs])},
-                    "spread": 0.0,
+                    "values": {p: float(path_reports[p]["observables"][obs]) for p in pnames},
+                    "spread": max(float(path_reports[p]["observables"][obs]) for p in pnames)
+                    - min(float(path_reports[p]["observables"][obs]) for p in pnames),
                     "tol": tol,
-                    "within_path_uncertainty": float(rep0["numerical"]["u_num"][obs] + rep0["stiffness"]["u_stiff"][obs]),
+                    "within_path_uncertainty": max(
+                        float(path_reports[p]["numerical"]["u_num"][obs] + path_reports[p]["stiffness"]["u_stiff"][obs])
+                        for p in pnames
+                    ),
                     "status": "SINGLE_PATH",
                     "significant_shift": False,
                 }
