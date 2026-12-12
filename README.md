@@ -80,3 +80,7 @@ Use [LiquidColumn](experiments/liquid-b1/README.md) for variable liquid inertia 
 ## Planar hydrostatics
 
 [Finite-heel flotation](experiments/hydro-b2/README.md) covers cylindrical and rectangular solids in a fixed bath, with native planar force and torque composition, asymmetric pontoons and independent pressure checks.
+
+## Finite reservoirs
+
+[Changing liquid level and bed support](experiments/reservoir-b3/README.md) covers an upright prism in a constant-area vessel. Use `draftAt` for a known pose or `equilibrium` for quasi-static support in one liquid. Try `Sollab.Examples.Reservoir.Ballast` and `Drain` for grounding and refloating. These examples assume a permeable bed and exclude impact and hydraulic port pressure correction.
