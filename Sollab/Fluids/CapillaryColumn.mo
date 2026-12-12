@@ -19,13 +19,14 @@ model CapillaryColumn "Vertical wetting tube with entrance inertia and dissipati
   M.Sources.ConstantForce suction(f_constant=2*pi*r*sigma*cos(theta));
   M.Sources.Force drag;
   M.Interfaces.Flange_a load "Optional external force at column height";
-  SI.Position h(start=h0,fixed=true);
-  SI.Velocity v(start=0,fixed=true);
-  SI.Energy kinetic=0.5*rho*A*(h+entrance)*v^2;
+  SI.Position h=plug.h;
+  SI.Velocity v=plug.v;
+  SI.Energy kinetic=plug.kinetic;
   SI.Energy potential=0.5*head.c*h^2;
-  SI.Power dissipation=8*pi*mu*h*v^2+0.5*pickup*rho*A*abs(v)^3;
+  SI.Power dissipation=8*pi*mu*h*v^2+plug.loss;
 protected
-  M.Sources.Force inertia;
+  LiquidColumn plug(final area=A,final rho=rho,final h0=h0,
+    final entrance=entrance,final pickup=pickup);
 equation
   assert(r>0 and rho>0 and g>0 and sigma>0 and mu>=0 and entrance>0 and
     theta>=0 and theta<pi/2 and pickup>=0 and h0>=0,"Invalid wetting column parameters");
@@ -34,11 +35,8 @@ equation
   connect(head.flange_b,load);
   connect(drag.flange,load);
   connect(suction.flange,load);
-  connect(inertia.flange,load);
-  h=load.s;
-  der(h)=v;
+  connect(plug.flange,load);
   drag.f=-8*pi*mu*h*v;
-  inertia.f=-rho*A*((h+entrance)*der(v)+0.5*v*v+0.5*pickup*v*abs(v));
   annotation(Documentation(info="<html>Uniform tube fed from a large bath. Fixed contact angle,
   plug inertia, quasi-steady viscous loss. The half-square term follows from differentiating
   kinetic energy. Pickup is a modelling choice. No dry re-entry, contact hysteresis or overflow.</html>"));

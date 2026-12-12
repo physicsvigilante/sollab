@@ -72,3 +72,7 @@ The research question is how an LLM can turn a physical question into a native M
 - The owner and ChatGPT develop SolLab collaboratively. PhysLab and ProLab are separate projects; their architecture is not a requirement for SolLab.
 
 The exploration sequence and eventual architecture remain open to evidence and owner decisions.
+
+## Fixed-inlet liquid columns and experiment replay
+
+Use [LiquidColumn](experiments/liquid-b1/README.md) for variable liquid inertia in a constant-area tube with a stationary inlet. Connect MSL translational loads separately. Supply a positive seed or entrance length and stop before dry-out or overflow. For a vertical circular capillary prefer CapillaryColumn with h0 for initialization. See [Live Viewer comparison replay](experiments/replay/README.md) for the ring, piston and fog cases.

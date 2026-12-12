@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "mode": "physical time",
+  "load": {
+    "className": "AnnularCapillary",
+    "files": [
+      "experiments/liquid-b1/AnnularCapillary.mo"
+    ],
+    "stopTime": 12,
+    "stepSize": 0.005,
+    "tolerance": 1e-09,
+    "overrides": {
+      "innerRadius": 0.00075
+    }
+  },
+  "panels": [
+    {
+      "y": [
+        "plain.h",
+        "annulus.h"
+      ]
+    }
+  ],
+  "units": {
+    "plain.h": "m",
+    "annulus.h": "m",
+    "heightMm[2]": "mm"
+  },
+  "compare": {
+    "innerRadius": 0.00065
+  },
+  "hud": [
+    {
+      "channel": "heightMm[2]",
+      "label": "Annular rise (mm)"
+    }
+  ],
+  "camera": {
+    "view": "side",
+    "frame": "stationary",
+    "zoom": 1.5
+  },
+  "playback": {
+    "time": 0.5,
+    "play": true,
+    "speed": 1.1,
+    "repeat": true
+  }
+}

@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "mode": "parameter scan",
+  "load": {
+    "className": "FogMixingLive",
+    "files": [
+      "experiments/replay/fixtures/FogMixer.mo",
+      "experiments/replay/fixtures/FogMixingLive.mo"
+    ],
+    "stopTime": 1,
+    "stepSize": 0.001,
+    "tolerance": 1e-09,
+    "overrides": {
+      "inletRH": 0.85
+    }
+  },
+  "panels": [
+    {
+      "x": "warmPercent",
+      "y": [
+        "condensateMg"
+      ]
+    },
+    {
+      "x": "warmPercent",
+      "y": [
+        "outletPercentRH"
+      ]
+    }
+  ],
+  "units": {
+    "condensateMg": "mg/kg dry air",
+    "outletPercentRH": "% RH",
+    "warmPercent": "% warm dry air"
+  },
+  "compare": {
+    "inletRH": 0.71
+  },
+  "hud": [
+    {
+      "channel": "condensateMg",
+      "label": "Scan, liquid (mg/kg dry air)"
+    }
+  ],
+  "camera": {
+    "view": "side",
+    "frame": "stationary",
+    "zoom": 1.5
+  },
+  "playback": {
+    "time": 0,
+    "play": true,
+    "speed": 0.09,
+    "repeat": true
+  }
+}

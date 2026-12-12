@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "mode": "physical time",
+  "load": {
+    "className": "KickedPistonLive",
+    "files": [
+      "experiments/replay/fixtures/Piston.mo",
+      "experiments/replay/fixtures/KickedPistonLive.mo"
+    ],
+    "stopTime": 14,
+    "stepSize": 0.005,
+    "tolerance": 1e-09,
+    "overrides": {
+      "damping": 20
+    }
+  },
+  "panels": [
+    {
+      "y": [
+        "displacementMm[1]",
+        "displacementMm[2]"
+      ]
+    },
+    {
+      "y": [
+        "dissipated[2]"
+      ]
+    }
+  ],
+  "units": {
+    "displacementMm[1]": "mm",
+    "displacementMm[2]": "mm",
+    "dissipated[2]": "J"
+  },
+  "compare": {
+    "damping": 30
+  },
+  "hud": [
+    {
+      "channel": "displacementMm[1]",
+      "label": "Retained heat, displacement (mm)"
+    }
+  ],
+  "camera": {
+    "view": "side",
+    "frame": "stationary",
+    "zoom": 1.4
+  },
+  "playback": {
+    "time": 0,
+    "play": true,
+    "speed": 1,
+    "repeat": true
+  }
+}
