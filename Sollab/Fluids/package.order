@@ -3,3 +3,5 @@ LiquidColumn
 CapillaryColumn
 submergedMoments
 PlanarBuoyancy
+draftAt
+equilibrium
