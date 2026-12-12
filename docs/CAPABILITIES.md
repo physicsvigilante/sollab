@@ -179,3 +179,7 @@ Use [LiquidColumn](../experiments/liquid-b1/README.md) for variable liquid inert
 ## Finite reservoirs
 
 [Changing liquid level and bed support](../experiments/reservoir-b3/README.md) covers an upright prism in a constant-area vessel. Use `draftAt` for a known pose or `equilibrium` for quasi-static support in one liquid. Try `Sollab.Examples.Reservoir.Ballast` and `Drain` for grounding and refloating. These examples assume a permeable bed and exclude impact and hydraulic port pressure correction.
+
+## Stationary fitting loads and moving jets
+
+[Momentum examples and checks](../experiments/momentum-b4/README.md) cover force and torque on a stationary two-section fitting. Try `Sollab.Examples.Momentum.Bend` with a prescribed loss coefficient. For a translating point deflector use `Sollab.Examples.Momentum.Vane`, which tracks intercepted flow and changing jet energy separately.

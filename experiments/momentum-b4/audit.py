@@ -1,7 +1,7 @@
 """Independent scientific regression for stationary planar fitting loads (Phase B4).
 
 Exposes ``audit(run)`` using the ``run(name, tag, end, step, refuse='', **params)``
-interface from ``experiments/reservoir-b3/cases.py``. Every probe sets all twelve
+interface from ``experiments/momentum-b4/cases.py``. Every probe sets all twelve
 scalar ``Probe`` parameters explicitly and verifies outputs ``(Fx, Fy, M)`` against
 an alternate virtual-work / control-volume surface-quadrature derivation with
 explicit exterior ambient pressure cancellation, plus independent geometric
