@@ -1,6 +1,6 @@
 # Live Viewer acceptance | Milestone A
 
-**Accepted for local integration.** The final pass used the library class directly in Live Viewer 0.5.1-overlays. No temporary Modelica wrapper is required. OMEdit playback, public connectivity and sustained frame rates remain outside scope.
+**Accepted for local integration and verified on the installed viewer.** The final pass used the library class directly in Live Viewer 0.5.1-overlays. No temporary Modelica wrapper is required. OMEdit playback, public connectivity and sustained frame rates remain outside scope.
 
 ## Scope and evidence
 
@@ -33,3 +33,9 @@ Use SI units and radians. Change theta to 1.0471975511965976 for the second case
 | 0 degrees | 1200 | 62.5 | 97 |
 
 All seven controls were discovered and verified at runtime. All three updates retained the compiled model generation and returned incremental browser acknowledgements with new run IDs. Heights agreed with the static formula within 2 micrometres. Pixel counts depend on viewport and zoom. These tests concern a uniform tube, with no contact-angle junction.
+
+## Installation check
+
+The installed 0.5.1-overlays service loaded the integrated library from main with matching disk and compiler fingerprints. A fresh WebGL client on the local MCP service repeated all 11 playback checks and 33 numerical comparisons against the archived native results. The pressure-wave colour test gave a correlation of 0.974. The three incremental Rise updates reproduced the heights and pixel counts above without recompiling.
+
+At 900 s, Calorimetry with waterStart of 313.15 K gave a liquid fraction of 0.943114 and water at 273.15 K. Changing waterStart to 323.15 K melted all the ice and left the water at 278.309 K. These checks cover the local service only.

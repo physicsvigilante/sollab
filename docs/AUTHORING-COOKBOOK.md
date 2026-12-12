@@ -260,6 +260,14 @@ Proven pure-component composition patterns (zero hand-written equations of motio
 | **`HeatCapacitor.T` `nominal = 300 K` scaling** | `SI.Temperature` has default `nominal = 300 K`, so the integrator scales friction-calorimeter integration error by `300 * Tolerance` (`~1.5e-6 J` drift at `Tolerance = 1e-9`). Overriding `T(nominal = 1.0)` alone triggers an OMC alias-nominal conflict warning against `port.T`; instead keep default `nominal` and use `Tolerance = 1e-10`–`1e-11` for zero warnings and verify energy-budget drift against the scenario tolerance. |
 
 
+### 7.3 Thermal and fluid experiments
+
+Choose a starting model in [Sollab.Examples.ThermalFluid](../experiments/thermal-a/README.md). Use native MSL heat ports, capacities, conductors and fluid vessels where their assumptions fit. Keep the energy or mass balance independent of the animation.
+
+- **Heat transfer.** Use `Sollab.Thermo.ConductionPath` for distributed axial or cylindrical conduction. Supply volumetric heat capacity in J/(m^3 K). Connect the actual surface ports. Integrate `-b.Q_flow` for heat delivered at b. Double the cell count to check early transients. A power crossover and a cumulative heat crossover can occur at different times.
+- **Capillary rise.** Use `Sollab.Fluids.CapillaryColumn` for a uniform tube. In `Rise`, vary `radius`, `sigma`, `gravity`, `theta` (radians), `density`, `viscosity` and `pickup` at runtime. Compare `tube.h` with the unloaded static reference `tube.equilibrium`. Resolve the first peak separately from settling. See the [tested parameter sets](../experiments/thermal-a/LIVE-ACCEPTANCE.md).
+- **Animation.** Bind `Sollab.Visualizers.ProcessViews` to simulated outputs. Use `Gauge` for a dimensionless melt fraction, `Vessel` for height above the floor and `Bore` for the two piston face positions. Use `Profile` or `Strip` with common colour limits across comparisons. Check clipping before interpreting a uniform colour. Set `animate=false` before translation for physics-only runs.
+
 ## 8. Equilibrium, normal modes, stability and parameter dependence
 
 ### Recipe A — Equilibrium → modes → stability
