@@ -1,3 +1,5 @@
 SubmergedBody1D
 LiquidColumn
 CapillaryColumn
+submergedMoments
+PlanarBuoyancy

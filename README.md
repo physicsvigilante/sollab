@@ -76,3 +76,7 @@ The exploration sequence and eventual architecture remain open to evidence and o
 ## Fixed-inlet liquid columns and experiment replay
 
 Use [LiquidColumn](experiments/liquid-b1/README.md) for variable liquid inertia in a constant-area tube with a stationary inlet. Connect MSL translational loads separately. Supply a positive seed or entrance length and stop before dry-out or overflow. For a vertical circular capillary prefer CapillaryColumn with h0 for initialization. See [Live Viewer comparison replay](experiments/replay/README.md) for the ring, piston and fog cases.
+
+## Planar hydrostatics
+
+[Finite-heel flotation](experiments/hydro-b2/README.md) covers cylindrical and rectangular solids in a fixed bath, with native planar force and torque composition, asymmetric pontoons and independent pressure checks.

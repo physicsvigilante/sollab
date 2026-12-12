@@ -1,0 +1,361 @@
+{
+  "sources": {
+    "Sollab/Examples/Hydrostatics.mo": "a147f5f4c1e8a175111754e3ce57461ca9d3069e56441c86108e9b7ad3b6b911",
+    "Sollab/Fluids/CapillaryColumn.mo": "d4c85700e608704bc344939fa51d44e04c290564f0dee57727e0868f82b70539",
+    "Sollab/Fluids/LiquidColumn.mo": "4f830bc77f6032253c58c51bcdcff90f2f4e539274c163e2b540fff5eafd99ed",
+    "Sollab/Fluids/package.mo": "4779b24b4db892d4e9167e0f0c476e86b57cb3e52ee24b5799f6badb5ca24119",
+    "Sollab/Fluids/package.order": "c577cf52430b7751128c24bd88c6ce0c47a161c67a37ce7d41ac5b04d206610c",
+    "Sollab/Fluids/PlanarBuoyancy.mo": "5a3685907813a6c90a88fda645c68468daef923f4e71bb6d00fea49cf078dd18",
+    "Sollab/Fluids/SubmergedBody1D.mo": "b49d5eb57e85b56eedcbf95a5c4e6e714bae9004e542259f12626dc6b195d2a3",
+    "Sollab/Fluids/submergedMoments.mo": "94d64d1ff1ad8fa0bcae46407af46b418bb5ce96d589d32999db2523d4701f0b",
+    "Gravity.mo": "7f298e1911b9ea3b95e9bcf260205489b48da9aac7aea9e1eae74c5672a06ec0",
+    "Sweep.mo": "01d29ff151590db8a4cb52f19888297fc7869ac23554ce494fb17b518a0e149c"
+  },
+  "nativeCases": 49,
+  "refusals": [
+    "invalid",
+    "overlap",
+    "horizontalGravity",
+    "up",
+    "weightless",
+    "noThickness",
+    "noDensity",
+    "negativeBallast"
+  ],
+  "convergence": {
+    "narrowAgainstPolygon_rad": {
+      "base": 6.919100770641506e-05,
+      "tight": 1.3303539954878651e-05,
+      "fine": 1.9804589299621256e-06,
+      "narrowRef": 2.8684195085837416e-07
+    },
+    "finestAvailablePair_rad": {
+      "free": 3.5852677493508622e-09,
+      "mirror": 3.5852677493508622e-09,
+      "offset": 3.3697574730595647e-09,
+      "inverted": 3.446794885064719e-07,
+      "drop": 3.1934602739980278e-09,
+      "heave": 1.3664533393515592e-15,
+      "horizontal": 2.115278319170244e-08,
+      "deep": 3.9069009138970046e-09,
+      "narrow": 1.6936169791037514e-06,
+      "wide": 2.3795572109963636e-09,
+      "near": 8.440658502001375e-10,
+      "large": 2.609258575314577e-07
+    },
+    "maxAngleDifferences_rad": {
+      "free": 2.7603246910423707e-08,
+      "mirror": 2.7603246910423707e-08,
+      "offset": 3.0413967011533316e-08,
+      "inverted": 2.4245370626729823e-06,
+      "drop": 5.253818946560074e-08,
+      "heave": 7.954713185559845e-15,
+      "horizontal": 9.219019891926195e-08,
+      "deep": 3.2376987091353726e-08,
+      "narrow": 5.588746775153641e-05,
+      "wide": 7.3469360612615775e-09,
+      "near": 2.378996461632754e-09,
+      "large": 7.811251736544733e-07
+    },
+    "criticalHalfSpacing_m": 0.13844373104863458,
+    "nonzeroEquilibrium_rad": 0.010163901222443344,
+    "inside": {
+      "angle": 0.01,
+      "initialNative": 4.863620327040036e-07,
+      "initialExact": 4.863620413405678e-07
+    },
+    "outside": {
+      "angle": 0.02,
+      "initialNative": -8.733904897343155e-05,
+      "initialExact": -8.733904898199699e-05
+    }
+  },
+  "asymmetric": {
+    "base": {
+      "eccentric": {
+        "force_N": 8.526512829121202e-14,
+        "torque_Nm": 2.4868995751603507e-14,
+        "height_m": 8.29039720207092e-09,
+        "angle_rad": 1.1216352635687234e-08,
+        "energy_J": 8.013907581982949e-08
+      },
+      "relocated": {
+        "force_N": 8.526512829121202e-14,
+        "torque_Nm": 2.4868995751603507e-14,
+        "height_m": 4.2741581246508176e-09,
+        "angle_rad": 4.998966290827717e-09,
+        "energy_J": 4.480598647660372e-08
+      },
+      "datum": {
+        "force_N": 8.526512829121202e-14,
+        "torque_Nm": 2.842170943040401e-14,
+        "height_m": 4.2741561817605245e-09,
+        "angle_rad": 4.998959930897773e-09,
+        "energy_J": 4.480599358203108e-08
+      },
+      "frame": {
+        "force_N": 8.526512829121202e-14,
+        "torque_Nm": 2.4868995751603507e-14,
+        "height_m": 8.290379209519028e-09,
+        "angle_rad": 1.1216316269106914e-08,
+        "energy_J": 8.013891950042762e-08
+      },
+      "balanced": {
+        "force_N": 7.105427357601002e-14,
+        "torque_Nm": 1.4210854715202004e-14,
+        "height_m": 1.457167719820518e-16,
+        "angle_rad": 1.467959449301772e-15,
+        "energy_J": 1.7763568394002505e-15
+      },
+      "capsize": {
+        "force_N": 1.4210854715202004e-13,
+        "torque_Nm": 3.194666753358888e-14,
+        "height_m": 9.247768129397316e-09,
+        "angle_rad": 6.027333787628208e-08,
+        "energy_J": 2.489360007018604e-07
+      },
+      "dry": {
+        "force_N": 2.2737367544323206e-13,
+        "torque_Nm": 7.194245199571014e-14,
+        "height_m": 7.310040456287581e-08,
+        "angle_rad": 5.628010697478203e-07,
+        "energy_J": 9.049909479585949e-07
+      },
+      "relocationError": 6.526053235138274e-09
+    },
+    "tight": {
+      "eccentric": {
+        "force_N": 8.526512829121202e-14,
+        "torque_Nm": 2.6645352591003757e-14,
+        "height_m": 1.1782804176796446e-09,
+        "angle_rad": 1.5399939322889578e-09,
+        "energy_J": 1.0828804519746882e-08
+      },
+      "relocated": {
+        "force_N": 9.947598300641403e-14,
+        "torque_Nm": 3.375077994860476e-14,
+        "height_m": 1.1012613113092762e-09,
+        "angle_rad": 1.549977697405669e-09,
+        "energy_J": 9.7880246130444e-09
+      },
+      "datum": {
+        "force_N": 8.526512829121202e-14,
+        "torque_Nm": 2.4868995751603507e-14,
+        "height_m": 8.441312787654809e-10,
+        "angle_rad": 8.700432429630672e-10,
+        "energy_J": 7.291744097415176e-09
+      },
+      "frame": {
+        "force_N": 8.526512829121202e-14,
+        "torque_Nm": 2.4868995751603507e-14,
+        "height_m": 1.156848061789617e-09,
+        "angle_rad": 1.2413751748546406e-09,
+        "energy_J": 1.044219999357665e-08
+      },
+      "balanced": {
+        "force_N": 7.105427357601002e-14,
+        "torque_Nm": 1.4210854715202004e-14,
+        "height_m": 1.457167719820518e-16,
+        "angle_rad": 1.467959449301772e-15,
+        "energy_J": 1.7763568394002505e-15
+      },
+      "capsize": {
+        "force_N": 2.2737367544323206e-13,
+        "torque_Nm": 3.4861002973229915e-14,
+        "height_m": 1.7702369431438214e-09,
+        "angle_rad": 1.2946925309620383e-08,
+        "energy_J": 5.744442432842334e-08
+      },
+      "dry": {
+        "force_N": 2.2737367544323206e-13,
+        "torque_Nm": 7.505107646466058e-14,
+        "height_m": 3.2748369849233683e-09,
+        "angle_rad": 4.1528114280708905e-08,
+        "energy_J": 1.8001056645289282e-07
+      },
+      "relocationError": 6.844597449581769e-10
+    },
+    "fine": {
+      "eccentric": {
+        "force_N": 8.526512829121202e-14,
+        "torque_Nm": 2.842170943040401e-14,
+        "height_m": 2.014111447068423e-10,
+        "angle_rad": 1.9636675618883714e-10,
+        "energy_J": 1.708837515934647e-09
+      },
+      "relocated": {
+        "force_N": 8.526512829121202e-14,
+        "torque_Nm": 2.3092638912203256e-14,
+        "height_m": 1.5763379490607576e-10,
+        "angle_rad": 1.585905295975465e-10,
+        "energy_J": 1.350295875113261e-09
+      },
+      "datum": {
+        "force_N": 8.526512829121202e-14,
+        "torque_Nm": 2.4868995751603507e-14,
+        "height_m": 1.4038325363285864e-10,
+        "angle_rad": 1.384055092756853e-10,
+        "energy_J": 1.1798775290117192e-09
+      },
+      "frame": {
+        "force_N": 8.526512829121202e-14,
+        "torque_Nm": 2.6645352591003757e-14,
+        "height_m": 2.0140612788654977e-10,
+        "angle_rad": 1.9634383008337863e-10,
+        "energy_J": 1.7088090942252165e-09
+      },
+      "balanced": {
+        "force_N": 7.105427357601002e-14,
+        "torque_Nm": 1.4210854715202004e-14,
+        "height_m": 1.457167719820518e-16,
+        "angle_rad": 1.467959449301772e-15,
+        "energy_J": 1.7763568394002505e-15
+      },
+      "capsize": {
+        "force_N": 1.7053025658242404e-13,
+        "torque_Nm": 3.108624468950438e-14,
+        "height_m": 2.0130840050480714e-10,
+        "angle_rad": 1.7188117595878794e-09,
+        "energy_J": 4.314248513992425e-09
+      },
+      "dry": {
+        "force_N": 2.2737367544323206e-13,
+        "torque_Nm": 7.460698725481052e-14,
+        "height_m": 4.976707351778131e-09,
+        "angle_rad": 5.235167321870904e-08,
+        "energy_J": 2.7454348128230777e-08
+      },
+      "relocationError": 6.107386818499094e-11
+    }
+  },
+  "live": {
+    "eccentric": {
+      "raft.phi": 0.0,
+      "raft.r[2]": 0.0,
+      "hull[1].lift": 0.0,
+      "hull[2].lift": 0.0
+    },
+    "balanced": {
+      "raft.phi": 0.0,
+      "raft.r[2]": 0.0,
+      "hull[1].lift": 0.0,
+      "hull[2].lift": 0.0
+    },
+    "wide": {
+      "raft.phi": 0.0,
+      "hull[1].lift": 0.0
+    },
+    "free": {
+      "cylinder.tilt": 0.0,
+      "prism.tilt": 0.0
+    }
+  },
+  "base": {
+    "poses": 10080,
+    "boundary": [
+      6.626155586382325e-15,
+      8.972919023226066e-15,
+      2.309597500061147e-15,
+      2.8989430690422672e-15
+    ],
+    "maxEnergyRange_J": 9.536450029656862e-07,
+    "gravity": {
+      "horizontalGravity": {
+        "refused": "requires vertical downward world gravity"
+      },
+      "ten": {
+        "rows": 102,
+        "lift_N": 40.00000000000001
+      },
+      "moon": {
+        "rows": 102,
+        "lift_N": 6.480000000000002
+      },
+      "PairGravity": {
+        "rows": 1002,
+        "cylinder.energyRange_J": 3.644515800260706e-10,
+        "prism.energyRange_J": 3.809521587072595e-10
+      },
+      "TwinGravity": {
+        "rows": 1002,
+        "energyRange_J": 1.0801848304708983e-10
+      },
+      "AsymmetricGravity": {
+        "rows": 1002,
+        "energyRange_J": 3.495823008847765e-08
+      }
+    }
+  },
+  "tight": {
+    "poses": 10080,
+    "boundary": [
+      6.626155586382325e-15,
+      8.972919023226066e-15,
+      2.309597500061147e-15,
+      2.8989430690422672e-15
+    ],
+    "maxEnergyRange_J": 1.5143222498181785e-07,
+    "gravity": {
+      "horizontalGravity": {
+        "refused": "requires vertical downward world gravity"
+      },
+      "ten": {
+        "rows": 102,
+        "lift_N": 40.00000000000001
+      },
+      "moon": {
+        "rows": 102,
+        "lift_N": 6.480000000000002
+      },
+      "PairGravity": {
+        "rows": 1002,
+        "cylinder.energyRange_J": 2.331521642418011e-10,
+        "prism.energyRange_J": 2.4577317958573985e-10
+      },
+      "TwinGravity": {
+        "rows": 1002,
+        "energyRange_J": 2.0754953311552526e-11
+      },
+      "AsymmetricGravity": {
+        "rows": 1002,
+        "energyRange_J": 4.525427144130845e-09
+      }
+    }
+  },
+  "fine": {
+    "poses": 10080,
+    "boundary": [
+      6.626155586382325e-15,
+      8.972919023226066e-15,
+      2.309597500061147e-15,
+      2.8989430690422672e-15
+    ],
+    "maxEnergyRange_J": 2.263555920478666e-08,
+    "gravity": {
+      "horizontalGravity": {
+        "refused": "requires vertical downward world gravity"
+      },
+      "ten": {
+        "rows": 102,
+        "lift_N": 40.00000000000001
+      },
+      "moon": {
+        "rows": 102,
+        "lift_N": 6.480000000000002
+      },
+      "PairGravity": {
+        "rows": 1002,
+        "cylinder.energyRange_J": 1.3860912417840154e-11,
+        "prism.energyRange_J": 1.4868106745780096e-11
+      },
+      "TwinGravity": {
+        "rows": 1002,
+        "energyRange_J": 2.099653784171096e-12
+      },
+      "AsymmetricGravity": {
+        "rows": 1002,
+        "energyRange_J": 5.485425447204761e-10
+      }
+    }
+  }
+}
