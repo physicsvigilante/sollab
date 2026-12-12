@@ -183,3 +183,7 @@ Use [LiquidColumn](../experiments/liquid-b1/README.md) for variable liquid inert
 ## Stationary fitting loads and moving jets
 
 [Momentum examples and checks](../experiments/momentum-b4/README.md) cover force and torque on a stationary two-section fitting. Try `Sollab.Examples.Momentum.Bend` with a prescribed loss coefficient. For a translating point deflector use `Sollab.Examples.Momentum.Vane`, which tracks intercepted flow and changing jet energy separately.
+
+## Open phase-change calorimetry
+
+[Wash and qualification](../experiments/open-b5/README.md) compare retained ice, slurry withdrawal and finite heat transfer. Use `Sollab.Thermo.OpenPhaseChangeStore` for a well-mixed solid and liquid at constant pressure with prescribed mass and enthalpy transport. The model has no vapor inventory.
