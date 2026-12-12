@@ -1,6 +1,6 @@
 # B6 | Spherical gas and film experiments
 
-This isolated research branch adds [SphericalGas](../../Sollab/Fluids/SphericalGas.mo) and two [examples](../../Sollab/Examples/Films.mo). Native MSL handles mass, energy, stream enthalpy, chamber storage, tube resistance, thermal capacity and contact. No new viewer protocol or external library is required.
+B6 provides [SphericalGas](../../Sollab/Fluids/SphericalGas.mo) and two [examples](../../Sollab/Examples/Films.mo). Native MSL handles mass, energy, stream enthalpy, chamber storage, tube resistance, thermal capacity and contact. No new viewer protocol or external library is required.
 
 ## Authoring
 
@@ -35,6 +35,12 @@ Load Sollab.Examples.Films.Pulse. Change G from 1e-6 to .001 W/K with thickness=
 
 Repeat the three numerical suites with suffix 2 on each run label and tolerance 1e-11. Use OMC v1.28.0-dev.2213, Modelica 4.1.0, PlanarMechanics 1.7.0, Python 3.10 with NumPy and SciPy. The packer uses the workspace live-pilot and shared directories and native OMC result reader. Archived replay.py targets the original research results layout and needs no compilation.
 
-Across two tolerances, 66 accepted runs, 76154 float64 rows and 14 expected refusals. Maximum normalized pair inventory error below 3.53e-8 of one reference bubble, settled radius error below 6e-11 m, thermal discrepancy below 3.58e-8 K. Transfer checks one and two surfaces with metered injection and withdrawal through a pressure maximum. At fixed gas temperature and equal stream temperature gas heat flow is -V dp/dt. The thermostat changes sign as pressure peaks even with continuing gas addition. Four further viewer packet runs checked 15010 rows, time identity, centres, sizes and thermal strips. Live browser acceptance remains open. Raw results and trial failures are intentionally outside Git.
+Across two tolerances, 66 accepted runs, 76154 float64 rows and 14 expected refusals. Maximum normalized pair inventory error below 3.53e-8 of one reference bubble, settled radius error below 6e-11 m, thermal discrepancy below 3.58e-8 K. Transfer checks one and two surfaces with metered injection and withdrawal through a pressure maximum. At fixed gas temperature and equal stream temperature gas heat flow is -V dp/dt. The thermostat changes sign as pressure peaks even with continuing gas addition. Four further viewer packet runs checked 15010 rows, time identity, centres, sizes and thermal strips. Raw results and trial failures are intentionally outside Git.
 
-Research baseline 48bafaf0e018854ebf0a5b3515bf941c2fc40549. Independent reviews in workspace experiments/b6-astra. Earlier studies in experiments/phase-b6 and experiments/b6-storage, archived under B6Films, B6Controls, B6Storage, B6Entropy and B6Stability. This branch is not installed.
+Research baseline 48bafaf0e018854ebf0a5b3515bf941c2fc40549. Independent reviews in workspace experiments/b6-astra. Earlier studies in experiments/phase-b6 and experiments/b6-storage, archived under B6Films, B6Controls, B6Storage, B6Entropy and B6Stability.
+
+## Live Viewer 0.6 acceptance
+
+The release candidate passed both comparisons above using tolerance 1e-11 and output intervals of 10 s for Pair and 0.02 s for Pulse. Each cold load and pinned warm change matched all four native channels at five times (80 values total). The browser acknowledged complete scenes and incremental updates. Negative G triggered the expected refusal and preserved the last accepted run. Workspace evidence is in experiments/b6-live.
+
+Qualification covers closed gas and a single open port with isothermal streams at the gas temperature. Multi-port mixing and out-of-range temperature refusals have not been tested. The Pair charge bound applies only at initialization. Treat the radius cutoff as a validity bound.

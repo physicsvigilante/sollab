@@ -92,3 +92,7 @@ Use [LiquidColumn](experiments/liquid-b1/README.md) for variable liquid inertia 
 ## Open phase-change calorimetry
 
 [Wash and qualification](experiments/open-b5/README.md) compare retained ice, slurry withdrawal and finite heat transfer. Use `Sollab.Thermo.OpenPhaseChangeStore` for a well-mixed solid and liquid at constant pressure with prescribed mass and enthalpy transport. The model has no vapor inventory.
+
+## Spherical gas and films
+
+[Pair and Pulse](experiments/films-b6/README.md) explore stability at fixed gas inventory and heat exchange with a film of finite heat capacity. Use `Sollab.Fluids.SphericalGas` with MSL SimpleAir, a prescribed tension per interface and a heat port. The radius follows quasistatic pressure balance. Film survival and rupture are outside the model.
