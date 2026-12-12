@@ -101,6 +101,8 @@ Native MSL electrical, electromechanical (`TranslationalEMF`, `RotationalEMF`) a
 
 ## 5c. Thermodynamics, waves and fluids (reused from sibling projects)
 
+**Milestone A (Dev).** [Thermal and fluid authoring](../experiments/thermal-a/README.md) adds axial and cylindrical diffusion with surface heat ports, an upright wetting column with variable inertia, and five passive sectional views in Sollab.Visualizers.ProcessViews. The eleven Sollab.Examples.ThermalFluid examples include a normalized acoustic line and a steady insulation comparison. See [native limits](../experiments/thermal-a/QUALIFICATION.md) and [browser checks](../experiments/thermal-a/LIVE-ACCEPTANCE.md).
+
 These components come from the owner's sibling projects, copied or adapted with attribution ([REUSE-AND-ATTRIBUTION.md](REUSE-AND-ATTRIBUTION.md)). Each uses standard MSL connectors, so it composes with the mechanics, electrical and thermal parts above with no glue code. Each is also covered by the energy ledger.
 
 - `Sollab.Thermo.IdealGasCylinder` (from physlab) models a sealed ideal gas between two moving pistons, with constant $C_v$ / $\gamma$. Isochoric, exact isobaric (via a massless constant-force boundary in `GasProcesses.Isobaric`; a finite-mass piston is only approximately isobaric with initial slope $Q/(n C_v)$), adiabatic and isothermal processes arise from the boundary conditions alone. (`Modelica.Fluid.Machines.SweptVolume` remains a valid native option for sealed or open-port vessels.) Its ledger store is U + p_amb·V, and a negative control rejects a ledger that omits p_amb·V.

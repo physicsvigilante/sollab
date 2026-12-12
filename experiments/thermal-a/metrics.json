@@ -1,0 +1,170 @@
+{
+  "IcePulse": {
+    "rows": 1004,
+    "event_duplicates": 2,
+    "shapes": 4
+  },
+  "Exchange": {
+    "rows": 1602,
+    "event_duplicates": 1,
+    "shapes": 2
+  },
+  "Calorimetry": {
+    "rows": 1804,
+    "event_duplicates": 2,
+    "shapes": 5
+  },
+  "Compression": {
+    "rows": 1002,
+    "event_duplicates": 1,
+    "shapes": 3
+  },
+  "Equalization": {
+    "rows": 1502,
+    "event_duplicates": 1,
+    "shapes": 9
+  },
+  "Drainage": {
+    "rows": 1502,
+    "event_duplicates": 1,
+    "shapes": 5
+  },
+  "Rise": {
+    "rows": 2002,
+    "event_duplicates": 1,
+    "shapes": 5,
+    "peak_m": 0.022940895956788606,
+    "end_m": 0.018947237472563355
+  },
+  "HollowCylinder": {
+    "rows": 1502,
+    "event_duplicates": 1,
+    "shapes": 48,
+    "power_s": 162.14368656258117,
+    "energy_s": 269.85177677325646
+  },
+  "Insulation": {
+    "rows": 12,
+    "event_duplicates": 1,
+    "shapes": 3,
+    "W": 1.1489253133128388
+  },
+  "Branches": {
+    "rows": 2002,
+    "event_duplicates": 1,
+    "shapes": 106,
+    "power_s": 2.4699894040857493,
+    "energy_s": 3.627008593482665
+  },
+  "Hammer": {
+    "rows": 2402,
+    "event_duplicates": 1,
+    "shapes": 20,
+    "residual_Pa": 1.7763568394002505e-10
+  },
+  "NoView": {
+    "rows": 1804,
+    "event_duplicates": 2
+  },
+  "NoRiseView": {
+    "rows": 2002,
+    "event_duplicates": 1,
+    "peak_m": 0.022940895956788606,
+    "end_m": 0.018947237472563355
+  },
+  "FineCylinder": {
+    "rows": 1502,
+    "event_duplicates": 1,
+    "power_s": 161.97007878377707,
+    "energy_s": 269.77099161490503
+  },
+  "FineBranches": {
+    "rows": 2002,
+    "event_duplicates": 1,
+    "power_s": 2.470778483127238,
+    "energy_s": 3.6288921758111763
+  },
+  "Warm": {
+    "rows": 1806,
+    "event_duplicates": 3,
+    "shapes": 5
+  },
+  "Slow": {
+    "rows": 1602,
+    "event_duplicates": 1,
+    "shapes": 2
+  },
+  "Push": {
+    "rows": 1002,
+    "event_duplicates": 1,
+    "shapes": 3
+  },
+  "Free": {
+    "rows": 1502,
+    "event_duplicates": 1,
+    "shapes": 5
+  },
+  "Thin": {
+    "rows": 6002,
+    "event_duplicates": 1,
+    "shapes": 5,
+    "peak_m": 0.07500000071295879,
+    "end_m": 0.07500000013148089
+  },
+  "ThinOff": {
+    "rows": 6002,
+    "event_duplicates": 1,
+    "peak_m": 0.07500000071295879,
+    "end_m": 0.07500000013148089
+  },
+  "Angle": {
+    "rows": 6002,
+    "event_duplicates": 1,
+    "shapes": 5,
+    "peak_m": 0.03750000008290647,
+    "end_m": 0.03750000000063039
+  },
+  "Iodide": {
+    "rows": 6002,
+    "event_duplicates": 1,
+    "shapes": 5,
+    "peak_m": 0.08655918802984117,
+    "end_m": 0.08655918802984117
+  },
+  "Reversible": {
+    "rows": 2002,
+    "event_duplicates": 1,
+    "shapes": 5,
+    "peak_m": 0.03669724570313791,
+    "end_m": 0.03593190205213267
+  },
+  "Above": {
+    "rows": 12,
+    "event_duplicates": 1,
+    "shapes": 3,
+    "W": 1.1475704485565736
+  },
+  "Below": {
+    "rows": 12,
+    "event_duplicates": 1,
+    "shapes": 3,
+    "W": 1.1469025574795415
+  },
+  "Wide": {
+    "rows": 1502,
+    "event_duplicates": 1,
+    "shapes": 48
+  },
+  "Fast": {
+    "rows": 2402,
+    "event_duplicates": 1,
+    "shapes": 20,
+    "residual_Pa": 50000.00000000015
+  },
+  "Long": {
+    "rows": 2402,
+    "event_duplicates": 1,
+    "shapes": 20,
+    "residual_Pa": 16666.66666666612
+  }
+}

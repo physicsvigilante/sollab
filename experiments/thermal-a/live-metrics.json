@@ -1,0 +1,178 @@
+{
+  "Rise": {
+    "run": "run_5_7e9966fc",
+    "samples": 2002,
+    "shapes": 5,
+    "channel": "tube.h",
+    "observed": [
+      0.0,
+      0.022940895956788606,
+      0.018947237472563355
+    ],
+    "max_abs_error": 0.0,
+    "updates": [
+      {
+        "run": "run_2_37319923",
+        "parameters": {
+          "radius": 0.0002,
+          "sigma": 0.075,
+          "gravity": 10.0,
+          "theta": 0.0,
+          "density": 1000.0,
+          "pickup": 0.75,
+          "viscosity": 0.0011
+        },
+        "end_m": 0.07500000010225853,
+        "pixels": 116
+      },
+      {
+        "run": "run_3_37319923",
+        "parameters": {
+          "radius": 0.0002,
+          "sigma": 0.075,
+          "gravity": 10.0,
+          "theta": 1.0471975511965976,
+          "density": 1000.0,
+          "pickup": 0.75,
+          "viscosity": 0.0011
+        },
+        "end_m": 0.03750000008628894,
+        "pixels": 58
+      },
+      {
+        "run": "run_4_37319923",
+        "parameters": {
+          "radius": 0.0002,
+          "sigma": 0.075,
+          "gravity": 10.0,
+          "theta": 0.0,
+          "density": 1200.0,
+          "pickup": 0.75,
+          "viscosity": 0.0011
+        },
+        "end_m": 0.06249999997410444,
+        "pixels": 97
+      }
+    ]
+  },
+  "IcePulse": {
+    "run": "run_6_ef00a70a",
+    "samples": 1004,
+    "shapes": 4,
+    "channel": "ice.f_liq",
+    "observed": [
+      0.0,
+      0.046875,
+      0.125
+    ],
+    "max_abs_error": 0.0
+  },
+  "Exchange": {
+    "run": "run_7_6eff8a3d",
+    "samples": 1602,
+    "shapes": 2,
+    "channel": "a.T",
+    "observed": [
+      373.15,
+      342.8082150930595,
+      325.21108743090736
+    ],
+    "max_abs_error": 0.0
+  },
+  "Calorimetry": {
+    "run": "run_8_3ec8e608",
+    "samples": 1804,
+    "shapes": 5,
+    "channel": "ice.f_liq",
+    "observed": [
+      0.0,
+      0.7037099123666654,
+      0.9431137708140764
+    ],
+    "max_abs_error": 0.0
+  },
+  "Compression": {
+    "run": "run_9_fdb2c39f",
+    "samples": 1002,
+    "shapes": 3,
+    "channel": "gas.V",
+    "observed": [
+      0.01,
+      0.007243457536020006,
+      0.007572511753207076
+    ],
+    "max_abs_error": 0.0
+  },
+  "Equalization": {
+    "run": "run_10_95d50428",
+    "samples": 1502,
+    "shapes": 9,
+    "channel": "level1",
+    "observed": [
+      0.9,
+      0.6797315872427613,
+      0.5009915017435262
+    ],
+    "max_abs_error": 0.0
+  },
+  "Drainage": {
+    "run": "run_11_bce45a6d",
+    "samples": 1502,
+    "shapes": 5,
+    "channel": "tank.level",
+    "observed": [
+      1.0,
+      0.6229177724418417,
+      0.33466548746781727
+    ],
+    "max_abs_error": 0.0
+  },
+  "HollowCylinder": {
+    "run": "run_12_c0f1905a",
+    "samples": 1502,
+    "shapes": 48,
+    "channel": "difference",
+    "observed": [
+      0.0,
+      253.6494897825221,
+      -8986.921979414212
+    ],
+    "max_abs_error": 0.0
+  },
+  "Insulation": {
+    "run": "run_13_5248fbe7",
+    "samples": 202,
+    "shapes": 3,
+    "channel": "loss",
+    "observed": [
+      1.1489253133128392,
+      1.1489253133128392,
+      1.1489253133128392
+    ],
+    "max_abs_error": 0.0
+  },
+  "Branches": {
+    "run": "run_14_1458eca0",
+    "samples": 2002,
+    "shapes": 106,
+    "channel": "B",
+    "observed": [
+      0.0,
+      41.20641262498993,
+      220.63854831599878
+    ],
+    "max_abs_error": 0.0
+  },
+  "Hammer": {
+    "run": "run_15_483ffceb",
+    "samples": 2402,
+    "shapes": 20,
+    "channel": "dp[20]",
+    "observed": [
+      0.0,
+      17500.0,
+      3.3306690738754696e-11
+    ],
+    "max_abs_error": 0.0
+  }
+}

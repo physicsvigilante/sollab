@@ -7,6 +7,7 @@ Open-source (BSD-3-Clause) enhancement ecosystem and computational laboratory fo
 - [Current capability inventory and verification status](docs/CAPABILITIES.md)
 - **Approved Vision & Roadmap:** [docs/VISION.md](docs/VISION.md)
 - **Standard Modelica Package (`Sollab` v0.1.0):** [Sollab/package.mo](Sollab/package.mo) (`Sollab.Ropes.PlanarRope`, `Sollab.Geometry`, `Sollab.Visualizers`, `Sollab.Examples`)
+- [Thermal and fluid authoring](experiments/thermal-a/README.md) with native models, calibrated views and [live qualification](experiments/thermal-a/LIVE-ACCEPTANCE.md)
 - **Milestone 1 Dual-Runtime Qualification Suite:** [tests/m1_planar_rope/README.md](tests/m1_planar_rope/README.md) (`29/29` PASS on both OpenModelica `1.27.1` and `1.28-dev`)
 - **Authoring Cookbook (Modelica + PlanarMechanics + OMEdit):** [docs/AUTHORING-COOKBOOK.md](docs/AUTHORING-COOKBOOK.md)
 - **Active Desktop Workflow (OMEdit 1.28-dev + MCP):** [experiments/planarmechanics-omedit/physics-lab/PHYSICS-LAB.md](experiments/planarmechanics-omedit/physics-lab/PHYSICS-LAB.md) and [OMEDIT-1.28-DEV.md](experiments/planarmechanics-omedit/OMEDIT-1.28-DEV.md)
