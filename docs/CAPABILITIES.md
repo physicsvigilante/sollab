@@ -195,3 +195,7 @@ Use [LiquidColumn](../experiments/liquid-b1/README.md) for variable liquid inert
 ## Molecular effusion
 
 [Pair and Mixture](../experiments/effusion-b7/README.md) combine native gas vessels, thermal ports and one-way `Sollab.Fluids.molecularFlux` moments. Compare molar current with kinetic power or observe helium and argon exchange reverse a temperature difference. Use sparse thin pores in free molecular flow and locally equilibrated ideal gases.
+
+## Molecular wall loading
+
+[Single-face qualification and Rig.View](../experiments/face-b8/README.md) combine `Sollab.Fluids.freeMolecularFace` with native thermal, translational and electrical components. Choose total or excess force according to how static pressure is applied. The law assumes fresh monatomic Maxwellian incidence and normal motion. The experimental circuit and chamber are local to the study.
