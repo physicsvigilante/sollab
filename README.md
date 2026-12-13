@@ -120,3 +120,9 @@ Load Sollab.Examples.Conversion.Cycle for 24 s. Pin G=10 W/K and try 3 W/K in re
 Use [the B12 guide](experiments/spectrum-b12/README.md). Sollab.Thermo.planckBandFraction(T,lo,hi) returns a blackbody energy fraction for 1 to 1e6 K and ordered vacuum wavelengths from 1 pm to 1 m. Multiply by sigma T^4 for band exitance. Evaluate both bodies separately for reciprocal exchange. Use MSL BodyRadiation for grey transfer.
 
 Load Sollab.Examples.Spectrum.Shell for 3600 s. Pin 8 to 14 micrometres and change lo and hi together to 3e-6 and 8e-6 m. Plot T[1] and T[2]. Strip lengths show relative blackbody peak wavelength. Use Spectrum.Exchange to test reciprocity.
+
+## W1 distributed mechanics
+
+Use [the W1 guide](experiments/line-w1/README.md). Sollab.Mechanics.WaveLine1D is a finite linear lattice with half masses at both ends. Initialize each independent endpoint once in the assembly. Match cell transit times across joins and refine the mesh for the observable of interest. Keep loads, damping and visual magnification external. Sollab.Visualizers.PolylineView draws a sequence of world points without mechanical connections.
+
+Load Sollab.Examples.Waves.Pulse for 0.30 s. Pin the default, set load=0 and compare q at 0.245 s. In Waves.Spring change mass from 0.1 to 10 kg at tip=1 kg. Plot bob.s and line.s[7] for 6 s to compare end and midpoint motion.
