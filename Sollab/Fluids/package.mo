@@ -1,6 +1,6 @@
 within Sollab;
 package Fluids
-  "Hydrostatics, liquid columns, fitting loads, spherical gas volumes and molecular effusion"
+  "Hydrostatics, liquid columns, fitting loads, spherical gas volumes and molecular transport"
 
   annotation(
     Documentation(info = "<html>
@@ -13,5 +13,6 @@ or equilibrium for a known load. See Sollab.Examples.Reservoir.</p>
 <p>Use fittingLoad for stationary fittings with known section states.</p>
 <p>Use SphericalGas with a prescribed tension law and MSL gas and thermal connections. See Sollab.Examples.Films.</p>
 <p>Use molecularFlux for one-way molecular effusion. See Sollab.Examples.Effusion.</p>
+<p>Use freeMolecularFace for normal loading by a fresh monatomic gas. Choose total or excess force once.</p>
 </html>"));
 end Fluids;

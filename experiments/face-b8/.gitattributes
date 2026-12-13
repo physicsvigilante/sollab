@@ -1,0 +1,2 @@
+audit.py text eol=lf
+*.mo text eol=crlf
