@@ -39,7 +39,7 @@ Set releaseAt=5 with torque=50 to observe reversal and melting. A positive leak 
 
 The tests run native DASSL at 1e-9 and 1e-11 with event pairs retained. [cases.py](cases.py) checks pressure, both signs of shaft work, contact entropy and a matrix exponential for the periodic cylinder orbit. An independent DOP853 system checks the phase-changing drive on both sides of release. [Rotor.mo](Rotor.mo) reaches 20 W with two different brake coefficients. [Storage.mo](Storage.mo) couples two insulated finite heat stores to an inertia. The closed orbit follows Ta = Ta0 exp(-k phi/C) and Tb = Tb0 exp(k phi/C). The harness checks reversal times using the complete elliptic integral and both energy and entropy conservation. [Bench.mo](Bench.mo) exercises the steady thermal limits.
 
-The scene suite compares seven binary animations against native results, including switch samples and the rotating marker. These are offline geometry checks. Browser playback and incremental overrides have a separate acceptance step.
+The scene suite compares seven binary animations against native results, including switch samples and the rotating marker. Separate Live Viewer checks passed on Cycle (G from 10 to 3 W/K) and Drive (torque from 50 to 75 N m). Across four runs, 336 float64 queries agreed with native MAT within the channel tolerances. Pinned comparisons, incremental scene updates, playback, rejection of negative torque and recovery passed.
 
 ### Independent controls and results
 
