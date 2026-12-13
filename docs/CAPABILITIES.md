@@ -191,3 +191,7 @@ Use [LiquidColumn](../experiments/liquid-b1/README.md) for variable liquid inert
 ## Spherical gas and films
 
 [Pair and Pulse](../experiments/films-b6/README.md) explore stability at fixed gas inventory and heat exchange with a film of finite heat capacity. Use `Sollab.Fluids.SphericalGas` with MSL SimpleAir, a prescribed tension per interface and a heat port. The radius follows quasistatic pressure balance. Film survival and rupture are outside the model.
+
+## Molecular effusion
+
+[Pair and Mixture](../experiments/effusion-b7/README.md) combine native gas vessels, thermal ports and one-way `Sollab.Fluids.molecularFlux` moments. Compare molar current with kinetic power or observe helium and argon exchange reverse a temperature difference. Use sparse thin pores in free molecular flow and locally equilibrated ideal gases.
