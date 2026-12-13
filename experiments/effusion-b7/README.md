@@ -1,4 +1,4 @@
-﻿# B7 | Molecular effusion
+# B7 | Molecular effusion
 
 [One-way rate function](../../Sollab/Fluids/molecularFlux.mo) · [Native examples](../../Sollab/Examples/Effusion.mo) · [Regression values](release.json)
 
@@ -28,7 +28,7 @@ The helium-rich cell first cools because it loses more fast molecules. With the 
 
 Two native MSL mass sources per species and cell preserve gross inflow and outflow. Each ClosedVolume holds a monatomic ideal gas. In Mixture the partial pressures add and both gases occupy the entire geometric cell, sharing temperature through heat ports. The medium transport constants are unused placeholders. The ideal gas enthalpy datum is zero at 0 K. Each correction supplies the desired inward kinetic power minus the inward bulk enthalpy flow. Corrections cancel across cells. They are bookkeeping terms, excluded from the physical bath heat q. The test-only Shifted changes the enthalpy reference to 298.15 K and translates the resulting stored energies back before comparison.
 
-Use top-level controls only. The examples require positive inventories and 50–2500 K gas, with a cutoff between 0 and 3600 K. Guards are necessary conditions. They do not guarantee applicability at extreme ratios, tiny inventories, or very large cutoffs where exponential tails can underflow. Color saturates outside 200–1300 K for Pair and 200–400 K for Mixture. The marker stops at ?50 K. offScale reports the excess magnitude in K. Plot deltaT for the full signed result. Extreme vessel and rate ratios can exceed the framing. No wall dynamics, pore collisions, transition flow, moving boundaries, or molecular trajectories are represented.
+Use top-level controls only. The examples require positive inventories and 50–2500 K gas, with a cutoff between 0 and 3600 K. Guards are necessary conditions. They do not guarantee applicability at extreme ratios, tiny inventories, or very large cutoffs where exponential tails can underflow. Color saturates outside 200–1300 K for Pair and 200–400 K for Mixture. The marker stops at -50 and +50 K. offScale reports the excess magnitude in K. Plot deltaT for the full signed result. Extreme vessel and rate ratios can exceed the framing. No wall dynamics, pore collisions, transition flow, moving boundaries, or molecular trajectories are represented.
 
 ## Qualification
 
