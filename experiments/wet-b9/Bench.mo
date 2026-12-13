@@ -1,0 +1,35 @@
+model Bench
+ import C=Modelica.Mechanics.Translational.Components;
+ import H=Modelica.Thermal.HeatTransfer.Components;
+ import SI=Modelica.Units.SI;
+ parameter SI.Temperature T0=393.15;
+ parameter Real x0=.5;
+ parameter SI.TemperatureDifference delta=0;
+ parameter SI.ThermalConductance G=100;
+ parameter SI.Velocity kick=.15;
+ final parameter SI.Pressure ambient=Modelica.Media.Water.StandardWater.saturationPressure(min(622,max(350,T0)));
+ parameter SI.Volume V0=.01;
+ parameter SI.Area A=.01;
+ parameter SI.Position offset=0;
+ parameter SI.Pressure bias=0;
+ parameter SI.Mass inertia=100;
+ parameter SI.TranslationalSpringConstant k=100000;
+ parameter SI.TranslationalDampingConstant damping=200;
+ Sollab.Thermo.WetSteamCylinder gas(V0=V0,A=A,T0=T0,x0=x0,exterior=ambient+bias);
+ H.HeatCapacitor bath(C=1000,T(start=T0+delta,fixed=true));
+ H.ThermalConductor film(G=G);
+ C.Fixed base;
+ C.Mass mass(m=inertia,s(start=offset,fixed=true),v(start=kick,fixed=true));
+ C.SpringDamper spring(c=k,d=damping);
+ SI.Energy loss(start=0,fixed=true);
+ SI.Entropy generated(start=0,fixed=true);
+equation
+ assert(G>=0 and T0+delta>0,"Invalid contact");
+ connect(gas.flange,mass.flange_a);
+ connect(mass.flange_b,spring.flange_b);
+ connect(spring.flange_a,base.flange);
+ connect(bath.port,film.port_a);
+ connect(film.port_b,gas.port);
+ der(loss)=spring.lossPower;
+ der(generated)=G*(bath.T-gas.T)^2/(bath.T*gas.T);
+end Bench;

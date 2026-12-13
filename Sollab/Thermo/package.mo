@@ -6,7 +6,8 @@ package Thermo
     Documentation(info = "<html>
 <p>Composable sealed-gas and solid-liquid phase-change components on standard MSL
 <code>Flange_a</code>/<code>Flange_b</code> and <code>HeatPort_a</code> connectors.
-Use OpenPhaseChangeStore for prescribed mass and enthalpy transfer at fixed pressure. See Sollab.Examples.Wash.</p>
+Use WetSteamCylinder for a sealed liquid-vapour mixture with a moving piston. See Sollab.Examples.WetPiston.</p>
+<p>Use OpenPhaseChangeStore for prescribed mass and enthalpy transfer at fixed pressure. See Sollab.Examples.Wash.</p>
 <p>See <code>docs/REUSE-AND-ATTRIBUTION.md</code> for provenance.</p>
 </html>"));
 end Thermo;

@@ -1,0 +1,717 @@
+{
+  "sources": {
+    "experiments/thermal-a/Controls.mo": "6b510d999726b121c6158de88396350acc32ee43d73bd9f7f1b809ee22a07d89",
+    "Sollab/package.mo": "8e58a357e7cad5534bfae47c9bacc8c24f71ffd13618b86647ea32803b8dd7b6",
+    "Sollab/package.order": "e66c8e4e3fe09c14307e9ca62b56fd46fdd6e06cfdfd4d33afa1620b7d65f192",
+    "Sollab/Examples/AccretingCartSpringDamper1D.mo": "675ac2d777a49f8df110835934b0981c1c6b555174c915e507e6610a9b3df4ec",
+    "Sollab/Examples/CylinderOnMovingPlank.mo": "1f59b09661fc15b0bf7ac38dc65b9c24faf2e244dc2eb8262da76a6c2a4cb003",
+    "Sollab/Examples/EccentricCarrierRope.mo": "6c7cacf7b5a93d66f99c41d75bd2972b1ab8bc6a8724b807c4b36fc2b132ccd8",
+    "Sollab/Examples/Effusion.mo": "2c5e51a821d2ae3825ad21e1badb0128b65ba55efe644f019c3c324c93062f15",
+    "Sollab/Examples/ElasticImpactSlipToRoll.mo": "c320bede491862ddddbf6f2d20d025ea2de6aebb9093d9134594a2c10073e44c",
+    "Sollab/Examples/FallingRodBaseComparison.mo": "47cac0a20d2e2aa62aec9a1d9059db793bbb2ac147bab29ab9a516126186e693",
+    "Sollab/Examples/Films.mo": "899dab91870780be864ecdf0bb710e3b3fedcbe40a687dd936e6749dc7d41817",
+    "Sollab/Examples/Hydrostatics.mo": "a147f5f4c1e8a175111754e3ce57461ca9d3069e56441c86108e9b7ad3b6b911",
+    "Sollab/Examples/InclineFourPulleySpring.mo": "63fc87279fcf7d65b4141abeaf285f8ff119e57f5723e512a3eb0f958aee4869",
+    "Sollab/Examples/KeplerianBurnOrbit.mo": "61e75de6d14a364116b4d142acb60bc05dafce1f9199e655f9438140d8ab7e3a",
+    "Sollab/Examples/Momentum.mo": "76bc62af01214e209b0ae810385844a62c822585d83c3c0e321ee18ec1bc474d",
+    "Sollab/Examples/ObliqueRopeLoadDependentFriction.mo": "e3ef36e0718b5ba3d42158e5bfe368dcbe9d88483e2601afe9a80f72e42d43a3",
+    "Sollab/Examples/ObliqueWedgeImpact.mo": "79fbb7cf627505bfddc863247e57f19586ca1fb8f80e8c72ec29fa8d325e3f9c",
+    "Sollab/Examples/package.mo": "361127112e0a6ddba436474ec9eb11aa08303cee71f337e66a128414dbad7558",
+    "Sollab/Examples/package.order": "6c8113dfa2583eb02b92cbad533bc6dc7f1aad63bdd75890a908b740d2d74d10",
+    "Sollab/Examples/RedirectedPulleySpring.mo": "dc3b4748ad03a5f7f1219a81bedb6517c538feba425e35cb23f1b588d7c610a0",
+    "Sollab/Examples/Reservoir.mo": "9695690e001a3cfa88a202f4fc40e52a4b8fbb63d24f2d59754a74a71f607f51",
+    "Sollab/Examples/RopeFrictionInclineOscillator.mo": "1e92f3f9ea4ab7c0aff70a823655e424f0ce2f03a91667a8df87081cfaa541b7",
+    "Sollab/Examples/RopePulledCylinderOnPlank.mo": "53d1099ca897602534592e21eee084254f546ab1c893a0a00ec45c24445744db",
+    "Sollab/Examples/SixPulleyOblique.mo": "562d19ace9b6fb91da1ce1e10138eb6ed81210b83ddfc76ae0d6ae9ecc0de5bc",
+    "Sollab/Examples/SphereOnTurntableRolling.mo": "2f9f9f71e448283436348c8c0b8c6a88fede41e141a52c2998dc5350c30b5087",
+    "Sollab/Examples/ThermalFluid.mo": "279bc0074025250810e103c28414a15e0172600df4505953e3245ae221386c5c",
+    "Sollab/Examples/ThreeMovablePulley.mo": "8dabef1a0708a4723824177c163a2b2b4fc8d0738c55961625dbfa03f742c7fb",
+    "Sollab/Examples/TwoPulleyOblique.mo": "a3c6f166ff2e7ed137c9f13ace9aa0c15a61596058fac7dc904d7d2f00bee5e7",
+    "Sollab/Examples/VerticalRocketBurn1D.mo": "652e5fc7e32a522e2374c7ba8afcce7c21804f06f8e202403d55d753300bab77",
+    "Sollab/Examples/Wash.mo": "cb32305d9df2752650918aabb3c98bb27c134a143cc583a0408955d8a166b896",
+    "Sollab/Examples/WedgeMultiPulleySprings.mo": "c9b72bf35178c02c3fd10b3964dce12aeddc73571e02c1b3154ab77fef1b9c83",
+    "Sollab/Examples/WetPiston.mo": "bcf055ecad2911ca471c9cda4b8acdba63748bb47943eec03393a5a94e0bd157",
+    "Sollab/Fluids/CapillaryColumn.mo": "d4c85700e608704bc344939fa51d44e04c290564f0dee57727e0868f82b70539",
+    "Sollab/Fluids/draftAt.mo": "c25c2a05ebee88f39477a05f9e4608399cb076b9f6f1128878530173b34823af",
+    "Sollab/Fluids/equilibrium.mo": "3ae7c20c9a031fd99468cb927a367424b02828f5290404747d3ee967923e5213",
+    "Sollab/Fluids/fittingLoad.mo": "7d29ff5756084fe0a3fef17ffc9306926a039f17bc3c5ac30b93e504e072f53e",
+    "Sollab/Fluids/freeMolecularFace.mo": "b70915499665662243582a439a92e028ce0bc07aace70b20776672cb6433cb04",
+    "Sollab/Fluids/LiquidColumn.mo": "4f830bc77f6032253c58c51bcdcff90f2f4e539274c163e2b540fff5eafd99ed",
+    "Sollab/Fluids/molecularFlux.mo": "b04a97f941b90d4cd9b3b68faa6faf70589deec5e23ea9358ce9483ab6b668a7",
+    "Sollab/Fluids/package.mo": "a15dfd67cda747398424af40535fe8ad74e86792f297e6f8fc36099d07117219",
+    "Sollab/Fluids/package.order": "94908153cc94a977fa1894c002045c6d27d229bbf5b3f2d2cb985272618a63fc",
+    "Sollab/Fluids/PlanarBuoyancy.mo": "5a3685907813a6c90a88fda645c68468daef923f4e71bb6d00fea49cf078dd18",
+    "Sollab/Fluids/SphericalGas.mo": "291eb99fe31b2d0a72a5f667f2199401a7df4c0b5b516fe7a313193c7acadf09",
+    "Sollab/Fluids/SubmergedBody1D.mo": "b49d5eb57e85b56eedcbf95a5c4e6e714bae9004e542259f12626dc6b195d2a3",
+    "Sollab/Fluids/submergedMoments.mo": "94d64d1ff1ad8fa0bcae46407af46b418bb5ce96d589d32999db2523d4701f0b",
+    "Sollab/Geometry/framePoint.mo": "1df05d57b5e0036d8c57edabd88d1414ba4f9d61fdcaf4962b85317066523959",
+    "Sollab/Geometry/package.mo": "2079ee7251845a24e5d3c4c1118e8063fd35c424ebfaf2f16f52946e16dd3bb7",
+    "Sollab/Geometry/package.order": "ad584507ec2b38a17423d799fd28d7179ce640fdf096de3e00718f68c5a32b0c",
+    "Sollab/Geometry/placeTangentNode.mo": "2874ca4b5595564730a7256e0eccde9060ce3f377771160416e99f5290124934",
+    "Sollab/Geometry/signedTangent.mo": "337c57c8eb4829d2849de5d02746055d5b8b559541d244cc8a4629cbbbca325d",
+    "Sollab/Geometry/wrapSweep.mo": "8ca13713a593d88b4f19cd6fed49301824025ee279bed68f7d461a99409f6aa2",
+    "Sollab/Mechanics/BilateralLock1D.mo": "83215a850d7a862d050ee6c03a0f2b87f3b2dfdb7a9634f0e0aeba70205bdcc9",
+    "Sollab/Mechanics/CircleCirclePort.mo": "9b5175525aace2557c6f3d0b584512b3af04b0f5b5f2f0c304d4b3ac30f11b11",
+    "Sollab/Mechanics/CircleLinePort.mo": "6ecdedb0447dd1bb1c1ef34d78749035cc8e6d3fbc2d134fd46481c903be08ee",
+    "Sollab/Mechanics/CircularVGroovePort3D.mo": "93c977fb1ebe7a12dd3283e5868175012bdf3b8f73ab5f6fb53dee32bee2860d",
+    "Sollab/Mechanics/CompliantStop1D.mo": "1b20b90022d0454bf357ad5c0cebc589216245f5db64d260c01a9d3424883dcf",
+    "Sollab/Mechanics/FrameLock2D.mo": "aadcac2520fff5f82e499558c84e0a9e74a9c5c892a99efe67466496aabe1a2c",
+    "Sollab/Mechanics/GuideFriction.mo": "48764e15cdb1ce337d31972e0d7eef754189171dec4ab15e3464b1030157da0b",
+    "Sollab/Mechanics/OpenMass1D.mo": "1a5e58709987ef1eb4c2f57c642d178a891d73072c1bd218ea7ac34d9c51c093",
+    "Sollab/Mechanics/package.mo": "013608d820966f4b0c4a1c916764b2a6839788525d2244ed5021c285421c6a21",
+    "Sollab/Mechanics/package.order": "206dd420b4ebdf17384534e5973b97b0048db57cc3dbaa8209156d29cab7bbc6",
+    "Sollab/Mechanics/PlanarCurvePort.mo": "149a2f0ac83a66fb187bc8dfd79bec9fe1dab255d682de0df8b96becdd9870c7",
+    "Sollab/Mechanics/PointCirclePort.mo": "65e713370509a4168372b53fa052fa2614b0478d5961ec46c98f176fa22b3c0c",
+    "Sollab/Mechanics/PointLinePort.mo": "45aa4d9ccd32ff2a48aa214e932fd43abe0658fad0127539675400a1074c78fc",
+    "Sollab/Mechanics/RotationalLock1D.mo": "9f4efde8580f61268623b15e94b5217349a228eb3043bc2480c4a9c74a7ff2f4",
+    "Sollab/Mechanics/SpherePlaneRollingPort.mo": "4c8bd9be2a68f29d1fedf16dd728334cc2610fdece9c280f5c998bee5624db44",
+    "Sollab/Mechanics/SphereSurfacePort.mo": "6b6163129f18c8d92fb8cbd51d8974a9d82c758c9d769191dce3d5fe1cf41810",
+    "Sollab/Mechanics/UnilateralStop1D.mo": "b8d3124e291f59cb5c565ba2176be3ae72a52bec473c9649cdbe6a312ed8df5c",
+    "Sollab/Mechanics/Geometry/BaseCurve2D.mo": "1c4322e0c78fc1dfb85e46c691f9e0ef3e87397a8f3bf4ea4c227c76d7d9a6e6",
+    "Sollab/Mechanics/Geometry/BaseSurface3D.mo": "962008a27215a9f5ddb5475ed8c3246e35e84e39ceb6124bf4c63a124e5cadbe",
+    "Sollab/Mechanics/Geometry/Bernstein.mo": "975447bfb4ad060bcaf1c238fd39c7638a5944bfff26da9948a463465bd739d5",
+    "Sollab/Mechanics/Geometry/Circle2D.mo": "2a12197c13a1ca0ca5e5f070632c7d0d6874f4815ff9f07c951a00ba9658c910",
+    "Sollab/Mechanics/Geometry/CircularArcFlank3D.mo": "145c9b1bbf1b733996be8af648899708cecfcff16ca71e80a3698949ecf41881",
+    "Sollab/Mechanics/Geometry/CubicSpline2D.mo": "7221d7928094c0a4820af4dbfe541bba649ba25ac7f49d5d9be8a4aeb1fe9f63",
+    "Sollab/Mechanics/Geometry/Line2D.mo": "7b8a93c014155d9dbbbb67afcc6ac0fa6e2e00ad739d1ff0b077f6c495254b3e",
+    "Sollab/Mechanics/Geometry/package.mo": "1f2ba8d3c69c3f1d2519badd029e7a272ac6c3ef02850de0add9b28d49085008",
+    "Sollab/Mechanics/Geometry/package.order": "1888a8c858b9e6df0b940d3704e819bd8964432ff433408fdbc9330821d24ba1",
+    "Sollab/Mechanics/Geometry/Paraboloid3D.mo": "a4cdf06bb46aaa774c7aaddfc80491aceac3d2f6f72408ac1e1ffbad61cbf6cb",
+    "Sollab/Mechanics/Geometry/Plane3D.mo": "bf7f5f2a526e5dfeb6cefa85d2c2678bfe827e2f2eb3132c9cd93589ac3303c4",
+    "Sollab/Mechanics/Geometry/Types.mo": "1f71c2d77eaaba5dc1c8d5f7bf08e9945799a81432846fc9d78c5149d43e79fa",
+    "Sollab/Ropes/package.mo": "b0c4be358aeffc529a066d102955ae9773f2c7fbbedb82945f03aa249867e169",
+    "Sollab/Ropes/package.order": "35b9b968e6e3b7e3c132714272d27168cd53c4dc91fb7a0fd676ec6c4a58d634",
+    "Sollab/Ropes/PlanarRope.mo": "c56a5898a2ffc7f6a3d8c535e36a6f82a9c61d4d5f596fa390fc410ab8fd05fd",
+    "Sollab/Thermo/ConductionPath.mo": "61bbfa58f8c44acdbdade4d3936667f5e45961ee3013dac996f9cc21e81a819f",
+    "Sollab/Thermo/IdealGasCylinder.mo": "1a6bcfdf311d2e4617e09cf46c02ecccd99cfd089d70ac39f25256e80482656a",
+    "Sollab/Thermo/OpenPhaseChangeStore.mo": "a9d6cb90ab6bffd67f677750b25a0eae26c777f17dd6870073752024fe0b0718",
+    "Sollab/Thermo/package.mo": "8777b6d09bc0e80a31e06fca2dee858f67da4f99cae89076f50679233eefe81a",
+    "Sollab/Thermo/package.order": "f91753d21ec48fdca96722bf2a0d7b90bee7b8efdffefb9bf9c8a5b1dc2c01f6",
+    "Sollab/Thermo/PhaseChangeBody.mo": "d40cb61ac0dfc145c40e50c2c3f3eaaaf05f6a00840f408567de070a1bb18e5e",
+    "Sollab/Thermo/WetSteamCylinder.mo": "ade4d0722e4702f9ff98a2a92dcc7f8aabac0fbc9827e8fd009cb81acc874248",
+    "Sollab/Visualizers/ArcSurfaceView.mo": "3fb376e127fba4733ec5de0f9baa80bc6764a3bcce90255a40d27692bb19bf56",
+    "Sollab/Visualizers/ArcWrapView.mo": "7a9b59946d85f3fde1abd8405ae922be133d3c35c51c0bc6bad6d219c1f1ec26",
+    "Sollab/Visualizers/BoxView.mo": "694dd2c6f07b300ca90edb40e741879afe208808a51d80e3cbf896cfcd03cf18",
+    "Sollab/Visualizers/CircularVGrooveView.mo": "807f4c70e3cf6d637fe1d58a0d532ece0350027b00a5210c7301bb68b353dbc0",
+    "Sollab/Visualizers/ConicOrbitView.mo": "face9054c13f27d53eba8c464c844abee58e3a77d04634eabf052646ce65464d",
+    "Sollab/Visualizers/DiskView.mo": "a484864332de64c7c50d12227879d6f22a2c2cf9f015210158399f4ad41f622a",
+    "Sollab/Visualizers/package.mo": "980abc6cf90e6f6ae7d55a6dcb0cf0c9e90830313f9bd22c48f13eb528ebb656",
+    "Sollab/Visualizers/package.order": "8f830fedf9e78ba17a7ae1a5ea2a39bcdfd6db8edd37d11d2990a5710cb8d213",
+    "Sollab/Visualizers/ParaboloidView.mo": "3d7c7b896323fa51698d9fdffe8b87e660903925f1c129b1735d2a9c6d6bff25",
+    "Sollab/Visualizers/ProcessViews.mo": "d9017bdfc084121690e3f4a0f2d63fba10a193e2b61ce938b6acb15217d7441a",
+    "Sollab/Visualizers/RodView.mo": "cf116e3a3ad2e715781ddc3fb8cc9a140cfaf1a110b103009f627f3d12acd9bf",
+    "Sollab/Visualizers/SheaveView.mo": "771ec63bf47742510748e25e0e4328530ec08c505c4e6a738a87203b111bc705",
+    "Sollab/Visualizers/SphereView.mo": "32eba28b81e4a8d299e467797219a53a5f36b4ba402f0b975719110b7c44cae6",
+    "Sollab/Visualizers/SpringView.mo": "c2e4ea353acee65b51e2fb56ed9ba95d40a475aec6fd326c434511e9e463f658",
+    "Sollab/Visualizers/SurfaceMeshView.mo": "6b81f32ab871b9a5e9db263253b7c000dbfb81619d3b95d570495a6bfd18a30e",
+    "Sollab/Visualizers/TrackMeshView.mo": "23c326a0f9b9bcba74a361316a882e3a56069a9554af03f46d3ecdfedf4d4c6b",
+    "Sollab/Visualizers/WeightView.mo": "c613ccd48e611c5d937373a708f6f73964bed24f8e9840f5963ec5a88e29ea52",
+    "Bench.mo": "dc7178b8632d6562bc51c882e5a69680168c119925a679447cd1406ed8900378",
+    "FixedStart.mo": "e730b8b03bceac70cc2f14320fdaef993d80b06d4c2e6294a950d9aaa8495979"
+  },
+  "runs": {
+    "base": {
+      "t0d0": {
+        "rows": 3002,
+        "energy": 1.684094019793747e-08,
+        "impulse": 1.091976997713573e-08,
+        "entropy": 2.8728859386948377e-12,
+        "travel": 5.482270561997515e-12,
+        "loss": 8.17789794216317e-10,
+        "heat": 2.8347738878498063e-09,
+        "endX": 0.5000040351989612
+      },
+      "t0d1": {
+        "rows": 3002,
+        "energy": 3.8873209539562817e-10,
+        "impulse": 1.2571126549454359e-08,
+        "entropy": 1.6711007577718817e-12,
+        "travel": 2.946594465820518e-12,
+        "loss": 2.780509715972091e-12,
+        "heat": 1.8210357666248456e-09,
+        "endX": 0.5365547638251721
+      },
+      "t0d2": {
+        "rows": 3002,
+        "energy": 3.3962980527029807e-10,
+        "impulse": 8.849525404142078e-09,
+        "entropy": 1.4587445834601809e-12,
+        "travel": 1.0428801377158903e-12,
+        "loss": 2.1228256037232086e-12,
+        "heat": 6.714344635838643e-10,
+        "endX": 0.46390383356092796
+      },
+      "t1d0": {
+        "rows": 3002,
+        "energy": 1.2833380913512826e-08,
+        "impulse": 1.5745959203172788e-08,
+        "entropy": 3.967837674600323e-12,
+        "travel": 4.856233037225932e-12,
+        "loss": 1.6769700073027138e-09,
+        "heat": 1.0318078974558276e-08,
+        "endX": 0.5000038731550953
+      },
+      "t1d1": {
+        "rows": 3002,
+        "energy": 5.496098906662607e-10,
+        "impulse": 1.0803902557310341e-08,
+        "entropy": 1.154461942709517e-12,
+        "travel": 2.9166086863360863e-12,
+        "loss": 3.6450092618690866e-12,
+        "heat": 6.04654815106187e-09,
+        "endX": 0.5113511644086302
+      },
+      "t1d2": {
+        "rows": 3002,
+        "energy": 8.138872079136968e-10,
+        "impulse": 9.63095887762666e-09,
+        "entropy": 1.587091569277277e-12,
+        "travel": 2.0775744406092977e-12,
+        "loss": 3.241519344067932e-12,
+        "heat": 3.9513565752713475e-09,
+        "endX": 0.4886947564728788
+      },
+      "t2d0": {
+        "rows": 3002,
+        "energy": 2.715932079233596e-08,
+        "impulse": 1.6386994872163996e-08,
+        "entropy": 3.9642284689061385e-12,
+        "travel": 6.924740132436408e-12,
+        "loss": 1.6268403707497825e-09,
+        "heat": 4.2028338054223013e-07,
+        "endX": 0.4999586772502754
+      },
+      "t2d1": {
+        "rows": 3002,
+        "energy": 3.1316956408629143e-09,
+        "impulse": 1.393855159070867e-08,
+        "entropy": 2.124720538398961e-12,
+        "travel": 2.042955106300315e-12,
+        "loss": 2.614957255180246e-12,
+        "heat": 1.2311704722378636e-07,
+        "endX": 0.500600748239042
+      },
+      "t2d2": {
+        "rows": 3002,
+        "energy": 1.7337918576892475e-09,
+        "impulse": 2.1851299381037137e-08,
+        "entropy": 2.1078503525950865e-12,
+        "travel": 1.1396676788053006e-12,
+        "loss": 4.036258022146848e-12,
+        "heat": 6.89241232976201e-08,
+        "endX": 0.49939951995518383
+      },
+      "t3d0": {
+        "rows": 3002,
+        "energy": 7.28776372582729e-09,
+        "impulse": 2.2886387895937332e-08,
+        "entropy": 4.022389668803758e-12,
+        "travel": 3.3358448653115352e-12,
+        "loss": 7.432932047635177e-10,
+        "heat": 5.478779883105744e-07,
+        "endX": 0.5000009835823558
+      },
+      "t3d1": {
+        "rows": 3002,
+        "energy": 4.100518220800383e-09,
+        "impulse": 1.6261782961879412e-08,
+        "entropy": 1.87557608333222e-12,
+        "travel": 1.2114953680010532e-12,
+        "loss": 1.6617074876474833e-12,
+        "heat": 1.916789642564254e-07,
+        "endX": 0.500348376169116
+      },
+      "t3d2": {
+        "rows": 3002,
+        "energy": 1.9279061694327667e-07,
+        "impulse": 6.238100684098635e-08,
+        "entropy": 3.017673820245384e-10,
+        "travel": 1.8960650378322536e-12,
+        "loss": 2.2199002347716296e-12,
+        "heat": 3.1058539207151625e-07,
+        "endX": 0.49965177757496443
+      },
+      "low": {
+        "rows": 3002,
+        "energy": 1.4248783042347668e-08,
+        "impulse": 1.63648898876545e-08,
+        "entropy": 1.9493600871170296e-12,
+        "travel": 4.465909087848774e-12,
+        "loss": 8.150386199279325e-10,
+        "heat": 8.361432213277453e-09,
+        "endX": 0.002000999164793157
+      },
+      "high": {
+        "rows": 3002,
+        "energy": 1.5015698351383833e-08,
+        "impulse": 1.5287094257132594e-08,
+        "entropy": 2.34503982911351e-12,
+        "travel": 4.5153327691421774e-12,
+        "loss": 8.773137771811435e-10,
+        "heat": 9.685731272579545e-09,
+        "endX": 0.997951350187187
+      },
+      "tiny": {
+        "rows": 3002,
+        "energy": 1.5584104784416297e-08,
+        "impulse": 1.806216687327833e-08,
+        "entropy": 2.346951468126015e-12,
+        "travel": 4.224874681872659e-12,
+        "loss": 8.496128800494773e-10,
+        "heat": 5.355565504960857e-10,
+        "endX": 0.49954223873519926
+      },
+      "large": {
+        "rows": 3002,
+        "energy": 1.6525547041901234e-08,
+        "impulse": 3.253361668953403e-08,
+        "entropy": 2.8801365576639935e-12,
+        "travel": 1.064289541913288e-11,
+        "loss": 2.0517527954400094e-09,
+        "heat": 2.178957867471354e-07,
+        "endX": 0.5000024081249672
+      },
+      "preload": {
+        "rows": 3002,
+        "energy": 1.586002640330264e-08,
+        "impulse": 1.70597296289543e-08,
+        "entropy": 2.5211679744019237e-12,
+        "travel": 9.725464465877576e-12,
+        "loss": 1.5918414364435307e-09,
+        "heat": 1.991879795826268e-08,
+        "endX": 0.5000001402113299
+      },
+      "unload": {
+        "rows": 3002,
+        "energy": 3.92734130771899e-08,
+        "impulse": 7.719411243556351e-08,
+        "entropy": 7.093234000687921e-12,
+        "travel": 3.291630444775262e-11,
+        "loss": 1.3815946942052904e-08,
+        "heat": 6.439535593649737e-08,
+        "endX": 0.5000225306095819
+      },
+      "insulated": {
+        "rows": 3002,
+        "energy": 5.387677282087111e-08,
+        "impulse": 3.1942116507366336e-08,
+        "entropy": 0.0,
+        "travel": 1.2133849453628207e-11,
+        "loss": 0.0,
+        "heat": 2.3892100742273215e-08,
+        "endX": 0.5000010122781962
+      },
+      "light": {
+        "rows": 3002,
+        "energy": 1.9394859468446768e-09,
+        "impulse": 6.668204433069036e-09,
+        "entropy": 2.311968006330583e-12,
+        "travel": 3.664915159545812e-12,
+        "loss": 7.355342723780467e-10,
+        "heat": 7.084546949087667e-09,
+        "endX": 0.5000017037321446
+      },
+      "stiff": {
+        "rows": 3002,
+        "energy": 3.650376756425544e-08,
+        "impulse": 6.432037480408326e-08,
+        "entropy": 2.198572218910227e-12,
+        "travel": 1.1826810201748944e-11,
+        "loss": 6.111632977479076e-09,
+        "heat": 2.3267156645800924e-08,
+        "endX": 0.500005507707873
+      },
+      "lowerLimit": {
+        "rows": 3002,
+        "energy": 0.0,
+        "impulse": 0.0,
+        "entropy": 0.0,
+        "travel": 0.0,
+        "loss": 0.0,
+        "heat": 0.0,
+        "endX": 0.5
+      },
+      "upperLimit": {
+        "rows": 3002,
+        "energy": 1.4143212065234294e-13,
+        "impulse": 8.079468072306762e-15,
+        "entropy": 2.41264671690175e-13,
+        "travel": 6.810249256111431e-19,
+        "loss": 2.5863368813408212e-24,
+        "heat": 1.5009706990022858e-10,
+        "endX": 0.5
+      },
+      "locked": {
+        "rows": 3002,
+        "energy": 2.3283064365386963e-10
+      },
+      "tooCold": {
+        "refused": "Invalid wet cylinder parameters"
+      },
+      "tooHot": {
+        "refused": "Invalid wet cylinder parameters"
+      },
+      "lowerX": {
+        "refused": "Invalid wet cylinder parameters"
+      },
+      "upperX": {
+        "refused": "Invalid wet cylinder parameters"
+      },
+      "badX": {
+        "refused": "Invalid wet cylinder parameters"
+      },
+      "zeroArea": {
+        "refused": "Invalid wet cylinder parameters"
+      },
+      "zeroVolume": {
+        "refused": "Invalid wet cylinder parameters"
+      },
+      "vacuum": {
+        "refused": "Invalid wet cylinder parameters"
+      },
+      "displaced": {
+        "refused": "Start wet cylinder"
+      },
+      "hot": {
+        "refused": "Outside wet cylinder range"
+      },
+      "cold": {
+        "refused": "Outside wet cylinder range"
+      },
+      "dry": {
+        "refused": "Outside wet cylinder range"
+      },
+      "wet": {
+        "refused": "Outside wet cylinder range"
+      },
+      "badContact": {
+        "refused": "Invalid thermal contact"
+      }
+    },
+    "tight": {
+      "t0d0": {
+        "rows": 3002,
+        "energy": 8.247347804690719e-10,
+        "impulse": 4.706457445990964e-10,
+        "entropy": 2.5683804261056968e-12,
+        "travel": 1.587652535481321e-13,
+        "loss": 3.537881099191509e-11,
+        "heat": 1.0129336258657418e-10,
+        "endX": 0.5000040351987068
+      },
+      "t0d1": {
+        "rows": 3002,
+        "energy": 9.967997680390825e-10,
+        "impulse": 2.1190729726505708e-10,
+        "entropy": 2.669517384923381e-12,
+        "travel": 2.964989365139559e-14,
+        "loss": 3.6158894617648735e-14,
+        "heat": 3.6493474908638746e-11,
+        "endX": 0.536554763825285
+      },
+      "t0d2": {
+        "rows": 3002,
+        "energy": 8.899516588348633e-10,
+        "impulse": 2.088675205014212e-10,
+        "entropy": 2.644977986632213e-12,
+        "travel": 4.562984105144219e-14,
+        "loss": 7.140063551253767e-14,
+        "heat": 4.013145371573046e-11,
+        "endX": 0.46390383356087894
+      },
+      "t1d0": {
+        "rows": 3002,
+        "energy": 2.9101099308093126e-09,
+        "impulse": 1.361684098810656e-09,
+        "entropy": 5.5682620777922054e-12,
+        "travel": 3.8147295652185553e-13,
+        "loss": 2.3345880784120254e-10,
+        "heat": 7.646040467435e-10,
+        "endX": 0.5000038731550442
+      },
+      "t1d1": {
+        "rows": 3002,
+        "energy": 8.225143894701869e-10,
+        "impulse": 2.8326957446367373e-10,
+        "entropy": 1.846925390402987e-12,
+        "travel": 3.345777431149055e-14,
+        "loss": 5.102664710036897e-14,
+        "heat": 1.2363443602225743e-10,
+        "endX": 0.5113511644086638
+      },
+      "t1d2": {
+        "rows": 3002,
+        "energy": 4.843336377303217e-10,
+        "impulse": 1.8698799453265025e-10,
+        "entropy": 1.1753653605950376e-12,
+        "travel": 3.7173823047575993e-14,
+        "loss": 5.5602725657251384e-14,
+        "heat": 1.7479351299698465e-10,
+        "endX": 0.4886947564728568
+      },
+      "t2d0": {
+        "rows": 3002,
+        "energy": 6.924416373621511e-09,
+        "impulse": 2.5056365871023445e-09,
+        "entropy": 5.622856477217837e-12,
+        "travel": 7.871871557374455e-14,
+        "loss": 4.458233782145271e-11,
+        "heat": 7.466752549589728e-09,
+        "endX": 0.49995867724933973
+      },
+      "t2d1": {
+        "rows": 3002,
+        "energy": 1.495656025938533e-09,
+        "impulse": 2.91892413017969e-10,
+        "entropy": 1.788883277620279e-12,
+        "travel": 3.9887147404438217e-14,
+        "loss": 7.010113789365086e-14,
+        "heat": 3.139348336844705e-09,
+        "endX": 0.5006007482394251
+      },
+      "t2d2": {
+        "rows": 3002,
+        "energy": 2.5165739327328373e-09,
+        "impulse": 2.6805693775777684e-10,
+        "entropy": 2.610139535064171e-12,
+        "travel": 3.757345996835415e-14,
+        "loss": 4.968226351154126e-14,
+        "heat": 3.777131496462971e-09,
+        "endX": 0.4993995199549471
+      },
+      "t3d0": {
+        "rows": 3002,
+        "energy": 4.774221976089343e-09,
+        "impulse": 6.138893837714932e-10,
+        "entropy": 3.25202181463643e-12,
+        "travel": 1.0906466701987583e-13,
+        "loss": 2.1644130931974814e-11,
+        "heat": 1.7406193819624605e-08,
+        "endX": 0.5000009835824574
+      },
+      "t3d1": {
+        "rows": 3002,
+        "energy": 3.857383400224939e-09,
+        "impulse": 2.8458482792537154e-10,
+        "entropy": 2.2503349010605245e-12,
+        "travel": 2.692334202802904e-14,
+        "loss": 1.8849756011716373e-14,
+        "heat": 7.871506113588111e-09,
+        "endX": 0.5003483761691194
+      },
+      "t3d2": {
+        "rows": 3002,
+        "energy": 8.23390794498516e-09,
+        "impulse": 1.52624905769283e-10,
+        "entropy": 2.5920758595088245e-12,
+        "travel": 2.7073775079461404e-14,
+        "loss": 2.1577947490868804e-14,
+        "heat": 6.9675820668635424e-09,
+        "endX": 0.49965177757503004
+      },
+      "low": {
+        "rows": 3002,
+        "energy": 2.6294196819875992e-09,
+        "impulse": 4.511928608508242e-10,
+        "entropy": 1.6057103962092512e-12,
+        "travel": 1.6210156047330448e-13,
+        "loss": 3.431122053143554e-11,
+        "heat": 1.7239125682522172e-09,
+        "endX": 0.002000999164819551
+      },
+      "high": {
+        "rows": 3002,
+        "energy": 6.494740439899616e-10,
+        "impulse": 1.164991658697545e-09,
+        "entropy": 3.3595606718687476e-12,
+        "travel": 3.786140238132285e-13,
+        "loss": 2.7767621535446096e-10,
+        "heat": 7.190541495560865e-10,
+        "endX": 0.9979513501860341
+      },
+      "tiny": {
+        "rows": 3002,
+        "energy": 1.3472106763501301e-09,
+        "impulse": 4.5713122176493926e-10,
+        "entropy": 2.2927647181293263e-12,
+        "travel": 1.6255302225792745e-13,
+        "loss": 3.416977811809829e-11,
+        "heat": 1.2675922811400397e-11,
+        "endX": 0.4995422387294472
+      },
+      "large": {
+        "rows": 3002,
+        "energy": 1.3133982790236587e-09,
+        "impulse": 7.8743234155354e-10,
+        "entropy": 2.5583467127816926e-12,
+        "travel": 2.928114022950068e-13,
+        "loss": 1.9195534051164032e-10,
+        "heat": 4.745313475496005e-09,
+        "endX": 0.5000024081249937
+      },
+      "preload": {
+        "rows": 3002,
+        "energy": 1.0289615270941965e-09,
+        "impulse": 3.2307632125139207e-09,
+        "entropy": 3.16758073251235e-12,
+        "travel": 1.4885358570748686e-13,
+        "loss": 6.446160272233215e-11,
+        "heat": 5.061846219955868e-10,
+        "endX": 0.5000001402112626
+      },
+      "unload": {
+        "rows": 3002,
+        "energy": 6.257423468269963e-10,
+        "impulse": 1.0773497649552155e-09,
+        "entropy": 3.024339151526677e-12,
+        "travel": 1.0873637060204722e-12,
+        "loss": 1.9986412524986008e-10,
+        "heat": 2.1157749441336193e-09,
+        "endX": 0.5000225306093807
+      },
+      "insulated": {
+        "rows": 3002,
+        "energy": 4.656640406608403e-09,
+        "impulse": 2.0095001218578545e-09,
+        "entropy": 0.0,
+        "travel": 1.0787878836765463e-12,
+        "loss": 0.0,
+        "heat": 2.2909683039529227e-09,
+        "endX": 0.5000010122782088
+      },
+      "light": {
+        "rows": 3002,
+        "energy": 5.559217669537375e-10,
+        "impulse": 1.0379785919667484e-10,
+        "entropy": 1.3739192582432133e-12,
+        "travel": 1.8023462496769005e-13,
+        "loss": 3.918837476746262e-11,
+        "heat": 3.696924988361161e-10,
+        "endX": 0.5000017037321418
+      },
+      "stiff": {
+        "rows": 3002,
+        "energy": 1.9437185194703943e-09,
+        "impulse": 1.0567440256181726e-09,
+        "entropy": 2.2135580395801627e-12,
+        "travel": 2.9344389873738053e-13,
+        "loss": 1.6966875127089054e-10,
+        "heat": 5.469409369851519e-10,
+        "endX": 0.5000055077079274
+      },
+      "lowerLimit": {
+        "rows": 3002,
+        "energy": 0.0,
+        "impulse": 0.0,
+        "entropy": 0.0,
+        "travel": 0.0,
+        "loss": 0.0,
+        "heat": 0.0,
+        "endX": 0.5
+      },
+      "upperLimit": {
+        "rows": 3002,
+        "energy": 1.4143212065234294e-13,
+        "impulse": 8.079468072306762e-15,
+        "entropy": 2.41264671690175e-13,
+        "travel": 6.810249256111431e-19,
+        "loss": 2.5863368813408212e-24,
+        "heat": 1.5009706990022858e-10,
+        "endX": 0.5
+      },
+      "locked": {
+        "rows": 3002,
+        "energy": 2.794422471197322e-10
+      },
+      "tooCold": {
+        "refused": "Invalid wet cylinder parameters"
+      },
+      "tooHot": {
+        "refused": "Invalid wet cylinder parameters"
+      },
+      "lowerX": {
+        "refused": "Invalid wet cylinder parameters"
+      },
+      "upperX": {
+        "refused": "Invalid wet cylinder parameters"
+      },
+      "badX": {
+        "refused": "Invalid wet cylinder parameters"
+      },
+      "zeroArea": {
+        "refused": "Invalid wet cylinder parameters"
+      },
+      "zeroVolume": {
+        "refused": "Invalid wet cylinder parameters"
+      },
+      "vacuum": {
+        "refused": "Invalid wet cylinder parameters"
+      },
+      "displaced": {
+        "refused": "Start wet cylinder"
+      },
+      "hot": {
+        "refused": "Outside wet cylinder range"
+      },
+      "cold": {
+        "refused": "Outside wet cylinder range"
+      },
+      "dry": {
+        "refused": "Outside wet cylinder range"
+      },
+      "wet": {
+        "refused": "Outside wet cylinder range"
+      },
+      "badContact": {
+        "refused": "Invalid thermal contact"
+      }
+    },
+    "packets": {
+      "warm": {
+        "rows": 4002,
+        "geometry": 2.979957247628562e-08,
+        "energy": 1.5667940189700857e-07,
+        "travel": 0.1639055901416636,
+        "quality": 0.13095489079262423,
+        "startSteamVolumeFraction": 0.7273931368477782,
+        "finalT": 553.5181074520567
+      },
+      "chill": {
+        "rows": 4002,
+        "geometry": 2.9798451151030747e-08,
+        "energy": 1.316873614598535e-07,
+        "travel": -0.17005523955894772,
+        "quality": 0.07108798383387246,
+        "startSteamVolumeFraction": 0.7273931368477782,
+        "finalT": 546.1885623164209
+      },
+      "half": {
+        "rows": 4002,
+        "geometry": 5.960266613591614e-08,
+        "energy": 8.0296409521452e-08,
+        "travel": 0.19276458239807326,
+        "quality": 0.6493978967063254,
+        "startSteamVolumeFraction": 0.9600233080007622,
+        "finalT": 554.1189881351078
+      },
+      "rest": {
+        "rows": 4002,
+        "geometry": 2.8610229518832853e-08,
+        "energy": 9.276921402241021e-10,
+        "travel": 2.275996017470443e-16,
+        "quality": 0.10000000000000002,
+        "startSteamVolumeFraction": 0.7273931368477782,
+        "finalT": 550.0000000000002
+      },
+      "weak": {
+        "rows": 4002,
+        "geometry": 2.9801900169879048e-08,
+        "energy": 1.4797179537229255e-08,
+        "travel": 0.027289763137475966,
+        "quality": 0.10496122103471749,
+        "startSteamVolumeFraction": 0.7273931368477782,
+        "finalT": 550.6076931715255
+      }
+    }
+  }
+}
