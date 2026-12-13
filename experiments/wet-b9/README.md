@@ -29,7 +29,7 @@ OpenModelica v1.28.0-dev.2213, Modelica 4.1.0 and PlanarMechanics 1.7.0. Explici
 
 ## Reproduction
 
-Use the pinned Windows toolchain from thermal-a with Python 3.10, NumPy, SciPy, the adjacent live-pilot scene packer and CoolProp 7.2.0. Keep assertions enabled. From this folder use a new alphanumeric label for each build.
+Use the pinned Windows toolchain from thermal-a with Python 3.10, NumPy, SciPy, the adjacent live-pilot scene packer and CoolProp 7.2.0. Keep assertions enabled. Install the test dependency with `python -m pip install CoolProp==7.2.0` in the test environment or explicitly point PYTHONPATH at a compatible package directory. The reference script uses normal Python imports. It compares the complete output to reference.json exactly, including version and refinement diagnostics. A different numerical stack can change the last digits. Inspect any mismatch before updating a baseline. From this folder use a new alphanumeric label for each build.
 
 ```
 python -B buildrig.py fresh

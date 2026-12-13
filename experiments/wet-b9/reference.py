@@ -6,7 +6,7 @@ from scipy.integrate import solve_ivp
 from scipy.interpolate import CubicSpline
 from saved import here, read
 
-sys.path.insert(0,str(here.parents[2]/"experiments/jee-8h/co257/reference"))
+
 import CoolProp
 from CoolProp.CoolProp import PropsSI
 
@@ -87,9 +87,14 @@ def verify(build):
         assert np.all(mx < limits)
     return dict(version=CoolProp.__version__,columns=["m","m/s","K","bath K","Pa","quality"],cases=stats)
 
+def check_baseline(result):
+    assert result == json.loads((here/"reference.json").read_text()), "Reference baseline mismatch"
+
 if __name__=="__main__":
     if not __debug__: raise RuntimeError("Assertions required")
+    assert sys.argv[1].isalnum()
     result = verify(here/"results"/sys.argv[1])
     if "--record" in sys.argv:
         with (here/"reference.json").open("x") as f:
             json.dump(result,f,indent=2,allow_nan=False)
+    check_baseline(result)

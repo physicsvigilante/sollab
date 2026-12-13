@@ -7,19 +7,34 @@ from saved import read,here
 import cases
 import visual
 
+sys.path.insert(0, str(here.parents[1]/"tools"))
+from native_toolchain import require_overrides_applied
+
+def validate(name, tag, log, model, refuse):
+    expected = "Sollab.Examples.WetPiston" if name == "WetPiston" else name
+    assert model == expected, tag
+    require_overrides_applied(log)
+    fatal = any("LOG_ASSERT" in line and "| error" in line for line in log.splitlines())
+    success = "simulation finished successfully" in log
+    if refuse:
+        assert fatal and refuse in log and not success, tag
+        initialized = "initialization finished successfully" in log
+        assert initialized == (tag in {"hot","cold","dry","wet"}), tag
+    else:
+        assert success and not fatal and "| error" not in log, tag
+
 def replay(folder,tol):
     metrics = {}
     def run(name,tag,end,step,refuse="",**params):
         log = (folder/(tag+".log")).read_text()
-        xp = ET.parse(folder/(tag+".xml")).find("DefaultExperiment")
+        xml = ET.parse(folder/(tag+".xml")).getroot()
+        validate(name,tag,log,xml.get("modelName"),refuse)
+        xp = xml.find("DefaultExperiment")
         assert float(xp.get("tolerance"))==tol and float(xp.get("stepSize"))==step
         assert float(xp.get("stopTime"))==end and tag not in metrics
-        fatal = any("LOG_ASSERT" in line and "| error" in line for line in log.splitlines())
         if refuse:
-            assert fatal and refuse in log,tag
             metrics[tag] = {"refused":refuse}
             return
-        assert not fatal and "simulation finished successfully" in log and "| error" not in log
         assert all("You are overriding" in line for line in log.splitlines() if "| warning" in line),tag
         t,y=read(folder/(tag+".mat"))
         assert abs(t[-1]-end)<1e-9
@@ -60,4 +75,5 @@ def main(build):
 if __name__=="__main__":
     if not __debug__:
         raise RuntimeError("Assertions required")
+    assert sys.argv[1].isalnum()
     main(here/"results"/sys.argv[1])
