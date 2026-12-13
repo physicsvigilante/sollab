@@ -9,6 +9,7 @@ package Thermo
 Use WetSteamCylinder for a sealed liquid-vapour mixture with a moving piston. See Sollab.Examples.WetPiston.</p>
 <p>Use OpenPhaseChangeStore for prescribed mass and enthalpy transfer at fixed pressure. See Sollab.Examples.Wash.</p>
 <p>ReversibleConverter couples two heat ports to a rotational shaft with optional housing support. See Sollab.Examples.Conversion.</p>
+<p>Use planckBandFraction for blackbody energy between two vacuum wavelengths. See Sollab.Examples.Spectrum.</p>
 <p>See <code>docs/REUSE-AND-ATTRIBUTION.md</code> for provenance.</p>
 </html>"));
 end Thermo;

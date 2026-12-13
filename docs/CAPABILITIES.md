@@ -209,3 +209,9 @@ Use [LiquidColumn](../experiments/liquid-b1/README.md) for variable liquid inert
 Use [the conversion guide](../experiments/converter-b11/README.md). Connect Sollab.Thermo.ReversibleConverter between two positive-temperature HeatPorts and a rotational network with defined speed or inertia. With k in J/(K rad), entropy current is k times shaft speed relative to the housing. Positive power leaves the converter. Count reaction power for a moving support. At stall torque can persist with zero heat and power. Keep losses, contacts, storage and controls external.
 
 Load Sollab.Examples.Conversion.Cycle for 24 s. Pin G=10 W/K and try 3 W/K in reverse. Compare changes in Qc and meanCold over the final four seconds. The resolved piston can heat the cold bath while the cycle average predicts cooling. Use Drive for 60 s with torque 50 then 75 N m. Plot w and payload.f_liq separately to distinguish approach to stall from complete freezing.
+
+## Spectral radiation
+
+Use [the B12 guide](../experiments/spectrum-b12/README.md). Sollab.Thermo.planckBandFraction(T,lo,hi) returns a blackbody energy fraction for 1 to 1e6 K and ordered vacuum wavelengths from 1 pm to 1 m. Multiply by sigma T^4 for band exitance. Evaluate both bodies separately for reciprocal exchange. Use MSL BodyRadiation for grey transfer.
+
+Load Sollab.Examples.Spectrum.Shell for 3600 s. Pin 8 to 14 micrometres and change lo and hi together to 3e-6 and 8e-6 m. Plot T[1] and T[2]. Strip lengths show relative blackbody peak wavelength. Use Spectrum.Exchange to test reciprocity.
