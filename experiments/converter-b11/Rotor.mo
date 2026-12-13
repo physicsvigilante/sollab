@@ -1,0 +1,35 @@
+model Rotor "Entropy per unit rotation with finite contact storage"
+ import HT=Modelica.Thermal.HeatTransfer;
+ import Rot=Modelica.Mechanics.Rotational;
+ import SI=Modelica.Units.SI;
+ parameter SI.RotationalDampingConstant drag=3.2;
+ parameter SI.Inertia inertia=10;
+ parameter SI.AngularVelocity startSpeed=0;
+ HT.Sources.FixedTemperature source(T=600),sink(T=300);
+ HT.Components.ThermalConductor high(G=1),low(G=1);
+ HT.Components.HeatCapacitor a(C=10,T(start=600,fixed=true)),b(C=10,T(start=300,fixed=true));
+ Sollab.Thermo.ReversibleConverter core(k=.1);
+ Rot.Components.Inertia wheel(J=inertia,w(start=startSpeed,fixed=true),phi(start=0,fixed=true));
+ Rot.Components.Damper brake(d=drag);
+ Rot.Components.Fixed ground;
+ SI.Energy energy(start=0,fixed=true),work(start=0,fixed=true);
+ SI.Entropy generated(start=0,fixed=true);
+ SI.Power load=brake.lossPower;
+ SI.Entropy surroundings(start=0,fixed=true);
+equation
+ assert(drag>0 and inertia>0,"Invalid load");
+ connect(source.port,high.port_a);
+ connect(high.port_b,a.port);
+ connect(a.port,core.a);
+ connect(core.b,b.port);
+ connect(b.port,low.port_a);
+ connect(low.port_b,sink.port);
+ connect(core.flange,wheel.flange_a);
+ connect(wheel.flange_b,brake.flange_a);
+ connect(brake.flange_b,ground.flange);
+ der(energy)=high.Q_flow-low.Q_flow;
+ der(work)=load;
+ der(generated)=high.Q_flow*(1/a.T-1/600)+low.Q_flow*(1/300-1/b.T);
+ der(surroundings)=low.Q_flow/300-high.Q_flow/600;
+ annotation(experiment(StopTime=240,Interval=.04,Tolerance=1e-11));
+end Rotor;

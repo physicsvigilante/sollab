@@ -1,0 +1,1473 @@
+{
+  "sources": {
+    "experiments/thermal-a/Controls.mo": "6b510d999726b121c6158de88396350acc32ee43d73bd9f7f1b809ee22a07d89",
+    "Sollab/package.mo": "8e58a357e7cad5534bfae47c9bacc8c24f71ffd13618b86647ea32803b8dd7b6",
+    "Sollab/package.order": "e66c8e4e3fe09c14307e9ca62b56fd46fdd6e06cfdfd4d33afa1620b7d65f192",
+    "Sollab/Examples/AccretingCartSpringDamper1D.mo": "675ac2d777a49f8df110835934b0981c1c6b555174c915e507e6610a9b3df4ec",
+    "Sollab/Examples/Conversion.mo": "d8ff91f07070b8a15b913e4f13e5d35f1db18b093626ecead1383c19f74d4c45",
+    "Sollab/Examples/CylinderOnMovingPlank.mo": "1f59b09661fc15b0bf7ac38dc65b9c24faf2e244dc2eb8262da76a6c2a4cb003",
+    "Sollab/Examples/EccentricCarrierRope.mo": "6c7cacf7b5a93d66f99c41d75bd2972b1ab8bc6a8724b807c4b36fc2b132ccd8",
+    "Sollab/Examples/Effusion.mo": "2c5e51a821d2ae3825ad21e1badb0128b65ba55efe644f019c3c324c93062f15",
+    "Sollab/Examples/ElasticImpactSlipToRoll.mo": "c320bede491862ddddbf6f2d20d025ea2de6aebb9093d9134594a2c10073e44c",
+    "Sollab/Examples/FallingRodBaseComparison.mo": "47cac0a20d2e2aa62aec9a1d9059db793bbb2ac147bab29ab9a516126186e693",
+    "Sollab/Examples/Films.mo": "899dab91870780be864ecdf0bb710e3b3fedcbe40a687dd936e6749dc7d41817",
+    "Sollab/Examples/Hydrostatics.mo": "a147f5f4c1e8a175111754e3ce57461ca9d3069e56441c86108e9b7ad3b6b911",
+    "Sollab/Examples/InclineFourPulleySpring.mo": "63fc87279fcf7d65b4141abeaf285f8ff119e57f5723e512a3eb0f958aee4869",
+    "Sollab/Examples/KeplerianBurnOrbit.mo": "61e75de6d14a364116b4d142acb60bc05dafce1f9199e655f9438140d8ab7e3a",
+    "Sollab/Examples/Momentum.mo": "76bc62af01214e209b0ae810385844a62c822585d83c3c0e321ee18ec1bc474d",
+    "Sollab/Examples/ObliqueRopeLoadDependentFriction.mo": "e3ef36e0718b5ba3d42158e5bfe368dcbe9d88483e2601afe9a80f72e42d43a3",
+    "Sollab/Examples/ObliqueWedgeImpact.mo": "79fbb7cf627505bfddc863247e57f19586ca1fb8f80e8c72ec29fa8d325e3f9c",
+    "Sollab/Examples/package.mo": "361127112e0a6ddba436474ec9eb11aa08303cee71f337e66a128414dbad7558",
+    "Sollab/Examples/package.order": "5be3a2dcd82bca63ae1272a869832ddea196f05cd7fe7033164f10665bfa1667",
+    "Sollab/Examples/RedirectedPulleySpring.mo": "dc3b4748ad03a5f7f1219a81bedb6517c538feba425e35cb23f1b588d7c610a0",
+    "Sollab/Examples/Reservoir.mo": "9695690e001a3cfa88a202f4fc40e52a4b8fbb63d24f2d59754a74a71f607f51",
+    "Sollab/Examples/RopeFrictionInclineOscillator.mo": "1e92f3f9ea4ab7c0aff70a823655e424f0ce2f03a91667a8df87081cfaa541b7",
+    "Sollab/Examples/RopePulledCylinderOnPlank.mo": "53d1099ca897602534592e21eee084254f546ab1c893a0a00ec45c24445744db",
+    "Sollab/Examples/SixPulleyOblique.mo": "562d19ace9b6fb91da1ce1e10138eb6ed81210b83ddfc76ae0d6ae9ecc0de5bc",
+    "Sollab/Examples/SphereOnTurntableRolling.mo": "2f9f9f71e448283436348c8c0b8c6a88fede41e141a52c2998dc5350c30b5087",
+    "Sollab/Examples/ThermalFluid.mo": "279bc0074025250810e103c28414a15e0172600df4505953e3245ae221386c5c",
+    "Sollab/Examples/ThreeMovablePulley.mo": "8dabef1a0708a4723824177c163a2b2b4fc8d0738c55961625dbfa03f742c7fb",
+    "Sollab/Examples/TwoPulleyOblique.mo": "a3c6f166ff2e7ed137c9f13ace9aa0c15a61596058fac7dc904d7d2f00bee5e7",
+    "Sollab/Examples/VerticalRocketBurn1D.mo": "652e5fc7e32a522e2374c7ba8afcce7c21804f06f8e202403d55d753300bab77",
+    "Sollab/Examples/Wash.mo": "cb32305d9df2752650918aabb3c98bb27c134a143cc583a0408955d8a166b896",
+    "Sollab/Examples/WedgeMultiPulleySprings.mo": "c9b72bf35178c02c3fd10b3964dce12aeddc73571e02c1b3154ab77fef1b9c83",
+    "Sollab/Examples/WetPiston.mo": "bcf055ecad2911ca471c9cda4b8acdba63748bb47943eec03393a5a94e0bd157",
+    "Sollab/Fluids/CapillaryColumn.mo": "d4c85700e608704bc344939fa51d44e04c290564f0dee57727e0868f82b70539",
+    "Sollab/Fluids/draftAt.mo": "c25c2a05ebee88f39477a05f9e4608399cb076b9f6f1128878530173b34823af",
+    "Sollab/Fluids/equilibrium.mo": "3ae7c20c9a031fd99468cb927a367424b02828f5290404747d3ee967923e5213",
+    "Sollab/Fluids/fittingLoad.mo": "7d29ff5756084fe0a3fef17ffc9306926a039f17bc3c5ac30b93e504e072f53e",
+    "Sollab/Fluids/freeMolecularFace.mo": "b70915499665662243582a439a92e028ce0bc07aace70b20776672cb6433cb04",
+    "Sollab/Fluids/LiquidColumn.mo": "4f830bc77f6032253c58c51bcdcff90f2f4e539274c163e2b540fff5eafd99ed",
+    "Sollab/Fluids/molecularFlux.mo": "b04a97f941b90d4cd9b3b68faa6faf70589deec5e23ea9358ce9483ab6b668a7",
+    "Sollab/Fluids/package.mo": "a15dfd67cda747398424af40535fe8ad74e86792f297e6f8fc36099d07117219",
+    "Sollab/Fluids/package.order": "94908153cc94a977fa1894c002045c6d27d229bbf5b3f2d2cb985272618a63fc",
+    "Sollab/Fluids/PlanarBuoyancy.mo": "5a3685907813a6c90a88fda645c68468daef923f4e71bb6d00fea49cf078dd18",
+    "Sollab/Fluids/SphericalGas.mo": "291eb99fe31b2d0a72a5f667f2199401a7df4c0b5b516fe7a313193c7acadf09",
+    "Sollab/Fluids/SubmergedBody1D.mo": "b49d5eb57e85b56eedcbf95a5c4e6e714bae9004e542259f12626dc6b195d2a3",
+    "Sollab/Fluids/submergedMoments.mo": "94d64d1ff1ad8fa0bcae46407af46b418bb5ce96d589d32999db2523d4701f0b",
+    "Sollab/Geometry/framePoint.mo": "1df05d57b5e0036d8c57edabd88d1414ba4f9d61fdcaf4962b85317066523959",
+    "Sollab/Geometry/package.mo": "2079ee7251845a24e5d3c4c1118e8063fd35c424ebfaf2f16f52946e16dd3bb7",
+    "Sollab/Geometry/package.order": "ad584507ec2b38a17423d799fd28d7179ce640fdf096de3e00718f68c5a32b0c",
+    "Sollab/Geometry/placeTangentNode.mo": "2874ca4b5595564730a7256e0eccde9060ce3f377771160416e99f5290124934",
+    "Sollab/Geometry/signedTangent.mo": "337c57c8eb4829d2849de5d02746055d5b8b559541d244cc8a4629cbbbca325d",
+    "Sollab/Geometry/wrapSweep.mo": "8ca13713a593d88b4f19cd6fed49301824025ee279bed68f7d461a99409f6aa2",
+    "Sollab/Mechanics/BilateralLock1D.mo": "83215a850d7a862d050ee6c03a0f2b87f3b2dfdb7a9634f0e0aeba70205bdcc9",
+    "Sollab/Mechanics/CircleCirclePort.mo": "9b5175525aace2557c6f3d0b584512b3af04b0f5b5f2f0c304d4b3ac30f11b11",
+    "Sollab/Mechanics/CircleLinePort.mo": "6ecdedb0447dd1bb1c1ef34d78749035cc8e6d3fbc2d134fd46481c903be08ee",
+    "Sollab/Mechanics/CircularVGroovePort3D.mo": "93c977fb1ebe7a12dd3283e5868175012bdf3b8f73ab5f6fb53dee32bee2860d",
+    "Sollab/Mechanics/CompliantStop1D.mo": "1b20b90022d0454bf357ad5c0cebc589216245f5db64d260c01a9d3424883dcf",
+    "Sollab/Mechanics/FrameLock2D.mo": "aadcac2520fff5f82e499558c84e0a9e74a9c5c892a99efe67466496aabe1a2c",
+    "Sollab/Mechanics/GuideFriction.mo": "48764e15cdb1ce337d31972e0d7eef754189171dec4ab15e3464b1030157da0b",
+    "Sollab/Mechanics/OpenMass1D.mo": "1a5e58709987ef1eb4c2f57c642d178a891d73072c1bd218ea7ac34d9c51c093",
+    "Sollab/Mechanics/package.mo": "013608d820966f4b0c4a1c916764b2a6839788525d2244ed5021c285421c6a21",
+    "Sollab/Mechanics/package.order": "206dd420b4ebdf17384534e5973b97b0048db57cc3dbaa8209156d29cab7bbc6",
+    "Sollab/Mechanics/PlanarCurvePort.mo": "149a2f0ac83a66fb187bc8dfd79bec9fe1dab255d682de0df8b96becdd9870c7",
+    "Sollab/Mechanics/PointCirclePort.mo": "65e713370509a4168372b53fa052fa2614b0478d5961ec46c98f176fa22b3c0c",
+    "Sollab/Mechanics/PointLinePort.mo": "45aa4d9ccd32ff2a48aa214e932fd43abe0658fad0127539675400a1074c78fc",
+    "Sollab/Mechanics/RotationalLock1D.mo": "9f4efde8580f61268623b15e94b5217349a228eb3043bc2480c4a9c74a7ff2f4",
+    "Sollab/Mechanics/SpherePlaneRollingPort.mo": "4c8bd9be2a68f29d1fedf16dd728334cc2610fdece9c280f5c998bee5624db44",
+    "Sollab/Mechanics/SphereSurfacePort.mo": "6b6163129f18c8d92fb8cbd51d8974a9d82c758c9d769191dce3d5fe1cf41810",
+    "Sollab/Mechanics/UnilateralStop1D.mo": "b8d3124e291f59cb5c565ba2176be3ae72a52bec473c9649cdbe6a312ed8df5c",
+    "Sollab/Mechanics/Geometry/BaseCurve2D.mo": "1c4322e0c78fc1dfb85e46c691f9e0ef3e87397a8f3bf4ea4c227c76d7d9a6e6",
+    "Sollab/Mechanics/Geometry/BaseSurface3D.mo": "962008a27215a9f5ddb5475ed8c3246e35e84e39ceb6124bf4c63a124e5cadbe",
+    "Sollab/Mechanics/Geometry/Bernstein.mo": "975447bfb4ad060bcaf1c238fd39c7638a5944bfff26da9948a463465bd739d5",
+    "Sollab/Mechanics/Geometry/Circle2D.mo": "2a12197c13a1ca0ca5e5f070632c7d0d6874f4815ff9f07c951a00ba9658c910",
+    "Sollab/Mechanics/Geometry/CircularArcFlank3D.mo": "145c9b1bbf1b733996be8af648899708cecfcff16ca71e80a3698949ecf41881",
+    "Sollab/Mechanics/Geometry/CubicSpline2D.mo": "7221d7928094c0a4820af4dbfe541bba649ba25ac7f49d5d9be8a4aeb1fe9f63",
+    "Sollab/Mechanics/Geometry/Line2D.mo": "7b8a93c014155d9dbbbb67afcc6ac0fa6e2e00ad739d1ff0b077f6c495254b3e",
+    "Sollab/Mechanics/Geometry/package.mo": "1f2ba8d3c69c3f1d2519badd029e7a272ac6c3ef02850de0add9b28d49085008",
+    "Sollab/Mechanics/Geometry/package.order": "1888a8c858b9e6df0b940d3704e819bd8964432ff433408fdbc9330821d24ba1",
+    "Sollab/Mechanics/Geometry/Paraboloid3D.mo": "a4cdf06bb46aaa774c7aaddfc80491aceac3d2f6f72408ac1e1ffbad61cbf6cb",
+    "Sollab/Mechanics/Geometry/Plane3D.mo": "bf7f5f2a526e5dfeb6cefa85d2c2678bfe827e2f2eb3132c9cd93589ac3303c4",
+    "Sollab/Mechanics/Geometry/Types.mo": "1f71c2d77eaaba5dc1c8d5f7bf08e9945799a81432846fc9d78c5149d43e79fa",
+    "Sollab/Ropes/package.mo": "b0c4be358aeffc529a066d102955ae9773f2c7fbbedb82945f03aa249867e169",
+    "Sollab/Ropes/package.order": "35b9b968e6e3b7e3c132714272d27168cd53c4dc91fb7a0fd676ec6c4a58d634",
+    "Sollab/Ropes/PlanarRope.mo": "c56a5898a2ffc7f6a3d8c535e36a6f82a9c61d4d5f596fa390fc410ab8fd05fd",
+    "Sollab/Thermo/ConductionPath.mo": "61bbfa58f8c44acdbdade4d3936667f5e45961ee3013dac996f9cc21e81a819f",
+    "Sollab/Thermo/IdealGasCylinder.mo": "1a6bcfdf311d2e4617e09cf46c02ecccd99cfd089d70ac39f25256e80482656a",
+    "Sollab/Thermo/OpenPhaseChangeStore.mo": "a9d6cb90ab6bffd67f677750b25a0eae26c777f17dd6870073752024fe0b0718",
+    "Sollab/Thermo/package.mo": "6387eae1edce6848941d46559e866cf35c93aba49c358a0fc07037dbe23d4e12",
+    "Sollab/Thermo/package.order": "fd63790cf86ecf1afb0884f2af78e27f038fb6a7e637d5844ad8fd348a3b8965",
+    "Sollab/Thermo/PhaseChangeBody.mo": "d40cb61ac0dfc145c40e50c2c3f3eaaaf05f6a00840f408567de070a1bb18e5e",
+    "Sollab/Thermo/ReversibleConverter.mo": "ef8b12db8eeaa75450e2ed07e4310740d7064860bedaad2fa8c14348fdf9ff01",
+    "Sollab/Thermo/WetSteamCylinder.mo": "ade4d0722e4702f9ff98a2a92dcc7f8aabac0fbc9827e8fd009cb81acc874248",
+    "Sollab/Visualizers/ArcSurfaceView.mo": "3fb376e127fba4733ec5de0f9baa80bc6764a3bcce90255a40d27692bb19bf56",
+    "Sollab/Visualizers/ArcWrapView.mo": "7a9b59946d85f3fde1abd8405ae922be133d3c35c51c0bc6bad6d219c1f1ec26",
+    "Sollab/Visualizers/BoxView.mo": "694dd2c6f07b300ca90edb40e741879afe208808a51d80e3cbf896cfcd03cf18",
+    "Sollab/Visualizers/CircularVGrooveView.mo": "807f4c70e3cf6d637fe1d58a0d532ece0350027b00a5210c7301bb68b353dbc0",
+    "Sollab/Visualizers/ConicOrbitView.mo": "face9054c13f27d53eba8c464c844abee58e3a77d04634eabf052646ce65464d",
+    "Sollab/Visualizers/DiskView.mo": "a484864332de64c7c50d12227879d6f22a2c2cf9f015210158399f4ad41f622a",
+    "Sollab/Visualizers/package.mo": "980abc6cf90e6f6ae7d55a6dcb0cf0c9e90830313f9bd22c48f13eb528ebb656",
+    "Sollab/Visualizers/package.order": "8f830fedf9e78ba17a7ae1a5ea2a39bcdfd6db8edd37d11d2990a5710cb8d213",
+    "Sollab/Visualizers/ParaboloidView.mo": "3d7c7b896323fa51698d9fdffe8b87e660903925f1c129b1735d2a9c6d6bff25",
+    "Sollab/Visualizers/ProcessViews.mo": "d9017bdfc084121690e3f4a0f2d63fba10a193e2b61ce938b6acb15217d7441a",
+    "Sollab/Visualizers/RodView.mo": "cf116e3a3ad2e715781ddc3fb8cc9a140cfaf1a110b103009f627f3d12acd9bf",
+    "Sollab/Visualizers/SheaveView.mo": "771ec63bf47742510748e25e0e4328530ec08c505c4e6a738a87203b111bc705",
+    "Sollab/Visualizers/SphereView.mo": "32eba28b81e4a8d299e467797219a53a5f36b4ba402f0b975719110b7c44cae6",
+    "Sollab/Visualizers/SpringView.mo": "c2e4ea353acee65b51e2fb56ed9ba95d40a475aec6fd326c434511e9e463f658",
+    "Sollab/Visualizers/SurfaceMeshView.mo": "6b81f32ab871b9a5e9db263253b7c000dbfb81619d3b95d570495a6bfd18a30e",
+    "Sollab/Visualizers/TrackMeshView.mo": "23c326a0f9b9bcba74a361316a882e3a56069a9554af03f46d3ecdfedf4d4c6b",
+    "Sollab/Visualizers/WeightView.mo": "c613ccd48e611c5d937373a708f6f73964bed24f8e9840f5963ec5a88e29ea52",
+    "Audit.mo": "8e12b1245c4813f54381622bdb318c2b3cd0b2f73a60afd1b46201e2be8c1d33",
+    "Bench.mo": "8a5e578a2e223f7a3a3b741eb3592ab95c358e852bbc0b021c6ed83a7d0de5b0",
+    "Rotor.mo": "621b62030b71ef8abb6621e5a477f24057756028b123475f5f20590227a0289e",
+    "Storage.mo": "0ba4cd9eafb0193cbffa200484b6727e05f5340e9b05ac7f69ad2d4bfaa6b8a1"
+  },
+  "runs": {
+    "base": {
+      "auditFreeRest": {
+        "rows": 152,
+        "constitutiveErr": 1.9737298215558342e-16,
+        "stateErr": 5.505415870296176e-16,
+        "momentumErr": 5.329070518200751e-15,
+        "workEnergyErr": 7.485553101011752e-16,
+        "energyErr": 1.7466290569027433e-15,
+        "entropyErr": 7.771561172376096e-16,
+        "endW": 22.499999999999996,
+        "endWs": 113.90624999999997,
+        "endWh": 37.968749999999986
+      },
+      "auditFreeOpposingWork": {
+        "rows": 102,
+        "constitutiveErr": 1.4802973661668758e-16,
+        "stateErr": 3.2297397080004555e-16,
+        "momentumErr": 1.644774851296528e-16,
+        "workEnergyErr": 6.459479416000911e-16,
+        "energyErr": 1.0765799026668185e-15,
+        "entropyErr": 1.6653345369377348e-16,
+        "endW": 15.333333333333329,
+        "endWs": 66.0,
+        "endWh": -13.999999999999998
+      },
+      "auditShiftBase": {
+        "rows": 152,
+        "constitutiveErr": 1.4329368287504677e-16,
+        "stateErr": 2.9852850598968075e-16,
+        "momentumErr": 1.6148698540002257e-15,
+        "workEnergyErr": 3.623272136189454e-16,
+        "energyErr": 2.1174113028185188e-15,
+        "entropyErr": 2.220446049250313e-16,
+        "endW": 19.834586466165412,
+        "endWs": 67.11428571428573,
+        "endWh": 29.415789473684207
+      },
+      "auditShiftPos": {
+        "rows": 152,
+        "constitutiveErr": 1.874959626923269e-16,
+        "stateErr": 4.628149461584472e-16,
+        "momentumErr": 2.012868939830312e-16,
+        "workEnergyErr": 5.076259439534463e-16,
+        "energyErr": 1.6561896925358104e-15,
+        "entropyErr": 2.220446049250313e-16,
+        "endW": 19.834586466165412,
+        "endWs": 180.51428571428568,
+        "endWh": -83.98421052631578,
+        "invarianceErr": 5.888674462349546e-16
+      },
+      "auditShiftNeg": {
+        "rows": 152,
+        "constitutiveErr": 1.4329368287504677e-16,
+        "stateErr": 2.9852850598968075e-16,
+        "momentumErr": 2.9667755146559506e-16,
+        "workEnergyErr": 1.0543633758838412e-15,
+        "energyErr": 1.6959382451566698e-15,
+        "entropyErr": 2.220446049250313e-16,
+        "endW": 19.834586466165412,
+        "endWs": -78.68571428571428,
+        "endWh": 175.21578947368417,
+        "invarianceErr": 5.888674462349546e-16
+      },
+      "auditSwapAB": {
+        "rows": 152,
+        "constitutiveErr": 1.6010535172569812e-16,
+        "stateErr": 6.661338147750939e-16,
+        "momentumErr": 8.074349270001134e-16,
+        "workEnergyErr": 4.004669203156763e-16,
+        "energyErr": 1.3348897343855881e-15,
+        "entropyErr": 1.1102230246251565e-16,
+        "endW": -11.834586466165415,
+        "endWs": 26.614285714285714,
+        "endWh": 5.115789473684212
+      },
+      "auditSwapFull": {
+        "rows": 152,
+        "constitutiveErr": 1.4329368287504677e-16,
+        "stateErr": 2.9852850598968075e-16,
+        "momentumErr": 1.6148698540002257e-15,
+        "workEnergyErr": 3.623272136189454e-16,
+        "energyErr": 2.1174113028185188e-15,
+        "entropyErr": 2.7755575615628914e-16,
+        "endW": -19.834586466165412,
+        "endWs": 67.11428571428573,
+        "endWh": 29.415789473684207,
+        "symmetryErr": 0.0
+      },
+      "auditSwapRest": {
+        "rows": 152,
+        "constitutiveErr": 1.9737298215558342e-16,
+        "stateErr": 5.505415870296176e-16,
+        "momentumErr": 5.329070518200751e-15,
+        "workEnergyErr": 7.485553101011752e-16,
+        "energyErr": 1.7466290569027433e-15,
+        "entropyErr": 7.771561172376096e-16,
+        "endW": -22.499999999999996,
+        "endWs": 113.90624999999997,
+        "endWh": 37.968749999999986,
+        "symmetryErr": 0.0
+      },
+      "auditReversalPumpToEngine": {
+        "rows": 202,
+        "constitutiveErr": 2.1531598053336365e-16,
+        "stateErr": 4.440892098500626e-16,
+        "momentumErr": 3.5527136788004996e-16,
+        "workEnergyErr": 5.921189464667499e-16,
+        "energyErr": 5.057682667736825e-15,
+        "entropyErr": 7.632783294297951e-17,
+        "endW": 8.0,
+        "endWs": 29.999999999999996,
+        "endWh": -30.0
+      },
+      "auditThermalCrossover": {
+        "rows": 202,
+        "constitutiveErr": 2.7195551226987173e-16,
+        "stateErr": 9.161418290659639e-11,
+        "momentumErr": 0.0,
+        "workEnergyErr": 1.220464470227019e-09,
+        "energyErr": 1.8306987057017908e-09,
+        "entropyErr": 1.8322843242657427e-11,
+        "endW": 3.0,
+        "endWs": -3.6208529490683317e-09,
+        "endWh": -1.8104264745341658e-09
+      },
+      "auditEqualSpeedsIso": {
+        "rows": 152,
+        "constitutiveErr": 0.0,
+        "stateErr": 1.5789838572446671e-16,
+        "momentumErr": 0.0,
+        "workEnergyErr": 0.0,
+        "energyErr": 0.0,
+        "entropyErr": 0.0,
+        "endW": 0.0,
+        "endWs": 0.0,
+        "endWh": 0.0
+      },
+      "auditEqualSpeedsGrad": {
+        "rows": 102,
+        "constitutiveErr": 1.0760623161751515e-16,
+        "stateErr": 4.662936703425657e-16,
+        "momentumErr": 1.7763568394002506e-16,
+        "workEnergyErr": 4.0412118096355695e-16,
+        "energyErr": 1.398881011027697e-15,
+        "entropyErr": 4.163336342344337e-17,
+        "endW": 9.523809523809526,
+        "endWs": 33.33333333333334,
+        "endWh": -14.285714285714286
+      },
+      "auditEqualTempSlip": {
+        "rows": 152,
+        "constitutiveErr": 0.0,
+        "stateErr": 2.3684757858670006e-16,
+        "momentumErr": 0.0,
+        "workEnergyErr": 0.0,
+        "energyErr": 2.300805049127944e-15,
+        "entropyErr": 2.220446049250313e-16,
+        "endW": 8.0,
+        "endWs": 0.0,
+        "endWh": 0.0
+      },
+      "auditSmallK": {
+        "rows": 202,
+        "constitutiveErr": 4.336808689942018e-19,
+        "stateErr": 3.5516481843451974e-16,
+        "momentumErr": 4.440892098500626e-16,
+        "workEnergyErr": 6.890104806145381e-16,
+        "energyErr": 1.0139458717084437e-15,
+        "entropyErr": 3.3881317890172014e-21,
+        "endW": 8.0042,
+        "endWs": 0.0030008999999999995,
+        "endWh": 0.0018003599999999998,
+        "smallConstitRelErr": 0.0,
+        "smallTrajRelErr": 4.232942441489719e-16,
+        "smallDynRelErr": 1.8065294068398786e-16
+      },
+      "auditSteadyStall": {
+        "rows": 102,
+        "constitutiveErr": 0.0,
+        "stateErr": 0.0,
+        "momentumErr": 0.0,
+        "workEnergyErr": 0.0,
+        "energyErr": 0.0,
+        "entropyErr": 0.0,
+        "endW": 0.0,
+        "endWs": 0.0,
+        "endWh": 0.0
+      },
+      "auditSteadyPump": {
+        "rows": 152,
+        "constitutiveErr": 0.0,
+        "stateErr": 3.9474596431116675e-16,
+        "momentumErr": 0.0,
+        "workEnergyErr": 0.0,
+        "energyErr": 3.684295666904222e-15,
+        "entropyErr": 1.1102230246251565e-16,
+        "endW": -5.0,
+        "endWs": -18.000000000000004,
+        "endWh": -27.000000000000007
+      },
+      "auditAsymTorque": {
+        "rows": 152,
+        "constitutiveErr": 1.2335811384723962e-16,
+        "stateErr": 1.2560098864446215e-15,
+        "momentumErr": 3.2593703475233955e-16,
+        "workEnergyErr": 4.586992210990096e-16,
+        "energyErr": 7.085370309340714e-15,
+        "entropyErr": 5.551115123125783e-17,
+        "endW": -1.6153846153846123,
+        "endWs": -18.562499999999986,
+        "endWh": 23.235576923076913
+      },
+      "swing": {
+        "rows": 6002,
+        "balance": 8.952838470577262e-13,
+        "energy": 0.00016715363071284628,
+        "entropy": 3.1959183677273784e-07,
+        "period": 2.1409010280752314,
+        "timing": 5.0046642385837004e-08,
+        "reversals": 11
+      },
+      "turn": {
+        "rows": 6002,
+        "balance": 8.526512829121202e-13,
+        "energy": 1.8018901499772255e-05,
+        "entropy": 3.1874032251628106e-08,
+        "period": 2.1409010280752314,
+        "timing": 1.702469276665397e-09,
+        "reversals": 11
+      },
+      "swap": {
+        "rows": 6002,
+        "balance": 2.1316282072803006e-13,
+        "energy": 5.345413376289798e-05,
+        "entropy": 3.947454285472417e-07,
+        "period": 4.281802056150463,
+        "timing": 3.013293259357397e-08,
+        "reversals": 5
+      },
+      "small": {
+        "rows": 6002,
+        "balance": 1.7277845820728999e-15,
+        "energy": 1.3870632613842415e-08,
+        "entropy": 4.3687276018904474e-11,
+        "period": 2.5629660759875867,
+        "timing": 5.1142306389806436e-08,
+        "reversals": 9
+      },
+      "zero": {
+        "rows": 12,
+        "balance": 0.0
+      },
+      "forward": {
+        "rows": 12,
+        "balance": 0.0
+      },
+      "negative": {
+        "rows": 12,
+        "balance": 0.0
+      },
+      "near": {
+        "rows": 12,
+        "balance": 0.0
+      },
+      "back": {
+        "rows": 12,
+        "balance": 7.275957614183426e-12
+      },
+      "zeroK": {
+        "refused": "Entropy displacement"
+      },
+      "badK": {
+        "refused": "Entropy displacement"
+      },
+      "poleA": {
+        "refused": "positive absolute temperatures"
+      },
+      "poleB": {
+        "refused": "positive absolute temperatures"
+      },
+      "engine0": {
+        "rows": 8042,
+        "stroke": 1.0214331496172235e-05,
+        "balance": 3.552713678800501e-15,
+        "energy": 4.348521542851813e-12,
+        "entropy": 1.7531635965184478e-07,
+        "orbit": 2.083926574414363e-06,
+        "cold": -113.22308637226047,
+        "work": 53.682403549844366,
+        "averageCold": -270.4257754317306,
+        "averageWork": 67.40666503405494
+      },
+      "engine1": {
+        "rows": 8042,
+        "stroke": 3.633687265391927e-05,
+        "balance": 7.105427357601002e-15,
+        "energy": 3.808509063674137e-12,
+        "entropy": 2.2713034830701417e-07,
+        "orbit": 8.492381425639906e-06,
+        "cold": -168.15079898300883,
+        "work": 100.6305112023797,
+        "averageCold": -241.41079679966745,
+        "averageWork": 123.84263433950679
+      },
+      "engine2": {
+        "rows": 8042,
+        "stroke": 5.684325060428819e-06,
+        "balance": 7.105427357601002e-15,
+        "energy": 7.190692485892214e-12,
+        "entropy": 3.0048907628810184e-07,
+        "orbit": 4.165068247630188e-06,
+        "cold": -223.43122765266912,
+        "work": 165.49852140436542,
+        "averageCold": -223.43122664799432,
+        "averageWork": 165.49852556943398
+      },
+      "engine3": {
+        "rows": 8042,
+        "stroke": 1.01777241070522e-05,
+        "balance": 0.0,
+        "energy": 1.1546319456101628e-11,
+        "entropy": 2.2321932424684832e-07,
+        "orbit": 3.0039901162126625e-06,
+        "cold": -258.6298873071155,
+        "work": 223.9362704114085,
+        "averageCold": -212.86231802076858,
+        "averageWork": 193.63393264658967
+      },
+      "engine4": {
+        "rows": 8042,
+        "stroke": 2.672582354534825e-05,
+        "balance": 3.552713678800501e-15,
+        "energy": 4.718003765447065e-12,
+        "entropy": 3.0406342221844795e-07,
+        "orbit": 4.564879873214522e-06,
+        "cold": -142.26924347494355,
+        "work": 76.86288961304376,
+        "averageCold": -252.54411813789676,
+        "averageWork": 100.92126245299605
+      },
+      "engine5": {
+        "rows": 8042,
+        "stroke": 2.2182353404787136e-05,
+        "balance": 3.552713678800501e-15,
+        "energy": 1.807620719773695e-11,
+        "entropy": 2.641377641054987e-07,
+        "orbit": 4.573981982503028e-06,
+        "cold": -142.8253802473896,
+        "work": 77.34094655735908,
+        "averageCold": -252.2698044729079,
+        "averageWork": 101.46475395136495
+      },
+      "pump0": {
+        "rows": 8042,
+        "stroke": 1.4626290408159548e-05,
+        "balance": 1.4210854715202004e-14,
+        "energy": 6.87805368215777e-12,
+        "entropy": 2.2575142000214043e-07,
+        "orbit": 2.0890467027356863e-06,
+        "cold": -13.443350006174114,
+        "work": -46.0973317470623,
+        "averageCold": 168.91622023289275,
+        "averageWork": -371.9353306305684
+      },
+      "pump1": {
+        "rows": 8042,
+        "stroke": 2.3342509621215868e-05,
+        "balance": 0.0,
+        "energy": 1.0402345651527867e-11,
+        "entropy": 1.968556280207423e-07,
+        "orbit": 5.990187347038045e-06,
+        "cold": 16.363641945802357,
+        "work": -83.88392783768336,
+        "averageCold": 182.6267155695871,
+        "averageWork": -300.19487802974777
+      },
+      "pump2": {
+        "rows": 8042,
+        "stroke": 4.308631196181523e-05,
+        "balance": 0.0,
+        "energy": 4.689582056016661e-12,
+        "entropy": 3.1232196273656143e-07,
+        "orbit": 7.343923698499566e-06,
+        "cold": 68.84587831043461,
+        "work": -126.77858343577395,
+        "averageCold": 194.46487610871415,
+        "averageWork": -252.39757718727446
+      },
+      "pump3": {
+        "rows": 8042,
+        "stroke": 1.1956808975810418e-05,
+        "balance": 0.0,
+        "energy": 7.744915819785092e-12,
+        "entropy": 2.304247045392671e-07,
+        "orbit": 3.439802355842403e-06,
+        "cold": 115.84728667720537,
+        "work": -150.54090386711596,
+        "averageCold": 203.24812533367913,
+        "averageWork": -222.47651070785804
+      },
+      "pump4": {
+        "rows": 8042,
+        "stroke": 1.7800271962187253e-05,
+        "balance": 0.0,
+        "energy": 5.4001247917767614e-12,
+        "entropy": 1.7626225878863977e-07,
+        "orbit": 3.837695942365826e-06,
+        "cold": -0.15373939294880223,
+        "work": -65.25261274273726,
+        "averageCold": 176.73269029544642,
+        "averageWork": -328.3555459803471
+      },
+      "pump5": {
+        "rows": 8042,
+        "stroke": 1.3623415611618839e-05,
+        "balance": 0.0,
+        "energy": 4.888534022029489e-12,
+        "entropy": 1.3373425233886849e-07,
+        "orbit": 2.3880664912212524e-06,
+        "cold": 0.1538288194142332,
+        "work": -65.63825934959402,
+        "averageCold": 176.86727921213642,
+        "averageWork": -327.67232973367936
+      },
+      "normal": {
+        "rows": 6002,
+        "balance": 1.1368683772161603e-13,
+        "energy": 6.066718754027534e-07,
+        "entropy": 3.764851985721407e-09,
+        "reference": [
+          1.420137323293602e-07,
+          1.1553947842912748e-07,
+          1.1443148650869261e-09,
+          9.559880709275603e-07,
+          2.651567188038939e-08
+        ],
+        "final": 15453.856394372408,
+        "minimum": 15453.856394372408,
+        "work": 3354.7396519552512
+      },
+      "low": {
+        "rows": 6004,
+        "balance": 4.618527782440651e-14,
+        "energy": 2.9613283575313787e-08,
+        "entropy": 2.425508821568556e-09,
+        "reference": [
+          6.576209443664993e-08,
+          5.992569640511647e-08,
+          5.419963144959183e-09,
+          4.826273652724922e-06,
+          1.2415016126254841e-08
+        ],
+        "final": 35487.38844010816,
+        "minimum": 33472.0,
+        "work": -149.1875109179262
+      },
+      "stall": {
+        "rows": 6002,
+        "balance": 0.0,
+        "energy": 0.0,
+        "entropy": 0.0,
+        "reference": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "final": 33472.0,
+        "minimum": 33472.0,
+        "work": 0.0
+      },
+      "fly": {
+        "rows": 6002,
+        "balance": 1.1368683772161603e-13,
+        "energy": 1.770636600895159e-06,
+        "entropy": 3.2820333117911105e-08,
+        "reference": [
+          1.5725970570201753e-07,
+          1.476872171224386e-07,
+          7.72081421018811e-09,
+          7.122693205019459e-06,
+          1.616795852754649e-08
+        ],
+        "final": 15330.41982912934,
+        "minimum": 15330.41982912934,
+        "work": 3377.4120731657645
+      },
+      "cut": {
+        "rows": 6005,
+        "balance": 2.2382096176443156e-13,
+        "energy": 1.2133517373058567e-06,
+        "entropy": 4.4686105038493906e-08,
+        "reference": [
+          2.9411046398308827e-07,
+          2.87196257886535e-07,
+          1.244416125700809e-08,
+          9.530311217531562e-06,
+          6.016384634932592e-08
+        ],
+        "final": 41529.674698381714,
+        "minimum": 29913.62272085688,
+        "work": 671.6512918203628
+      },
+      "leak": {
+        "rows": 6006,
+        "balance": 1.1368683772161603e-13,
+        "energy": 1.1511853159618113e-07,
+        "entropy": 5.802423430623094e-09,
+        "reference": [
+          2.2573692604055395e-07,
+          1.785061272130406e-07,
+          2.5106032808253076e-09,
+          2.2208987502381206e-06,
+          5.89770978720594e-08
+        ],
+        "final": 31653.75648877245,
+        "minimum": 27676.484660718255,
+        "work": 3354.7425343591894
+      },
+      "complete": {
+        "rows": 6004,
+        "balance": 1.1368683772161603e-13,
+        "energy": 2.468203675221048e-06,
+        "entropy": 2.0543215129009695e-08,
+        "reference": [
+          1.4201401654645451e-07,
+          1.1553987633305951e-07,
+          1.4910995105310576e-08,
+          1.105143337554182e-05,
+          4.5938788773014494e-08
+        ],
+        "final": -2875.6020397080156,
+        "minimum": -2875.6020397080156,
+        "work": 1511.5856834474919
+      },
+      "reversal": {
+        "rows": 6006,
+        "balance": 1.1368683772161603e-13,
+        "energy": 2.962629537250905e-07,
+        "entropy": 6.464040414044803e-09,
+        "reference": [
+          1.3458151215672842e-07,
+          1.1439675517976866e-07,
+          6.610264335904503e-09,
+          6.0276015574345365e-06,
+          3.742848919685571e-08
+        ],
+        "final": 15461.12878678774,
+        "minimum": 15461.12878678774,
+        "work": 3353.510177074909
+      },
+      "high": {
+        "rows": 6004,
+        "balance": 2.2737367544323206e-13,
+        "energy": 5.000207465855055e-07,
+        "entropy": 1.0284807672178431e-08,
+        "reference": [
+          2.693382725738047e-07,
+          1.98308782728418e-07,
+          3.388095137779601e-09,
+          2.8440576897992287e-06,
+          4.2853856463409556e-08
+        ],
+        "final": -936.1508099440933,
+        "minimum": -936.1508099440933,
+        "work": 9788.12315714328
+      },
+      "long": {
+        "rows": 30002,
+        "balance": 1.1368683772161603e-13,
+        "energy": 6.066718754027534e-07,
+        "entropy": 4.933260466799538e-09,
+        "reference": [
+          1.420137323293602e-07,
+          1.1553947842912748e-07,
+          2.7475891783979023e-08,
+          2.370774200244341e-05,
+          2.651567188038939e-08
+        ],
+        "final": 13697.498656600197,
+        "minimum": 13697.498656600197,
+        "work": 3675.531158823844
+      },
+      "fast": {
+        "rows": 6002,
+        "balance": 4.263256414560601e-14,
+        "energy": 6.1622101839020615e-06,
+        "entropy": 1.3037860790987565e-08,
+        "speed": 2.500000000073976
+      },
+      "slow": {
+        "rows": 6002,
+        "balance": 1.4210854715202004e-14,
+        "energy": 4.940443432133179e-07,
+        "entropy": 7.771867149841682e-09,
+        "speed": 0.90909090908954
+      },
+      "reverseStart": {
+        "rows": 6002,
+        "balance": 4.263256414560601e-14,
+        "energy": 8.188107017303992e-06,
+        "entropy": 2.520183617349403e-08,
+        "speed": 2.4999999999499427
+      },
+      "heavy": {
+        "rows": 6002,
+        "balance": 3.552713678800501e-14,
+        "energy": 1.0602318639030273e-05,
+        "entropy": 3.7883640224833925e-08,
+        "speed": 2.5000000017520723
+      },
+      "badDirection": {
+        "refused": "Use direction"
+      },
+      "badG": {
+        "refused": "Use direction"
+      },
+      "badLeak": {
+        "refused": "Invalid drive controls"
+      },
+      "badCharge": {
+        "refused": "Invalid drive controls"
+      }
+    },
+    "tight": {
+      "auditFreeRest": {
+        "rows": 152,
+        "constitutiveErr": 1.9737298215558337e-16,
+        "stateErr": 3.3684988954552896e-16,
+        "momentumErr": 3.552713678800501e-15,
+        "workEnergyErr": 2.495184367003918e-16,
+        "energyErr": 1.8713882752529385e-15,
+        "entropyErr": 2.220446049250313e-16,
+        "endW": 22.5,
+        "endWs": 113.90625000000001,
+        "endWh": 37.96874999999999
+      },
+      "auditFreeOpposingWork": {
+        "rows": 102,
+        "constitutiveErr": 1.4802973661668753e-16,
+        "stateErr": 3.806478941571965e-16,
+        "momentumErr": 3.289549702593056e-16,
+        "workEnergyErr": 3.1720657846433045e-16,
+        "energyErr": 7.934100027097895e-16,
+        "entropyErr": 1.3877787807814457e-16,
+        "endW": 15.333333333333334,
+        "endWs": 65.99999999999999,
+        "endWh": -14.0
+      },
+      "auditShiftBase": {
+        "rows": 152,
+        "constitutiveErr": 1.9105824383339565e-16,
+        "stateErr": 4.884482891729084e-16,
+        "momentumErr": 3.229739708000446e-15,
+        "workEnergyErr": 4.2348226056370375e-16,
+        "energyErr": 2.119922806445836e-15,
+        "entropyErr": 3.3306690738754696e-16,
+        "endW": 19.834586466165415,
+        "endWs": 67.11428571428573,
+        "endWh": 29.415789473684214
+      },
+      "auditShiftPos": {
+        "rows": 152,
+        "constitutiveErr": 1.910582438333956e-16,
+        "stateErr": 6.633966799770684e-16,
+        "momentumErr": 2.012868939830312e-16,
+        "workEnergyErr": 4.723455983210541e-16,
+        "energyErr": 2.013926666123544e-15,
+        "entropyErr": 5.551115123125783e-16,
+        "endW": 19.83458646616542,
+        "endWs": 180.5142857142858,
+        "endWh": -83.98421052631579,
+        "invarianceErr": 5.888674462349546e-16
+      },
+      "auditShiftNeg": {
+        "rows": 152,
+        "constitutiveErr": 1.910582438333956e-16,
+        "stateErr": 4.776456095834892e-16,
+        "momentumErr": 1.483387757327975e-16,
+        "workEnergyErr": 7.704963131458836e-16,
+        "energyErr": 1.8218086617893903e-15,
+        "entropyErr": 4.440892098500626e-16,
+        "endW": 19.83458646616542,
+        "endWs": -78.68571428571427,
+        "endWh": 175.21578947368423,
+        "invarianceErr": 7.224109150792596e-16
+      },
+      "auditSwapAB": {
+        "rows": 152,
+        "constitutiveErr": 1.2007901379427359e-16,
+        "stateErr": 1.6653345369377348e-15,
+        "momentumErr": 1.21115239050017e-15,
+        "workEnergyErr": 5.208453695772332e-16,
+        "energyErr": 1.7361512319241134e-15,
+        "entropyErr": 1.942890293094024e-16,
+        "endW": -11.834586466165415,
+        "endWs": 26.614285714285728,
+        "endWh": 5.115789473684216
+      },
+      "auditSwapFull": {
+        "rows": 152,
+        "constitutiveErr": 1.9105824383339565e-16,
+        "stateErr": 4.884482891729084e-16,
+        "momentumErr": 3.229739708000446e-15,
+        "workEnergyErr": 4.2348226056370375e-16,
+        "energyErr": 2.119922806445836e-15,
+        "entropyErr": 3.3306690738754696e-16,
+        "endW": -19.834586466165415,
+        "endWs": 67.11428571428573,
+        "endWh": 29.415789473684214,
+        "symmetryErr": 0.0
+      },
+      "auditSwapRest": {
+        "rows": 152,
+        "constitutiveErr": 1.9737298215558337e-16,
+        "stateErr": 3.3684988954552896e-16,
+        "momentumErr": 3.552713678800501e-15,
+        "workEnergyErr": 2.495184367003918e-16,
+        "energyErr": 1.8713882752529385e-15,
+        "entropyErr": 2.220446049250313e-16,
+        "endW": -22.5,
+        "endWs": 113.90625000000001,
+        "endWh": 37.96874999999999,
+        "symmetryErr": 0.0
+      },
+      "auditReversalPumpToEngine": {
+        "rows": 202,
+        "constitutiveErr": 2.153159805333637e-16,
+        "stateErr": 3.552713678800501e-16,
+        "momentumErr": 1.77635683940025e-16,
+        "workEnergyErr": 4.736951571734001e-16,
+        "energyErr": 4.736951571734001e-15,
+        "entropyErr": 5.204170427930421e-17,
+        "endW": 7.999999999999999,
+        "endWs": 29.999999999999996,
+        "endWh": -30.0
+      },
+      "auditThermalCrossover": {
+        "rows": 202,
+        "constitutiveErr": 2.7195551226987163e-16,
+        "stateErr": 1.7106316363424411e-13,
+        "momentumErr": 0.0,
+        "workEnergyErr": 8.888487168446653e-12,
+        "energyErr": 1.333288109537123e-11,
+        "entropyErr": 3.427813588530171e-14,
+        "endW": 3.0000000000000013,
+        "endWs": 2.40896226577636e-11,
+        "endWh": 1.20448113288818e-11
+      },
+      "auditEqualSpeedsIso": {
+        "rows": 152,
+        "constitutiveErr": 0.0,
+        "stateErr": 3.1579677144893343e-16,
+        "momentumErr": 0.0,
+        "workEnergyErr": 0.0,
+        "energyErr": 0.0,
+        "entropyErr": 0.0,
+        "endW": 0.0,
+        "endWs": 0.0,
+        "endWh": 0.0
+      },
+      "auditEqualSpeedsGrad": {
+        "rows": 102,
+        "constitutiveErr": 1.0760623161751515e-16,
+        "stateErr": 4.304249264700606e-16,
+        "momentumErr": 1.7763568394002506e-16,
+        "workEnergyErr": 4.2632564145606e-16,
+        "energyErr": 1.7486012637846216e-15,
+        "entropyErr": 4.163336342344337e-17,
+        "endW": 9.523809523809526,
+        "endWs": 33.333333333333336,
+        "endWh": -14.285714285714286
+      },
+      "auditEqualTempSlip": {
+        "rows": 152,
+        "constitutiveErr": 0.0,
+        "stateErr": 1.9737298215558337e-16,
+        "momentumErr": 0.0,
+        "workEnergyErr": 0.0,
+        "energyErr": 1.8947806286936005e-15,
+        "entropyErr": 1.1102230246251565e-16,
+        "endW": 8.0,
+        "endWs": 0.0,
+        "endWh": 0.0
+      },
+      "auditSmallK": {
+        "rows": 202,
+        "constitutiveErr": 4.336808689942018e-19,
+        "stateErr": 3.5516481843451974e-16,
+        "momentumErr": 2.220446049250313e-16,
+        "workEnergyErr": 9.449092983754293e-16,
+        "energyErr": 1.1850126457359222e-15,
+        "entropyErr": 6.776263578034403e-21,
+        "endW": 8.0042,
+        "endWs": 0.0030008999999999995,
+        "endWh": 0.0018003599999999993,
+        "smallConstitRelErr": 0.0,
+        "smallTrajRelErr": 4.232942441489719e-16,
+        "smallDynRelErr": 3.6132845847014077e-16
+      },
+      "auditSteadyStall": {
+        "rows": 102,
+        "constitutiveErr": 0.0,
+        "stateErr": 0.0,
+        "momentumErr": 0.0,
+        "workEnergyErr": 0.0,
+        "energyErr": 0.0,
+        "entropyErr": 0.0,
+        "endW": 0.0,
+        "endWs": 0.0,
+        "endWh": 0.0
+      },
+      "auditSteadyPump": {
+        "rows": 152,
+        "constitutiveErr": 0.0,
+        "stateErr": 1.9737298215558337e-16,
+        "momentumErr": 0.0,
+        "workEnergyErr": 0.0,
+        "energyErr": 2.8948037382818903e-15,
+        "entropyErr": 1.1102230246251565e-16,
+        "endW": -5.0,
+        "endWs": -18.0,
+        "endWh": -26.999999999999993
+      },
+      "auditAsymTorque": {
+        "rows": 152,
+        "constitutiveErr": 1.2335811384723962e-16,
+        "stateErr": 6.579099405186113e-16,
+        "momentumErr": 1.6296851737616978e-16,
+        "workEnergyErr": 6.459479416000915e-16,
+        "energyErr": 8.434964653977042e-15,
+        "entropyErr": 9.020562075079397e-17,
+        "endW": -1.615384615384614,
+        "endWs": -18.562500000000004,
+        "endWh": 23.235576923076923
+      },
+      "swing": {
+        "rows": 6002,
+        "balance": 8.988365607365267e-13,
+        "energy": 1.0080838706016948e-06,
+        "entropy": 1.7432189024092981e-09,
+        "period": 2.1409010280752314,
+        "timing": 1.1982574932289936e-09,
+        "reversals": 11
+      },
+      "turn": {
+        "rows": 6002,
+        "balance": 8.526512829121202e-13,
+        "energy": 2.509575665499142e-06,
+        "entropy": 5.978035842336196e-09,
+        "period": 2.1409010280752314,
+        "timing": 1.7060983736882918e-09,
+        "reversals": 11
+      },
+      "swap": {
+        "rows": 6002,
+        "balance": 2.1227464230832993e-13,
+        "energy": 2.4814661969685403e-07,
+        "entropy": 1.1657874664936433e-09,
+        "period": 4.281802056150463,
+        "timing": 3.05027114677614e-10,
+        "reversals": 5
+      },
+      "small": {
+        "rows": 6002,
+        "balance": 1.7416623698807143e-15,
+        "energy": 5.63459473957445e-10,
+        "entropy": 3.359534872515159e-12,
+        "period": 2.5629660759875867,
+        "timing": 2.4682531574171662e-09,
+        "reversals": 9
+      },
+      "zero": {
+        "rows": 12,
+        "balance": 0.0
+      },
+      "forward": {
+        "rows": 12,
+        "balance": 0.0
+      },
+      "negative": {
+        "rows": 12,
+        "balance": 0.0
+      },
+      "near": {
+        "rows": 12,
+        "balance": 0.0
+      },
+      "back": {
+        "rows": 12,
+        "balance": 7.275957614183426e-12
+      },
+      "zeroK": {
+        "refused": "Entropy displacement"
+      },
+      "badK": {
+        "refused": "Entropy displacement"
+      },
+      "poleA": {
+        "refused": "positive absolute temperatures"
+      },
+      "poleB": {
+        "refused": "positive absolute temperatures"
+      },
+      "engine0": {
+        "rows": 8042,
+        "stroke": 3.05653884424828e-07,
+        "balance": 3.552713678800501e-15,
+        "energy": 5.5280224842135794e-12,
+        "entropy": 7.504654453427406e-09,
+        "orbit": 6.625725745834643e-08,
+        "cold": -113.22308477697345,
+        "work": 53.6824056158062,
+        "averageCold": -270.4257754317306,
+        "averageWork": 67.40666503405494
+      },
+      "engine1": {
+        "rows": 8042,
+        "stroke": 8.041765795496758e-07,
+        "balance": 7.105427357601002e-15,
+        "energy": 4.746425474877469e-12,
+        "entropy": 7.716560723736166e-09,
+        "orbit": 1.6866590613062726e-07,
+        "cold": -168.15079330976187,
+        "work": 100.63051137988157,
+        "averageCold": -241.41079679966745,
+        "averageWork": 123.84263433950679
+      },
+      "engine2": {
+        "rows": 8042,
+        "stroke": 6.489926818176173e-08,
+        "balance": 7.105427357601002e-15,
+        "energy": 1.6498802324349526e-11,
+        "entropy": 3.7457110746430544e-09,
+        "orbit": 3.468286990937486e-08,
+        "cold": -223.4312266494503,
+        "work": 165.4985255347508,
+        "averageCold": -223.43122664799432,
+        "averageWork": 165.49852556943398
+      },
+      "engine3": {
+        "rows": 8042,
+        "stroke": 1.3947192201158032e-07,
+        "balance": 0.0,
+        "energy": 2.4709123636057484e-11,
+        "entropy": 3.5985571189556254e-09,
+        "orbit": 2.790631015159306e-08,
+        "cold": -258.6298864082378,
+        "work": 223.9362733874923,
+        "averageCold": -212.86231802076858,
+        "averageWork": 193.63393264658967
+      },
+      "engine4": {
+        "rows": 8042,
+        "stroke": 3.5606944948085584e-07,
+        "balance": 3.552713678800501e-15,
+        "energy": 4.376943252282217e-12,
+        "entropy": 6.661303952881781e-09,
+        "orbit": 1.4300431416813808e-07,
+        "cold": -142.2692403010185,
+        "work": 76.86289310132213,
+        "averageCold": -252.54411813789676,
+        "averageWork": 100.92126245299605
+      },
+      "engine5": {
+        "rows": 8042,
+        "stroke": 3.379780082468642e-07,
+        "balance": 3.552713678800501e-15,
+        "energy": 6.934897101018578e-12,
+        "entropy": 6.181161582574646e-09,
+        "orbit": 1.4529967984344694e-07,
+        "cold": -142.82537731110938,
+        "work": 77.34095014449122,
+        "averageCold": -252.2698044729079,
+        "averageWork": 101.46475395136495
+      },
+      "pump0": {
+        "rows": 8042,
+        "stroke": 5.270677547741798e-07,
+        "balance": 1.4210854715202004e-14,
+        "energy": 3.282707439211663e-12,
+        "entropy": 7.814376479231555e-09,
+        "orbit": 1.0567283936779859e-07,
+        "cold": -13.443349400172622,
+        "work": -46.097329763688435,
+        "averageCold": 168.91622023289275,
+        "averageWork": -371.9353306305684
+      },
+      "pump1": {
+        "rows": 8042,
+        "stroke": 3.766954250750132e-07,
+        "balance": 0.0,
+        "energy": 1.8459900275047403e-11,
+        "entropy": 9.194875083551324e-09,
+        "orbit": 1.508730207433473e-07,
+        "cold": 16.363640039407528,
+        "work": -83.88392199836903,
+        "averageCold": 182.6267155695871,
+        "averageWork": -300.19487802974777
+      },
+      "pump2": {
+        "rows": 8042,
+        "stroke": 6.376833425747463e-07,
+        "balance": 0.0,
+        "energy": 8.697043085703626e-12,
+        "entropy": 6.311756339805186e-09,
+        "orbit": 1.1590805115702096e-07,
+        "cold": 68.84587650716867,
+        "work": -126.77857761772088,
+        "averageCold": 194.46487610871415,
+        "averageWork": -252.39757718727446
+      },
+      "pump3": {
+        "rows": 8042,
+        "stroke": 1.947778400790412e-07,
+        "balance": 0.0,
+        "energy": 1.63140612130519e-11,
+        "entropy": 6.573734667725262e-09,
+        "orbit": 4.210363613310619e-08,
+        "cold": 115.84728743647975,
+        "work": -150.54090046941724,
+        "averageCold": 203.24812533367913,
+        "averageWork": -222.47651070785804
+      },
+      "pump4": {
+        "rows": 8042,
+        "stroke": 3.811902615780127e-07,
+        "balance": 0.0,
+        "energy": 2.8421709430404007e-12,
+        "entropy": 9.285582525109248e-09,
+        "orbit": 9.435751735509257e-08,
+        "cold": -0.1537381567975089,
+        "work": -65.25260899939883,
+        "averageCold": 176.73269029544642,
+        "averageWork": -328.3555459803471
+      },
+      "pump5": {
+        "rows": 8042,
+        "stroke": 3.3006710964400554e-07,
+        "balance": 0.0,
+        "energy": 1.0544454198679887e-11,
+        "entropy": 7.814663804950328e-09,
+        "orbit": 9.016389412863646e-08,
+        "cold": 0.15382992821550623,
+        "work": -65.63825705169143,
+        "averageCold": 176.86727921213642,
+        "averageWork": -327.67232973367936
+      },
+      "normal": {
+        "rows": 6002,
+        "balance": 1.1368683772161603e-13,
+        "energy": 3.8449172734544845e-09,
+        "entropy": 8.616107827208452e-10,
+        "reference": [
+          2.7881128517037723e-09,
+          2.380545538471779e-09,
+          1.5143086784519255e-10,
+          1.7162528820335865e-07,
+          8.300848897135893e-10
+        ],
+        "final": 15453.856394012642,
+        "minimum": 15453.856394012642,
+        "work": 3354.739651899686
+      },
+      "low": {
+        "rows": 6004,
+        "balance": 4.973799150320701e-14,
+        "energy": 1.093125090445568e-09,
+        "entropy": 6.414853370717566e-11,
+        "reference": [
+          1.250043624168029e-09,
+          1.148237060988322e-09,
+          1.7502088667242788e-10,
+          1.5646946849301457e-07,
+          2.5559765415295033e-10
+        ],
+        "final": 35487.38844334175,
+        "minimum": 33472.0,
+        "work": -149.18751116845243
+      },
+      "stall": {
+        "rows": 6002,
+        "balance": 0.0,
+        "energy": 0.0,
+        "entropy": 0.0,
+        "reference": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "final": 33472.0,
+        "minimum": 33472.0,
+        "work": 0.0
+      },
+      "fly": {
+        "rows": 6002,
+        "balance": 1.1368683772161603e-13,
+        "energy": 5.398180746851722e-08,
+        "entropy": 7.404299395830094e-10,
+        "reference": [
+          7.797780199325643e-09,
+          4.6214267968025524e-09,
+          2.7773694455390796e-10,
+          2.393189788563177e-07,
+          3.1633318187118675e-10
+        ],
+        "final": 15330.41982224592,
+        "minimum": 15330.41982224592,
+        "work": 3377.41207512887
+      },
+      "cut": {
+        "rows": 6005,
+        "balance": 2.2026824808563106e-13,
+        "energy": 2.477711547044237e-07,
+        "entropy": 5.435834005140805e-10,
+        "reference": [
+          4.895753136224812e-09,
+          4.918263130093692e-09,
+          3.0462388167507015e-10,
+          4.317480488680303e-07,
+          1.059500487343712e-09
+        ],
+        "final": 41529.674697645205,
+        "minimum": 29913.622721146327,
+        "work": 671.6512918177034
+      },
+      "leak": {
+        "rows": 6006,
+        "balance": 1.1368683772161603e-13,
+        "energy": 2.862250880752981e-09,
+        "entropy": 1.0566960639835088e-09,
+        "reference": [
+          4.128537511860486e-09,
+          3.541742898960365e-09,
+          1.2295231499592774e-10,
+          1.568078005220741e-07,
+          1.541843541730259e-09
+        ],
+        "final": 31653.75649024387,
+        "minimum": 27676.484660786467,
+        "work": 3354.7425341363696
+      },
+      "complete": {
+        "rows": 6004,
+        "balance": 1.1368683772161603e-13,
+        "energy": 5.756973564530199e-09,
+        "entropy": 6.62946808560605e-10,
+        "reference": [
+          2.8094291337765753e-09,
+          2.399474396952428e-09,
+          2.568754098319914e-10,
+          2.5160352379316464e-07,
+          8.407319285197445e-10
+        ],
+        "final": -2875.602038468248,
+        "minimum": -2875.602038468248,
+        "work": 1511.585683078315
+      },
+      "reversal": {
+        "rows": 6006,
+        "balance": 1.4210854715202004e-13,
+        "energy": 2.744116045505507e-09,
+        "entropy": 4.858180524536237e-10,
+        "reference": [
+          3.120078417850891e-09,
+          2.593651515780948e-09,
+          4.899902705801651e-11,
+          6.464688340201974e-08,
+          5.858198370845003e-10
+        ],
+        "final": 15461.12879222468,
+        "minimum": 15461.12879222468,
+        "work": 3353.510175950255
+      },
+      "high": {
+        "rows": 6004,
+        "balance": 2.8421709430404007e-13,
+        "energy": 3.597972408897476e-08,
+        "entropy": 2.772463147948656e-09,
+        "reference": [
+          9.38604216571548e-09,
+          6.700588528474327e-09,
+          9.799805411603302e-11,
+          1.7067242105706093e-07,
+          2.121014475164884e-09
+        ],
+        "final": -936.150812721015,
+        "minimum": -936.150812721015,
+        "work": 9788.123158006061
+      },
+      "long": {
+        "rows": 30002,
+        "balance": 1.1368683772161603e-13,
+        "energy": 3.900112233168329e-09,
+        "entropy": 9.215592733369249e-10,
+        "reference": [
+          2.7881128517037723e-09,
+          2.380545538471779e-09,
+          9.547989066049922e-10,
+          8.608312782598659e-07,
+          8.300848897135893e-10
+        ],
+        "final": 13697.498650576941,
+        "minimum": 13697.498650576941,
+        "work": 3675.5311598065286
+      },
+      "fast": {
+        "rows": 6002,
+        "balance": 4.263256414560601e-14,
+        "energy": 1.6677518033247907e-07,
+        "entropy": 6.431023491515475e-10,
+        "speed": 2.500000000013749
+      },
+      "slow": {
+        "rows": 6002,
+        "balance": 1.4210854715202004e-14,
+        "energy": 1.1346401151968166e-08,
+        "entropy": 1.9192292199932126e-10,
+        "speed": 0.9090909090924747
+      },
+      "reverseStart": {
+        "rows": 6002,
+        "balance": 4.263256414560601e-14,
+        "energy": 1.1053919024561765e-07,
+        "entropy": 2.04653627378093e-10,
+        "speed": 2.5000000000111617
+      },
+      "heavy": {
+        "rows": 6002,
+        "balance": 2.842170943040401e-14,
+        "energy": 1.4697934602736495e-07,
+        "entropy": 3.451197105874826e-10,
+        "speed": 2.500000000425695
+      },
+      "badDirection": {
+        "refused": "Use direction"
+      },
+      "badG": {
+        "refused": "Use direction"
+      },
+      "badLeak": {
+        "refused": "Invalid drive controls"
+      },
+      "badCharge": {
+        "refused": "Invalid drive controls"
+      }
+    },
+    "packets": {
+      "design": {
+        "rows": 4826,
+        "stroke": 2.8645899874391034e-08,
+        "balance": 7.105427357601002e-15,
+        "energy": 1.0118128557223827e-11,
+        "entropy": 2.7617337305940737e-09,
+        "orbit": 4.259524644112389e-08,
+        "cold": -223.43122664927864,
+        "work": 165.49852552683842,
+        "averageCold": -223.43122664799432,
+        "averageWork": 165.49852556943398,
+        "geometry": 2.9798100653621873e-08
+      },
+      "pump": {
+        "rows": 4826,
+        "stroke": 2.2554354472958948e-07,
+        "balance": 0.0,
+        "energy": 2.5295321393059567e-12,
+        "entropy": 3.185263164340313e-09,
+        "orbit": 7.619860298291314e-08,
+        "cold": 68.84587652179817,
+        "work": -126.77857758206324,
+        "averageCold": 194.46487610871415,
+        "averageWork": -252.39757718727446,
+        "geometry": 2.979154523075067e-08
+      },
+      "heating": {
+        "rows": 4826,
+        "stroke": 3.095452711932012e-07,
+        "balance": 1.4210854715202004e-14,
+        "energy": 3.282707439211663e-12,
+        "entropy": 4.821074095495703e-09,
+        "orbit": 6.263752538870904e-07,
+        "cold": -13.44334946895944,
+        "work": -46.09732980314408,
+        "averageCold": 168.91622023289275,
+        "averageWork": -371.9353306305684,
+        "geometry": 2.9797610712201106e-08
+      },
+      "strong": {
+        "rows": 4826,
+        "stroke": 1.1182441994606052e-07,
+        "balance": 0.0,
+        "energy": 7.30437932361383e-12,
+        "entropy": 3.895464395498038e-09,
+        "orbit": 3.7482493553397944e-08,
+        "cold": 115.84728743491985,
+        "work": -150.5409004647961,
+        "averageCold": 203.24812533367913,
+        "averageWork": -222.47651070785804,
+        "geometry": 2.9777923571394638e-08
+      },
+      "stalling": {
+        "rows": 6002,
+        "balance": 1.1368683772161603e-13,
+        "energy": 3.8449172734544845e-09,
+        "entropy": 8.616107827208452e-10,
+        "reference": [
+          2.7881128517037723e-09,
+          2.380545538471779e-09,
+          1.5143086784519255e-10,
+          1.7162528820335865e-07,
+          8.300848897135893e-10
+        ],
+        "final": 15453.856394012642,
+        "minimum": 15453.856394012642,
+        "work": 3354.739651899686,
+        "geometry": 1.4900641442938678e-08
+      },
+      "freezing": {
+        "rows": 6004,
+        "balance": 2.8421709430404007e-13,
+        "energy": 3.597972408897476e-08,
+        "entropy": 2.772463147948656e-09,
+        "reference": [
+          9.38604216571548e-09,
+          6.700588528474327e-09,
+          9.799805411603302e-11,
+          1.7067242105706093e-07,
+          2.121014475164884e-09
+        ],
+        "final": -936.150812721015,
+        "minimum": -936.150812721015,
+        "work": 9788.123158006061,
+        "geometry": 1.489862755388316e-08
+      },
+      "cutoff": {
+        "rows": 6005,
+        "balance": 2.2026824808563106e-13,
+        "energy": 2.477711547044237e-07,
+        "entropy": 5.435834005140805e-10,
+        "reference": [
+          4.895753136224812e-09,
+          4.918263130093692e-09,
+          3.0462388167507015e-10,
+          4.317480488680303e-07,
+          1.059500487343712e-09
+        ],
+        "final": 41529.674697645205,
+        "minimum": 29913.622721146327,
+        "work": 671.6512918177034,
+        "geometry": 1.4887700017229832e-08
+      }
+    }
+  }
+}
