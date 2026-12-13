@@ -104,3 +104,7 @@ Use [LiquidColumn](experiments/liquid-b1/README.md) for variable liquid inertia 
 ## Molecular wall loading
 
 [Single-face qualification and Rig.View](experiments/face-b8/README.md) combine `Sollab.Fluids.freeMolecularFace` with native thermal, translational and electrical components. Choose total or excess force according to how static pressure is applied. The law assumes fresh monatomic Maxwellian incidence and normal motion. The experimental circuit and chamber are local to the study.
+
+## Sealed wet steam
+
+[WetPiston](experiments/wet-b9/README.md) couples `Sollab.Thermo.WetSteamCylinder` to a native mass, spring, damper and finite thermal bath. Compare phase volume with vapour mass fraction during heating and cooling. Use a fixed inventory of equilibrium water at 350 to 622 K with both phases present and 0.001 < x < 0.999. The model stops at a range violation.

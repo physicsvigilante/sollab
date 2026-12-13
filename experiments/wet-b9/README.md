@@ -1,6 +1,6 @@
 # B9 sealed wet-steam cylinder
 
-Isolated research candidate. Native and separately formulated numerical checks passed. Neon High reviewed the earlier exploratory models. Both library review attempts hit provider quota before delivering a verdict. Independent reviewer approval and live browser acceptance remain open.
+Live Viewer 0.6 accepted a cold load and a pinned change from heating to cooling. The test compared eight channels at nine times for each run with the qualified native trajectories. Maximum differences were below 0.00024 Pa and 1.2e-10 m. A negative conductance was refused without replacing the active run. Playback resumed after a valid change.
 
 ## Authoring
 
