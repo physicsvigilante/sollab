@@ -1,6 +1,6 @@
 ﻿# B7 | Molecular effusion
 
-[One-way rate function](../../Sollab/Fluids/molecularFlux.mo) · [Native examples](../../Sollab/Examples/Effusion.mo) · [Regression values](evidence.json)
+[One-way rate function](../../Sollab/Fluids/molecularFlux.mo) · [Native examples](../../Sollab/Examples/Effusion.mo) · [Regression values](release.json)
 
 ## Choosing the model
 
@@ -28,7 +28,7 @@ The helium-rich cell first cools because it loses more fast molecules. With the 
 
 Two native MSL mass sources per species and cell preserve gross inflow and outflow. Each ClosedVolume holds a monatomic ideal gas. In Mixture the partial pressures add and both gases occupy the entire geometric cell, sharing temperature through heat ports. The medium transport constants are unused placeholders. The ideal gas enthalpy datum is zero at 0 K. Each correction supplies the desired inward kinetic power minus the inward bulk enthalpy flow. Corrections cancel across cells. They are bookkeeping terms, excluded from the physical bath heat q. The test-only Shifted changes the enthalpy reference to 298.15 K and translates the resulting stored energies back before comparison.
 
-Use top-level controls only. The examples require positive inventories and 50–2500 K gas, with a cutoff between 0 and 3600 K. Guards are necessary conditions. They do not guarantee applicability at extreme ratios, tiny inventories, or very large cutoffs where exponential tails can underflow. Color saturates outside 200–1300 K for Pair and 200–400 K for Mixture. Lengths and the marker can extend beyond framing. No wall dynamics, pore collisions, transition flow, moving boundaries, or molecular trajectories are represented.
+Use top-level controls only. The examples require positive inventories and 50–2500 K gas, with a cutoff between 0 and 3600 K. Guards are necessary conditions. They do not guarantee applicability at extreme ratios, tiny inventories, or very large cutoffs where exponential tails can underflow. Color saturates outside 200–1300 K for Pair and 200–400 K for Mixture. The marker stops at ?50 K. offScale reports the excess magnitude in K. Plot deltaT for the full signed result. Extreme vessel and rate ratios can exceed the framing. No wall dynamics, pore collisions, transition flow, moving boundaries, or molecular trajectories are represented.
 
 ## Qualification
 
@@ -42,11 +42,13 @@ Use the pinned OpenModelica 1.28 dev 2213 profile with Modelica 4.1.0, PlanarMec
             if ($LASTEXITCODE) {throw $suite}
         }
     }
+    python -B transient.py fresh low 1e-11
+    python -B transient.py fresh high 1e-12
     python -B visual.py fresh packets 1e-11
 
-The optional binary scene check requires the sibling workspace live-pilot and shared modules. For exact archived results use python -B replay.py two. Raw results and the browser records are outside Git. Replay checks file digests and saved controls. Fresh solver runs are judged by scientific tolerances.
+The optional binary scene check requires the sibling workspace live-pilot and shared modules. For exact archived results use python -B replay.py final. Raw results and the browser records are outside Git. Replay checks file digests and saved controls. Fresh solver runs are judged by scientific tolerances.
 
-The two tolerance levels each cover 14 pure-gas cases, 8 mixture cases, 4 reference-energy runs and 18 expected refusals. The independent reduced ODEs use incomplete gamma moments and DOP853. Across these runs maximum temperature discrepancy was below 2.64e-7 K, species or total amount drift below 5.54e-15 mol, and entropy discrepancy below 2.26e-13 J/K. The small-area override warning is checked against the effective MAT parameter. Separate browser checks matched all 130 sampled values including both reversal brackets and retained the pinned runs. The evidence concerns idealized models, without experimental calibration.
+The two tolerance levels each cover 14 pure-gas cases, 8 mixture cases, 4 reference-energy runs and 18 initialization refusals and two transient refusals. The independent reduced ODEs use incomplete gamma moments and DOP853. Across these runs maximum temperature discrepancy was below 2.64e-7 K, species or total amount drift below 5.54e-15 mol, and entropy discrepancy below 2.26e-13 J/K. The small-area override warning is checked against the effective MAT parameter. Separate browser checks matched all 130 sampled values including both reversal brackets and retained the pinned runs. The evidence concerns idealized models, without experimental calibration.
 
 ## Independent controls
 
@@ -55,6 +57,13 @@ Run the independent suite against the same binaries and a new pair of output fol
     python -B independent.py fresh qa 1e-11
     python -B independent.py fresh qb 1e-12
 
-For the preserved build run `python -B replay_audit.py two`. This recomputes [the independent checks](audit.py) from 36,100 stored rows and compares both runs with [the recorded values](independent.json). Exact replay assumes the captured Python numerical environment.
+For the preserved build run `python -B replay_audit.py final`. This recomputes [the independent checks](audit.py) from 36,100 stored rows and compares both runs with [the recorded values](release-audit.json). Exact replay assumes the captured Python numerical environment.
 
 Seven velocity-space quadratures cover the unfiltered law, zero concentration, mass scaling, small cutoffs and the tail through theta/T = 20. Five spectral integrations bracket the predicted power maximum for the initial Pair state. At theta = 400 ln(16) K the filter boosts initial net power by 14.88% and reduces entropy production by 25%. Three mixture cases check a first-law integral, label exchange and the temperature reversal. The 900 K filter amplifies the sampled peak by 2.82 times and delays reversal by a factor of 7.49. These comparisons apply to the stated initial conditions.
+
+
+## Release checks
+
+The reusable API is one-way. Callers own bilateral symmetry, incoming and outgoing energy accounting, and any reservoir or bath. The protected example helpers assume monatomic gases and use no transport-property correlations. The Shifted control defines its own helium datum. Runtime temperature guards are checked at solver evaluations, with no exact cutoff-time claim.
+
+Starting both vessels at 50.1 or 2499 K with concentration ratio 2 crosses the lower or upper bound respectively and triggers a native assertion. With fraction 0.99 or 0.01 and theta 900 K, the marker saturates in opposite directions while offScale reaches 9.204 K. Six packed scenes passed. Original two-build evidence is preserved separately in the B7Qualified archive and in evidence.json and independent.json. Use the release records for the current sources.

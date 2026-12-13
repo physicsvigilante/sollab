@@ -43,6 +43,7 @@ for tag, kw in [
         (0, 30),
         [ni[0] / N, 1.5 * R * ni[0] * Ti[0] / U],
         method="DOP853",
+        max_step=0.1,
         rtol=2e-13,
         atol=1e-14,
         dense_output=True,

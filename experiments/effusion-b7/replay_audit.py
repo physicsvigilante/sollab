@@ -41,7 +41,7 @@ for label in ("qa", "qb"):
     assert metrics == json.loads((folder / "metrics.json").read_text())
     print(label, len(metrics), sum(x["rows"] for x in metrics.values()))
     record[label] = summary
-path = here / "independent.json"
+path = here / "release-audit.json"
 if sys.argv[2:] == ["--write"]:
     with path.open("x") as f:
         json.dump(record, f, indent=2, allow_nan=False)

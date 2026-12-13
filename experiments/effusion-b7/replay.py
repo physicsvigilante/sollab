@@ -80,6 +80,12 @@ for suite in ["pair", "mixture", "datum", "guards"]:
                 if suite == "pair":
                     assert abs(y("Je")[0] - case["start"][1]) < 1e-12
         record["runs"][folder.name] = summary
+for level in ("low", "high"):
+    folder = root / level
+    for tag in ("lower", "upper"):
+        log = (folder / (tag + ".log")).read_text()
+        assert "Invalid transient gas temperature" in log and "| error" in log
+    record["runs"][level] = read(folder / "metrics.json")
 if (root / "packets/metrics.json").exists():
     record["packets"] = read(root / "packets/metrics.json")
 print(
@@ -89,7 +95,7 @@ print(
     "native rows",
 )
 if sys.argv[2:] == ["--write"]:
-    with (here / "evidence.json").open("x") as f:
+    with (here / "release.json").open("x") as f:
         json.dump(record, f, indent=2, allow_nan=False)
 else:
-    assert record == read(here / "evidence.json")
+    assert record == read(here / "release.json")

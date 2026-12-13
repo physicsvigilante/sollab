@@ -12,6 +12,7 @@ package Effusion "Molecular exchange through sparse thin pores"
   constant Real R(unit="J/(mol.K)")=Modelica.Constants.R;
   constant SI.MolarMass M=Modelica.Media.IdealGases.SingleGases.He.fluidConstants[1].molarMass;
   // Transport properties are unused by the ideal ports. Only the monatomic caloric law enters.
+protected
   package Gas
     extends Modelica.Media.Interfaces.PartialSimpleIdealGasMedium(
       mediumName="MonatomicHe",cp_const=2.5*R/M,R_gas=R/M,MM_const=M,
@@ -42,6 +43,7 @@ package Effusion "Molecular exchange through sparse thin pores"
     F.Sources.MassFlowSource_T inlet(redeclare package Medium=Medium,nPorts=1,use_T_in=true,use_m_flow_in=true);
     SI.AmountOfSubstance amount=tank.m/Medium.MM_const;
   equation
+    assert(noEvent(outRate>=0 and inRate>=0),"Invalid gross rate");
     connect(tank.heatPort,port);
     connect(tank.ports[1],sink.ports[1]);
     connect(tank.ports[2],inlet.ports[1]);
@@ -49,6 +51,7 @@ package Effusion "Molecular exchange through sparse thin pores"
     inlet.m_flow_in=inRate*Medium.MM_const;
     inlet.T_in=otherT;
   end Species;
+public
   model Pair "Helium exchange with independent molar and energy currents"
     parameter SI.Temperature hot=1200 "Left initial temperature";
     parameter SI.Temperature cold=300 "Right initial temperature";
@@ -68,7 +71,7 @@ package Effusion "Molecular exchange through sparse thin pores"
     F.Sources.MassFlowSource_T source[2](redeclare each package Medium=Gas,
       each nPorts=1,each use_T_in=true,each use_m_flow_in=true);
     F.Sources.MassFlowSource_T sink[2](redeclare each package Medium=Gas,each nPorts=1,each use_m_flow_in=true);
-    H.Sources.PrescribedHeatFlow correction[2] "Stream enthalpy adjustment only, no external heating";
+    H.Sources.PrescribedHeatFlow correction[2](each final alpha=0) "Stream enthalpy adjustment only, no external heating";
     Real n[2](each unit="mol"),T[2](each unit="K"),j[2](each unit="mol/s"),e[2](each unit="W");
     Real Jn(unit="mol/s") "Positive left to right",Je(unit="W") "Positive left to right",sigma(unit="W/K"),Sgen(nominal=1e-4,start=0,fixed=true,unit="J/K");
     constant SI.Temperature colorMin=200;
@@ -86,6 +89,7 @@ package Effusion "Molecular exchange through sparse thin pores"
       connect(correction[i].port,cell[i].heatPort);
       n[i]=cell[i].m/M;
       T[i]=cell[i].medium.T;
+      assert(noEvent(T[i]>=50 and T[i]<=2500),"Invalid transient gas temperature");
       (j[i],e[i])=Sollab.Fluids.molecularFlux(n[i]/V[i],T[i],area,M,theta);
       connect(cell[i].ports[2],sink[i].ports[1]);
       sink[i].m_flow_in=-M*j[i];
@@ -111,7 +115,7 @@ package Effusion "Molecular exchange through sparse thin pores"
     Species he[2](fraction={f,1-f},outRate=j[:,1],inRate={j[2,1],j[1,1]},otherT={T[2],T[1]});
     Species arg[2](redeclare each package Medium=Argon,fraction={1-f,f},
       outRate=j[:,2],inRate={j[2,2],j[1,2]},otherT={T[2],T[1]});
-    H.Sources.PrescribedHeatFlow correction[2] "Kinetic power minus stream enthalpy";
+    H.Sources.PrescribedHeatFlow correction[2](each final alpha=0) "Kinetic power minus stream enthalpy";
     SI.AmountOfSubstance n[2,2] "Cell then species (helium, argon)";
     SI.Energy U[2];
     SI.Temperature T[2](each start=bathT,each fixed=true);
@@ -130,7 +134,8 @@ package Effusion "Molecular exchange through sparse thin pores"
     constant SI.TemperatureDifference fullScale=50;
     Sollab.Visualizers.BoxView baseline(x=0,y=-.65,length=2,height=.012,depth=.01,color={130,145,160});
     Sollab.Visualizers.BoxView zeroMark(x=0,y=-.65,length=.012,height=.2,depth=.015,color={200,210,220});
-    Sollab.Visualizers.BoxView marker(x=meter*deltaT/fullScale,y=-.55,length=.055,height=.09,
+    SI.TemperatureDifference offScale=noEvent(max(0,abs(deltaT)-fullScale)) "Read deltaT directly if marker saturates";
+    Sollab.Visualizers.BoxView marker(x=meter*noEvent(max(-1,min(1,deltaT/fullScale))),y=-.55,length=.055,height=.09,
       depth=.04,color={255,192,60});
     Views.Strip vessel[2](x={-.14-1.26,.14},span={1.26,1.26},each y=.3,
       each width=.32,value=(T-fill(colorMin,2))/colorRange);
@@ -144,6 +149,7 @@ package Effusion "Molecular exchange through sparse thin pores"
       connect(he[i].port,arg[i].port);
       connect(he[i].port,correction[i].port);
       T[i]=he[i].port.T;
+      assert(noEvent(T[i]>=50 and T[i]<=2500),"Invalid transient gas temperature");
       n[i,:]={he[i].amount,arg[i].amount};
       U[i]=he[i].tank.U+arg[i].tank.U;
       p[i]=he[i].tank.medium.p+arg[i].tank.medium.p;
@@ -160,7 +166,7 @@ package Effusion "Molecular exchange through sparse thin pores"
     sigma=power*(1/T[2]-1/T[1])+R*sum(current[k]*(log(n[1,k]/n[2,k])-1.5*log(T[1]/T[2])) for k in 1:2)
       +sum(q[i]*(1/T[i]-1/bathT) for i in 1:2);
     der(Sgen)=sigma;
-    annotation(Documentation(info="<html><p>Equal initial pressures and temperatures, opposite compositions. Each gas occupies the entire cell volume. Compare theta=0 and 900 K. The gold marker moves toward the warmer side, with 50 K from centre to each end. The two rows encode helium and argon inventories. Sgen includes the external bath.</p></html>"),
+    annotation(Documentation(info="<html><p>Equal initial pressures and temperatures, opposite compositions. Each gas occupies the entire cell volume. Compare theta=0 and 900 K. The gold marker moves toward the warmer side, with 50 K from centre to each end. It saturates there. Plot deltaT and check offScale. The two rows encode helium and argon inventories. Sgen includes the external bath.</p></html>"),
       experiment(StopTime=60,Interval=.02,Tolerance=1e-11));
   end Mixture;
 end Effusion;

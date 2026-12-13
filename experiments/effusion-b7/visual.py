@@ -10,6 +10,8 @@ for name, tag, params in [
     ("Pair", "opposed", dict(ratio=0.375)),
     ("Mixture", "exchange", {}),
     ("Mixture", "sieve", dict(theta=900)),
+    ("Mixture", "limit", dict(theta=900, fraction=0.99)),
+    ("Mixture", "reverseLimit", dict(theta=900, fraction=0.01)),
 ]:
     t, y, m = run(name, tag, 30 if name == "Pair" else 60, 0.02, **params)
     payload, h, _ = pack_scene_binary(
@@ -29,9 +31,15 @@ for name, tag, params in [
     if name == "Mixture":
         marker = shapes["marker.boxShape"]
         m["positionError"] = max(
-            abs(marker[:, 9] + marker[:, 12] / 2 - y("deltaT") / 50)
+            abs(marker[:, 9] + marker[:, 12] / 2 - np.clip(y("deltaT") / 50, -1, 1))
         )
-        assert m["positionError"] < 1e-7 and min(y("deltaT")) < 0 < max(y("deltaT"))
+        assert m["positionError"] < 1e-7
+        assert np.max(abs(y("offScale") - np.maximum(0, abs(y("deltaT")) - 50))) < 1e-10
+        m["maxExcess"] = max(y("offScale"))
+        if tag in ("limit", "reverseLimit"):
+            assert m["maxExcess"] > 0
+        else:
+            assert m["maxExcess"] == 0 and min(y("deltaT")) < 0 < max(y("deltaT"))
     for i in (1, 2):
         for k, ch, f in (
             [("number", "j[%d]", 100000), ("power", "e[%d]", 1 / 0.15)]
