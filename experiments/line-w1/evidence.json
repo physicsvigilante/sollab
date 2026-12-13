@@ -1,0 +1,1048 @@
+{
+  "sources": {
+    "experiments/thermal-a/Controls.mo": "6b510d999726b121c6158de88396350acc32ee43d73bd9f7f1b809ee22a07d89",
+    "Sollab/package.mo": "8e58a357e7cad5534bfae47c9bacc8c24f71ffd13618b86647ea32803b8dd7b6",
+    "Sollab/package.order": "e66c8e4e3fe09c14307e9ca62b56fd46fdd6e06cfdfd4d33afa1620b7d65f192",
+    "Sollab/Examples/AccretingCartSpringDamper1D.mo": "675ac2d777a49f8df110835934b0981c1c6b555174c915e507e6610a9b3df4ec",
+    "Sollab/Examples/Conversion.mo": "d8ff91f07070b8a15b913e4f13e5d35f1db18b093626ecead1383c19f74d4c45",
+    "Sollab/Examples/CylinderOnMovingPlank.mo": "1f59b09661fc15b0bf7ac38dc65b9c24faf2e244dc2eb8262da76a6c2a4cb003",
+    "Sollab/Examples/EccentricCarrierRope.mo": "6c7cacf7b5a93d66f99c41d75bd2972b1ab8bc6a8724b807c4b36fc2b132ccd8",
+    "Sollab/Examples/Effusion.mo": "2c5e51a821d2ae3825ad21e1badb0128b65ba55efe644f019c3c324c93062f15",
+    "Sollab/Examples/ElasticImpactSlipToRoll.mo": "c320bede491862ddddbf6f2d20d025ea2de6aebb9093d9134594a2c10073e44c",
+    "Sollab/Examples/FallingRodBaseComparison.mo": "47cac0a20d2e2aa62aec9a1d9059db793bbb2ac147bab29ab9a516126186e693",
+    "Sollab/Examples/Films.mo": "899dab91870780be864ecdf0bb710e3b3fedcbe40a687dd936e6749dc7d41817",
+    "Sollab/Examples/Hydrostatics.mo": "a147f5f4c1e8a175111754e3ce57461ca9d3069e56441c86108e9b7ad3b6b911",
+    "Sollab/Examples/InclineFourPulleySpring.mo": "63fc87279fcf7d65b4141abeaf285f8ff119e57f5723e512a3eb0f958aee4869",
+    "Sollab/Examples/KeplerianBurnOrbit.mo": "61e75de6d14a364116b4d142acb60bc05dafce1f9199e655f9438140d8ab7e3a",
+    "Sollab/Examples/Momentum.mo": "76bc62af01214e209b0ae810385844a62c822585d83c3c0e321ee18ec1bc474d",
+    "Sollab/Examples/ObliqueRopeLoadDependentFriction.mo": "e3ef36e0718b5ba3d42158e5bfe368dcbe9d88483e2601afe9a80f72e42d43a3",
+    "Sollab/Examples/ObliqueWedgeImpact.mo": "79fbb7cf627505bfddc863247e57f19586ca1fb8f80e8c72ec29fa8d325e3f9c",
+    "Sollab/Examples/package.mo": "361127112e0a6ddba436474ec9eb11aa08303cee71f337e66a128414dbad7558",
+    "Sollab/Examples/package.order": "1deacf561ac6c3535f4cb6940266d7b4fff63bc550aecd2c5444fdd80555a2f2",
+    "Sollab/Examples/RedirectedPulleySpring.mo": "dc3b4748ad03a5f7f1219a81bedb6517c538feba425e35cb23f1b588d7c610a0",
+    "Sollab/Examples/Reservoir.mo": "9695690e001a3cfa88a202f4fc40e52a4b8fbb63d24f2d59754a74a71f607f51",
+    "Sollab/Examples/RopeFrictionInclineOscillator.mo": "1e92f3f9ea4ab7c0aff70a823655e424f0ce2f03a91667a8df87081cfaa541b7",
+    "Sollab/Examples/RopePulledCylinderOnPlank.mo": "53d1099ca897602534592e21eee084254f546ab1c893a0a00ec45c24445744db",
+    "Sollab/Examples/SixPulleyOblique.mo": "562d19ace9b6fb91da1ce1e10138eb6ed81210b83ddfc76ae0d6ae9ecc0de5bc",
+    "Sollab/Examples/Spectrum.mo": "bdc431cac14304141d3b94fd8f36b755ec2d7e92d6a2a845f45ec7f643510b95",
+    "Sollab/Examples/SphereOnTurntableRolling.mo": "2f9f9f71e448283436348c8c0b8c6a88fede41e141a52c2998dc5350c30b5087",
+    "Sollab/Examples/ThermalFluid.mo": "279bc0074025250810e103c28414a15e0172600df4505953e3245ae221386c5c",
+    "Sollab/Examples/ThreeMovablePulley.mo": "8dabef1a0708a4723824177c163a2b2b4fc8d0738c55961625dbfa03f742c7fb",
+    "Sollab/Examples/TwoPulleyOblique.mo": "a3c6f166ff2e7ed137c9f13ace9aa0c15a61596058fac7dc904d7d2f00bee5e7",
+    "Sollab/Examples/VerticalRocketBurn1D.mo": "652e5fc7e32a522e2374c7ba8afcce7c21804f06f8e202403d55d753300bab77",
+    "Sollab/Examples/Wash.mo": "cb32305d9df2752650918aabb3c98bb27c134a143cc583a0408955d8a166b896",
+    "Sollab/Examples/Waves.mo": "4488a67d24b8187babf390e5cc94f77084c1124aa3bdbde911a4bd7e894e2676",
+    "Sollab/Examples/WedgeMultiPulleySprings.mo": "c9b72bf35178c02c3fd10b3964dce12aeddc73571e02c1b3154ab77fef1b9c83",
+    "Sollab/Examples/WetPiston.mo": "bcf055ecad2911ca471c9cda4b8acdba63748bb47943eec03393a5a94e0bd157",
+    "Sollab/Fluids/CapillaryColumn.mo": "d4c85700e608704bc344939fa51d44e04c290564f0dee57727e0868f82b70539",
+    "Sollab/Fluids/draftAt.mo": "c25c2a05ebee88f39477a05f9e4608399cb076b9f6f1128878530173b34823af",
+    "Sollab/Fluids/equilibrium.mo": "3ae7c20c9a031fd99468cb927a367424b02828f5290404747d3ee967923e5213",
+    "Sollab/Fluids/fittingLoad.mo": "7d29ff5756084fe0a3fef17ffc9306926a039f17bc3c5ac30b93e504e072f53e",
+    "Sollab/Fluids/freeMolecularFace.mo": "b70915499665662243582a439a92e028ce0bc07aace70b20776672cb6433cb04",
+    "Sollab/Fluids/LiquidColumn.mo": "4f830bc77f6032253c58c51bcdcff90f2f4e539274c163e2b540fff5eafd99ed",
+    "Sollab/Fluids/molecularFlux.mo": "b04a97f941b90d4cd9b3b68faa6faf70589deec5e23ea9358ce9483ab6b668a7",
+    "Sollab/Fluids/package.mo": "a15dfd67cda747398424af40535fe8ad74e86792f297e6f8fc36099d07117219",
+    "Sollab/Fluids/package.order": "94908153cc94a977fa1894c002045c6d27d229bbf5b3f2d2cb985272618a63fc",
+    "Sollab/Fluids/PlanarBuoyancy.mo": "5a3685907813a6c90a88fda645c68468daef923f4e71bb6d00fea49cf078dd18",
+    "Sollab/Fluids/SphericalGas.mo": "291eb99fe31b2d0a72a5f667f2199401a7df4c0b5b516fe7a313193c7acadf09",
+    "Sollab/Fluids/SubmergedBody1D.mo": "b49d5eb57e85b56eedcbf95a5c4e6e714bae9004e542259f12626dc6b195d2a3",
+    "Sollab/Fluids/submergedMoments.mo": "94d64d1ff1ad8fa0bcae46407af46b418bb5ce96d589d32999db2523d4701f0b",
+    "Sollab/Geometry/framePoint.mo": "1df05d57b5e0036d8c57edabd88d1414ba4f9d61fdcaf4962b85317066523959",
+    "Sollab/Geometry/package.mo": "2079ee7251845a24e5d3c4c1118e8063fd35c424ebfaf2f16f52946e16dd3bb7",
+    "Sollab/Geometry/package.order": "ad584507ec2b38a17423d799fd28d7179ce640fdf096de3e00718f68c5a32b0c",
+    "Sollab/Geometry/placeTangentNode.mo": "2874ca4b5595564730a7256e0eccde9060ce3f377771160416e99f5290124934",
+    "Sollab/Geometry/signedTangent.mo": "337c57c8eb4829d2849de5d02746055d5b8b559541d244cc8a4629cbbbca325d",
+    "Sollab/Geometry/wrapSweep.mo": "8ca13713a593d88b4f19cd6fed49301824025ee279bed68f7d461a99409f6aa2",
+    "Sollab/Mechanics/BilateralLock1D.mo": "83215a850d7a862d050ee6c03a0f2b87f3b2dfdb7a9634f0e0aeba70205bdcc9",
+    "Sollab/Mechanics/CircleCirclePort.mo": "9b5175525aace2557c6f3d0b584512b3af04b0f5b5f2f0c304d4b3ac30f11b11",
+    "Sollab/Mechanics/CircleLinePort.mo": "6ecdedb0447dd1bb1c1ef34d78749035cc8e6d3fbc2d134fd46481c903be08ee",
+    "Sollab/Mechanics/CircularVGroovePort3D.mo": "93c977fb1ebe7a12dd3283e5868175012bdf3b8f73ab5f6fb53dee32bee2860d",
+    "Sollab/Mechanics/CompliantStop1D.mo": "1b20b90022d0454bf357ad5c0cebc589216245f5db64d260c01a9d3424883dcf",
+    "Sollab/Mechanics/FrameLock2D.mo": "aadcac2520fff5f82e499558c84e0a9e74a9c5c892a99efe67466496aabe1a2c",
+    "Sollab/Mechanics/GuideFriction.mo": "48764e15cdb1ce337d31972e0d7eef754189171dec4ab15e3464b1030157da0b",
+    "Sollab/Mechanics/OpenMass1D.mo": "1a5e58709987ef1eb4c2f57c642d178a891d73072c1bd218ea7ac34d9c51c093",
+    "Sollab/Mechanics/package.mo": "013608d820966f4b0c4a1c916764b2a6839788525d2244ed5021c285421c6a21",
+    "Sollab/Mechanics/package.order": "ff67f8f5fdfd55b2cc8f229e5088d9608d416c3982b61df6f9405d5a3bfbb5c2",
+    "Sollab/Mechanics/PlanarCurvePort.mo": "149a2f0ac83a66fb187bc8dfd79bec9fe1dab255d682de0df8b96becdd9870c7",
+    "Sollab/Mechanics/PointCirclePort.mo": "65e713370509a4168372b53fa052fa2614b0478d5961ec46c98f176fa22b3c0c",
+    "Sollab/Mechanics/PointLinePort.mo": "45aa4d9ccd32ff2a48aa214e932fd43abe0658fad0127539675400a1074c78fc",
+    "Sollab/Mechanics/RotationalLock1D.mo": "9f4efde8580f61268623b15e94b5217349a228eb3043bc2480c4a9c74a7ff2f4",
+    "Sollab/Mechanics/SpherePlaneRollingPort.mo": "4c8bd9be2a68f29d1fedf16dd728334cc2610fdece9c280f5c998bee5624db44",
+    "Sollab/Mechanics/SphereSurfacePort.mo": "6b6163129f18c8d92fb8cbd51d8974a9d82c758c9d769191dce3d5fe1cf41810",
+    "Sollab/Mechanics/UnilateralStop1D.mo": "b8d3124e291f59cb5c565ba2176be3ae72a52bec473c9649cdbe6a312ed8df5c",
+    "Sollab/Mechanics/WaveLine1D.mo": "cc1f9a36801a7481d449c694c1225291625b115ce00dab3a6923819150e231b7",
+    "Sollab/Mechanics/Geometry/BaseCurve2D.mo": "1c4322e0c78fc1dfb85e46c691f9e0ef3e87397a8f3bf4ea4c227c76d7d9a6e6",
+    "Sollab/Mechanics/Geometry/BaseSurface3D.mo": "962008a27215a9f5ddb5475ed8c3246e35e84e39ceb6124bf4c63a124e5cadbe",
+    "Sollab/Mechanics/Geometry/Bernstein.mo": "975447bfb4ad060bcaf1c238fd39c7638a5944bfff26da9948a463465bd739d5",
+    "Sollab/Mechanics/Geometry/Circle2D.mo": "2a12197c13a1ca0ca5e5f070632c7d0d6874f4815ff9f07c951a00ba9658c910",
+    "Sollab/Mechanics/Geometry/CircularArcFlank3D.mo": "145c9b1bbf1b733996be8af648899708cecfcff16ca71e80a3698949ecf41881",
+    "Sollab/Mechanics/Geometry/CubicSpline2D.mo": "7221d7928094c0a4820af4dbfe541bba649ba25ac7f49d5d9be8a4aeb1fe9f63",
+    "Sollab/Mechanics/Geometry/Line2D.mo": "7b8a93c014155d9dbbbb67afcc6ac0fa6e2e00ad739d1ff0b077f6c495254b3e",
+    "Sollab/Mechanics/Geometry/package.mo": "1f2ba8d3c69c3f1d2519badd029e7a272ac6c3ef02850de0add9b28d49085008",
+    "Sollab/Mechanics/Geometry/package.order": "1888a8c858b9e6df0b940d3704e819bd8964432ff433408fdbc9330821d24ba1",
+    "Sollab/Mechanics/Geometry/Paraboloid3D.mo": "a4cdf06bb46aaa774c7aaddfc80491aceac3d2f6f72408ac1e1ffbad61cbf6cb",
+    "Sollab/Mechanics/Geometry/Plane3D.mo": "bf7f5f2a526e5dfeb6cefa85d2c2678bfe827e2f2eb3132c9cd93589ac3303c4",
+    "Sollab/Mechanics/Geometry/Types.mo": "1f71c2d77eaaba5dc1c8d5f7bf08e9945799a81432846fc9d78c5149d43e79fa",
+    "Sollab/Ropes/package.mo": "b0c4be358aeffc529a066d102955ae9773f2c7fbbedb82945f03aa249867e169",
+    "Sollab/Ropes/package.order": "35b9b968e6e3b7e3c132714272d27168cd53c4dc91fb7a0fd676ec6c4a58d634",
+    "Sollab/Ropes/PlanarRope.mo": "c56a5898a2ffc7f6a3d8c535e36a6f82a9c61d4d5f596fa390fc410ab8fd05fd",
+    "Sollab/Thermo/ConductionPath.mo": "61bbfa58f8c44acdbdade4d3936667f5e45961ee3013dac996f9cc21e81a819f",
+    "Sollab/Thermo/IdealGasCylinder.mo": "1a6bcfdf311d2e4617e09cf46c02ecccd99cfd089d70ac39f25256e80482656a",
+    "Sollab/Thermo/OpenPhaseChangeStore.mo": "a9d6cb90ab6bffd67f677750b25a0eae26c777f17dd6870073752024fe0b0718",
+    "Sollab/Thermo/package.mo": "82772740848b4dae70fb30c5f1f53845ad5b44e2580e3eee815882b5f3e33369",
+    "Sollab/Thermo/package.order": "6ad551dfb2ad26f6cf0acf6a64493739854cf19441710eaa664d8a843fc42648",
+    "Sollab/Thermo/PhaseChangeBody.mo": "d40cb61ac0dfc145c40e50c2c3f3eaaaf05f6a00840f408567de070a1bb18e5e",
+    "Sollab/Thermo/planckBandFraction.mo": "795f91010200bf0925695a1a662329c85514301c9cc73349ffb18d30d38e81fb",
+    "Sollab/Thermo/ReversibleConverter.mo": "ef8b12db8eeaa75450e2ed07e4310740d7064860bedaad2fa8c14348fdf9ff01",
+    "Sollab/Thermo/WetSteamCylinder.mo": "ade4d0722e4702f9ff98a2a92dcc7f8aabac0fbc9827e8fd009cb81acc874248",
+    "Sollab/Visualizers/ArcSurfaceView.mo": "3fb376e127fba4733ec5de0f9baa80bc6764a3bcce90255a40d27692bb19bf56",
+    "Sollab/Visualizers/ArcWrapView.mo": "7a9b59946d85f3fde1abd8405ae922be133d3c35c51c0bc6bad6d219c1f1ec26",
+    "Sollab/Visualizers/BoxView.mo": "694dd2c6f07b300ca90edb40e741879afe208808a51d80e3cbf896cfcd03cf18",
+    "Sollab/Visualizers/CircularVGrooveView.mo": "807f4c70e3cf6d637fe1d58a0d532ece0350027b00a5210c7301bb68b353dbc0",
+    "Sollab/Visualizers/ConicOrbitView.mo": "face9054c13f27d53eba8c464c844abee58e3a77d04634eabf052646ce65464d",
+    "Sollab/Visualizers/DiskView.mo": "a484864332de64c7c50d12227879d6f22a2c2cf9f015210158399f4ad41f622a",
+    "Sollab/Visualizers/package.mo": "980abc6cf90e6f6ae7d55a6dcb0cf0c9e90830313f9bd22c48f13eb528ebb656",
+    "Sollab/Visualizers/package.order": "6347d4a963b4d1bcde5d0a98b104df5d30b58c1edb13d782b0f63931a42454f9",
+    "Sollab/Visualizers/ParaboloidView.mo": "3d7c7b896323fa51698d9fdffe8b87e660903925f1c129b1735d2a9c6d6bff25",
+    "Sollab/Visualizers/PolylineView.mo": "b1b6029594b99918548e1803441a1a481aea42777468fa7d1532ac8d5af112c5",
+    "Sollab/Visualizers/ProcessViews.mo": "d9017bdfc084121690e3f4a0f2d63fba10a193e2b61ce938b6acb15217d7441a",
+    "Sollab/Visualizers/RodView.mo": "cf116e3a3ad2e715781ddc3fb8cc9a140cfaf1a110b103009f627f3d12acd9bf",
+    "Sollab/Visualizers/SheaveView.mo": "771ec63bf47742510748e25e0e4328530ec08c505c4e6a738a87203b111bc705",
+    "Sollab/Visualizers/SphereView.mo": "32eba28b81e4a8d299e467797219a53a5f36b4ba402f0b975719110b7c44cae6",
+    "Sollab/Visualizers/SpringView.mo": "c2e4ea353acee65b51e2fb56ed9ba95d40a475aec6fd326c434511e9e463f658",
+    "Sollab/Visualizers/SurfaceMeshView.mo": "6b81f32ab871b9a5e9db263253b7c000dbfb81619d3b95d570495a6bfd18a30e",
+    "Sollab/Visualizers/TrackMeshView.mo": "23c326a0f9b9bcba74a361316a882e3a56069a9554af03f46d3ecdfedf4d4c6b",
+    "Sollab/Visualizers/WeightView.mo": "c613ccd48e611c5d937373a708f6f73964bed24f8e9840f5963ec5a88e29ea52",
+    "Audit.mo": "56e176d00c03130af2e4526b3d96b7109a8673d2c817b8cc1fce32e0e626f09b",
+    "Checks.mo": "c29f4825f361a447f1f15770fdb66fde524e82bf5de6ee8627d794fc270c2865",
+    "Driven.mo": "eb92d1b8ddea88458625cae232d1e9de0ef6e062461cd6d14f1de85090c155ff",
+    "Pipes.mo": "3e318568a61cf4eb3cca562156374fbaecf2b18dc684bb4560603e5dd5c19144"
+  },
+  "base": {
+    "metrics": {
+      "Pulseuniform": {
+        "rows": 602
+      },
+      "Pulsefree": {
+        "rows": 602
+      },
+      "Pulsestep": {
+        "rows": 602
+      },
+      "Pulseshunt": {
+        "rows": 602
+      },
+      "BarePulseuniform": {
+        "rows": 602
+      },
+      "BarePulsefree": {
+        "rows": 602
+      },
+      "BarePulsestep": {
+        "rows": 602
+      },
+      "BarePulseshunt": {
+        "rows": 602
+      },
+      "Coarseuniform": {
+        "rows": 602
+      },
+      "Coarsestep": {
+        "rows": 602
+      },
+      "Refineduniform": {
+        "rows": 602
+      },
+      "Refinedstep": {
+        "rows": 602
+      },
+      "Springlight": {
+        "rows": 3002
+      },
+      "Springheavy": {
+        "rows": 3002
+      },
+      "Springscaled": {
+        "rows": 3002
+      },
+      "BareSpringlight": {
+        "rows": 3002
+      },
+      "BareSpringheavy": {
+        "rows": 3002
+      },
+      "BareSpringscaled": {
+        "rows": 3002
+      },
+      "Pipesabove": {
+        "rows": 1002
+      },
+      "Pipesbelow": {
+        "rows": 1002
+      },
+      "Pipesequal": {
+        "rows": 1002
+      },
+      "Matchedabove": {
+        "rows": 1002
+      },
+      "Matchedbelow": {
+        "rows": 1002
+      },
+      "Matchedequal": {
+        "rows": 1002
+      },
+      "continuum": {
+        "rows": 1503
+      },
+      "tuned": {
+        "rows": 1503
+      },
+      "free": {
+        "rows": 1503
+      },
+      "revival": {
+        "rows": 602
+      },
+      "path": {
+        "rows": 102
+      },
+      "ZZero": {
+        "refused": "Invalid passive network"
+      },
+      "ZNeg": {
+        "refused": "Invalid passive network"
+      },
+      "loadNeg": {
+        "refused": "Invalid passive network"
+      },
+      "kNeg": {
+        "refused": "Invalid passive network"
+      },
+      "dNeg": {
+        "refused": "Invalid passive network"
+      },
+      "length0Zero": {
+        "refused": "Invalid line data"
+      },
+      "length0Neg": {
+        "refused": "Invalid line data"
+      },
+      "densityZero": {
+        "refused": "Invalid line data"
+      },
+      "densityNeg": {
+        "refused": "Invalid line data"
+      },
+      "stiffness0Zero": {
+        "refused": "Invalid line data"
+      },
+      "stiffness0Neg": {
+        "refused": "Invalid line data"
+      },
+      "massZero": {
+        "refused": "Invalid spring"
+      },
+      "massNeg": {
+        "refused": "Invalid spring"
+      },
+      "tipZero": {
+        "refused": "Invalid spring"
+      },
+      "tipNeg": {
+        "refused": "Invalid spring"
+      },
+      "auditFreeRigidDrift": {
+        "rows": 302,
+        "constitutiveErr": 0.0,
+        "stateErr": 2.4229507289419205e-13,
+        "energyErr": 0.0,
+        "momentumErr": 0.0,
+        "comErr": 3.0107743040682205e-16,
+        "endELeft": 1.4520000000000004,
+        "endERight": 1.4520000000000004,
+        "endESys": 2.904000000000001,
+        "endDloss": 0.0
+      },
+      "auditFreeRigidStepDrift": {
+        "rows": 602,
+        "constitutiveErr": 3.700273897970801e-16,
+        "stateErr": 2.5242122522268976e-07,
+        "energyErr": 5.907778737922567e-08,
+        "momentumErr": 6.889109324802212e-16,
+        "comErr": 3.468205908330612e-14,
+        "endELeft": 1.0699774932288595,
+        "endERight": 4.776969335105185,
+        "endESys": 6.034296072078548,
+        "endDloss": 0.0,
+        "junctionMassWorkErr": 1.7257604789655545e-09
+      },
+      "auditUniformMode1": {
+        "rows": 902,
+        "constitutiveErr": 2.312964634635743e-16,
+        "stateErr": 7.064091311903553e-09,
+        "energyErr": 5.556595294997635e-09,
+        "momentumErr": 3.885780586188048e-16,
+        "comErr": 1.942890293094024e-16,
+        "endELeft": 0.18520647903009438,
+        "endERight": 0.1852064790300943,
+        "endESys": 0.3704129580601887,
+        "endDloss": 0.0,
+        "cosineModeErr": 7.064058227257419e-09,
+        "modeLeakErr": 2.3875817562237577e-15,
+        "omega1": 8.282209443280664,
+        "halfPeriodRelErr": 3.784836070596929e-11
+      },
+      "auditUniformNyquist": {
+        "rows": 602,
+        "constitutiveErr": 8.881784197001252e-16,
+        "stateErr": 1.0279375659702304e-07,
+        "energyErr": 1.866775516390362e-07,
+        "momentumErr": 1.3183898417423734e-16,
+        "comErr": 4.760081218080358e-18,
+        "endELeft": 0.4215374066612241,
+        "endERight": 0.4215374066612243,
+        "endESys": 0.8430748133224484,
+        "endDloss": 0.0,
+        "cosineModeErr": 1.0279375952903784e-07,
+        "omegaCutoff": 32.0,
+        "halfPeriodRelErr": 3.8201684686454053e-10
+      },
+      "auditArbitraryFreeShape": {
+        "rows": 602,
+        "constitutiveErr": 7.400053898380964e-16,
+        "stateErr": 3.6808920138327346e-08,
+        "energyErr": 3.4876837006182235e-08,
+        "momentumErr": 1.3877787807814457e-15,
+        "comErr": 2.4424906541753444e-15,
+        "endELeft": 0.4305861515362416,
+        "endERight": 5.216013651528211,
+        "endESys": 5.646599803064452,
+        "endDloss": 0.0,
+        "cosineModeErr": 1.6109862545902764e-08,
+        "modeEnergyDrift": 2.247386218688985e-08
+      },
+      "auditGalileanBoost": {
+        "rows": 602,
+        "constitutiveErr": 7.40005389638768e-16,
+        "stateErr": 2.1138628550523706e-08,
+        "energyErr": 1.506603934174134e-08,
+        "momentumErr": 1.6618191502736945e-15,
+        "comErr": 1.2956153531134267e-14,
+        "endELeft": 6.030023377801223,
+        "endERight": 10.754976871805182,
+        "endESys": 16.785000249606405,
+        "endDloss": 0.0,
+        "galileanErr": 2.7905062536879814e-08
+      },
+      "auditMirrorSwapBase": {
+        "rows": 502,
+        "constitutiveErr": 3.190630895521658e-16,
+        "stateErr": 8.505951109580086e-08,
+        "energyErr": 4.2016814008138794e-08,
+        "momentumErr": 2.55351295663786e-15,
+        "comErr": 0.0,
+        "endELeft": 2.224656355782389,
+        "endERight": 1.5099757563113332,
+        "endESys": 4.326851620009153,
+        "endDloss": 1.3147982231221509
+      },
+      "auditMirrorSwapFlipped": {
+        "rows": 502,
+        "constitutiveErr": 4.785946343282489e-16,
+        "stateErr": 8.505951285773531e-08,
+        "energyErr": 4.2016809862834446e-08,
+        "momentumErr": 2.886579864025407e-15,
+        "comErr": 0.0,
+        "endELeft": 1.5099757563113303,
+        "endERight": 2.2246563557823733,
+        "endESys": 4.326851620009224,
+        "endDloss": 1.3147982231221518,
+        "mirrorSymmetryErr": 1.4913883126546472e-12
+      },
+      "auditImpedanceMatched": {
+        "rows": 502,
+        "constitutiveErr": 1.9667803738066345e-16,
+        "stateErr": 6.557586293660609e-08,
+        "energyErr": 7.245192796802841e-08,
+        "momentumErr": 6.522560269672795e-16,
+        "comErr": 0.0,
+        "endELeft": 0.05178189208763816,
+        "endERight": 0.02200086424104052,
+        "endESys": 0.07378275632867867,
+        "endDloss": 1.0212171643364603
+      },
+      "auditImpedanceMismatch": {
+        "rows": 602,
+        "constitutiveErr": 5.551115123125783e-16,
+        "stateErr": 3.908108922429546e-08,
+        "energyErr": 1.0404200601130363e-08,
+        "momentumErr": 1.9058926019167326e-15,
+        "comErr": 0.0,
+        "endELeft": 0.3055466104589842,
+        "endERight": 0.5836240923855225,
+        "endESys": 0.9227870771907992,
+        "endDloss": 0.7384629055252226
+      },
+      "auditForcedFreeDrift": {
+        "rows": 602,
+        "constitutiveErr": 2.366795487392665e-16,
+        "stateErr": 3.944500161514924e-08,
+        "energyErr": 1.1130783644820774e-08,
+        "momentumErr": 7.979516462246383e-14,
+        "comErr": 1.0724444192876803e-13,
+        "endELeft": 3.9671733716539617,
+        "endERight": 6.897255192206183,
+        "endESys": 12.677423288902528,
+        "endDloss": 0.0,
+        "tipWorkEnergyErr": 1.7211300196666368e-09
+      },
+      "auditMassTipModes": {
+        "rows": 602,
+        "constitutiveErr": 2.220446049250313e-16,
+        "stateErr": 1.2248609133080725e-07,
+        "energyErr": 9.869092027734371e-08,
+        "momentumErr": 2.4424906541753444e-15,
+        "comErr": 0.0,
+        "endELeft": 0.33303964480786774,
+        "endERight": 0.5906682456995667,
+        "endESys": 1.0114551689442794,
+        "endDloss": 0.0,
+        "silentModeLeak": 1.983386649145664e-15,
+        "modeEnergyDrift": 9.778840814561844e-08
+      }
+    },
+    "science": {
+      "Pulseuniform": {
+        "drift": 4.51209820165049e-08,
+        "displayDelta_E": 0.0,
+        "displayDelta_power_a": 0.0,
+        "displayDelta_power_b": 0.0,
+        "displayDelta_s": 0.0,
+        "displayDelta_v": 0.0,
+        "leftWorkError": 0.00021507495090513235,
+        "rightWorkError": 0.0002236776462109584,
+        "left": 1.1838816078633408e-07,
+        "right": 0.9999912441720028,
+        "loss": 0.0,
+        "echo": -3.778748397604023e-06
+      },
+      "Pulsefree": {
+        "drift": 8.736485607282904e-08,
+        "displayDelta_E": 0.0,
+        "displayDelta_power_a": 0.0,
+        "displayDelta_power_b": 0.0,
+        "displayDelta_s": 0.0,
+        "displayDelta_v": 0.0,
+        "leftWorkError": 0.00024120631819169036,
+        "rightWorkError": 0.00024113632005913355,
+        "left": 1.1838816078618788e-07,
+        "right": 0.9999917111382565,
+        "loss": 0.0,
+        "echo": 0.00096869767245655
+      },
+      "Pulsestep": {
+        "drift": 2.65531569857169e-07,
+        "displayDelta_E": 0.0,
+        "displayDelta_power_a": 0.0,
+        "displayDelta_power_b": 0.0,
+        "displayDelta_s": 0.0,
+        "displayDelta_v": 0.0,
+        "leftWorkError": 0.00019117641161383033,
+        "rightWorkError": 0.00019865629736791059,
+        "left": 0.11111023500173958,
+        "right": 0.8888809858911373,
+        "loss": 0.0,
+        "echo": -2.5191629152601147e-06
+      },
+      "Pulseshunt": {
+        "drift": 3.3355541764992566e-07,
+        "displayDelta_E": 0.0,
+        "displayDelta_power_a": 0.0,
+        "displayDelta_power_b": 0.0,
+        "displayDelta_s": 0.0,
+        "displayDelta_v": 0.0,
+        "leftWorkError": 0.00022880635262201272,
+        "rightWorkError": 0.00012607389437553382,
+        "left": 0.3203645885983133,
+        "right": 0.4506737197623183,
+        "loss": 0.2289311198924403,
+        "echo": -6.858405203236682e-07
+      },
+      "Coarseuniform": {
+        "drift": 8.650003432688478e-08,
+        "leftWorkError": 0.00021323431673428433,
+        "rightWorkError": 0.0002132521989725465,
+        "left": 0.007962582312195696,
+        "right": 0.9918714738823263,
+        "loss": 0.0,
+        "echo": -3.44983440093702e-06
+      },
+      "Coarsestep": {
+        "drift": 2.8498793316567043e-08,
+        "leftWorkError": 0.00020483750206041733,
+        "rightWorkError": 0.00020485532124103376,
+        "left": 0.08096990277607789,
+        "right": 0.9188814342818046,
+        "loss": 0.0,
+        "echo": -1.4493216144362066e-06
+      },
+      "Refineduniform": {
+        "drift": 6.327153159780668e-08,
+        "leftWorkError": 0.0002137524397980618,
+        "rightWorkError": 0.00024873462490283805,
+        "left": 0.0002450389277426218,
+        "right": 0.999748563775079,
+        "loss": 0.0,
+        "echo": -5.3288902798595274e-06
+      },
+      "Refinedstep": {
+        "drift": 6.300074512376492e-08,
+        "leftWorkError": 0.00019198680042061697,
+        "rightWorkError": 0.00022395334339552633,
+        "left": 0.10402905120883799,
+        "right": 0.8959650761661618,
+        "loss": 0.0,
+        "echo": -4.197567309834338e-06
+      },
+      "Springheavy": {
+        "drift": 2.3678928303857066e-08,
+        "displayDelta_E": 1.6653345369377348e-16,
+        "displayDelta_power_a": 0.0,
+        "displayDelta_power_b": 2.192690473634684e-15,
+        "displayDelta_s": 1.6653345369377348e-16,
+        "displayDelta_v": 2.4980018054066022e-15,
+        "tipError": 1.7531184559604895e-09,
+        "period": 3.1115336406546144,
+        "continuum": 3.1093681743543335
+      },
+      "Springlight": {
+        "drift": 2.6300515140606674e-10,
+        "displayDelta_E": 2.3245294578089215e-15,
+        "displayDelta_power_a": 0.0,
+        "displayDelta_power_b": 4.2368886177257536e-14,
+        "displayDelta_s": 3.3042145408668233e-15,
+        "displayDelta_v": 2.101235851981187e-13,
+        "tipError": 8.873565077172074e-11,
+        "period": 1.4284156725422386,
+        "continuum": 1.4283370057115046
+      },
+      "Springscaled": {
+        "drift": 1.6418409966713826e-08,
+        "displayDelta_E": 4.926614671774132e-16,
+        "displayDelta_power_a": 0.0,
+        "displayDelta_power_b": 1.4028708750224439e-14,
+        "displayDelta_s": 2.8449465006019636e-16,
+        "displayDelta_v": 1.2975731600306517e-14,
+        "tipError": 1.5878690133586115e-09,
+        "period": 1.3915201448699686,
+        "continuum": 1.3905517209861418
+      },
+      "Pipesabove": {
+        "beat": 1.96472102320854
+      },
+      "Pipesbelow": {
+        "beat": 2.428214341611124
+      },
+      "Pipesequal": {
+        "beat": 0.23174665919964355
+      },
+      "Matchedabove": {
+        "beat": 2.196467674640985
+      },
+      "Matchedbelow": {
+        "beat": 2.1964676844401083
+      },
+      "Matchedequal": {
+        "beat": 0.0
+      },
+      "continuum": {
+        "power": 4.526746981936291e-05,
+        "balance": 1.5968479420973725e-12,
+        "reflection": 0.017745316862711604,
+        "residual": 5.2941076399211386e-05
+      },
+      "tuned": {
+        "power": 4.376679726851358e-05,
+        "balance": 1.4894651945195417e-12,
+        "reflection": 1.9319478168669904e-07,
+        "residual": 7.52764813003127e-06
+      },
+      "free": {
+        "power": 0.0,
+        "balance": 1.544596322724948e-12
+      },
+      "revival": {
+        "first": 0.8888809948273284,
+        "second": 2.7871279247995717e-05
+      }
+    }
+  },
+  "tight": {
+    "metrics": {
+      "Pulseuniform": {
+        "rows": 602
+      },
+      "Pulsefree": {
+        "rows": 602
+      },
+      "Pulsestep": {
+        "rows": 602
+      },
+      "Pulseshunt": {
+        "rows": 602
+      },
+      "BarePulseuniform": {
+        "rows": 602
+      },
+      "BarePulsefree": {
+        "rows": 602
+      },
+      "BarePulsestep": {
+        "rows": 602
+      },
+      "BarePulseshunt": {
+        "rows": 602
+      },
+      "Coarseuniform": {
+        "rows": 602
+      },
+      "Coarsestep": {
+        "rows": 602
+      },
+      "Refineduniform": {
+        "rows": 602
+      },
+      "Refinedstep": {
+        "rows": 602
+      },
+      "Springlight": {
+        "rows": 3002
+      },
+      "Springheavy": {
+        "rows": 3002
+      },
+      "Springscaled": {
+        "rows": 3002
+      },
+      "BareSpringlight": {
+        "rows": 3002
+      },
+      "BareSpringheavy": {
+        "rows": 3002
+      },
+      "BareSpringscaled": {
+        "rows": 3002
+      },
+      "Pipesabove": {
+        "rows": 1002
+      },
+      "Pipesbelow": {
+        "rows": 1002
+      },
+      "Pipesequal": {
+        "rows": 1002
+      },
+      "Matchedabove": {
+        "rows": 1002
+      },
+      "Matchedbelow": {
+        "rows": 1002
+      },
+      "Matchedequal": {
+        "rows": 1002
+      },
+      "continuum": {
+        "rows": 1503
+      },
+      "tuned": {
+        "rows": 1503
+      },
+      "free": {
+        "rows": 1503
+      },
+      "revival": {
+        "rows": 602
+      },
+      "path": {
+        "rows": 102
+      },
+      "ZZero": {
+        "refused": "Invalid passive network"
+      },
+      "ZNeg": {
+        "refused": "Invalid passive network"
+      },
+      "loadNeg": {
+        "refused": "Invalid passive network"
+      },
+      "kNeg": {
+        "refused": "Invalid passive network"
+      },
+      "dNeg": {
+        "refused": "Invalid passive network"
+      },
+      "length0Zero": {
+        "refused": "Invalid line data"
+      },
+      "length0Neg": {
+        "refused": "Invalid line data"
+      },
+      "densityZero": {
+        "refused": "Invalid line data"
+      },
+      "densityNeg": {
+        "refused": "Invalid line data"
+      },
+      "stiffness0Zero": {
+        "refused": "Invalid line data"
+      },
+      "stiffness0Neg": {
+        "refused": "Invalid line data"
+      },
+      "massZero": {
+        "refused": "Invalid spring"
+      },
+      "massNeg": {
+        "refused": "Invalid spring"
+      },
+      "tipZero": {
+        "refused": "Invalid spring"
+      },
+      "tipNeg": {
+        "refused": "Invalid spring"
+      },
+      "auditFreeRigidDrift": {
+        "rows": 302,
+        "constitutiveErr": 0.0,
+        "stateErr": 2.4229507289419205e-13,
+        "energyErr": 0.0,
+        "momentumErr": 0.0,
+        "comErr": 1.5053871520341102e-16,
+        "endELeft": 1.4520000000000004,
+        "endERight": 1.4520000000000004,
+        "endESys": 2.904000000000001,
+        "endDloss": 0.0
+      },
+      "auditFreeRigidStepDrift": {
+        "rows": 602,
+        "constitutiveErr": 3.700273889919371e-16,
+        "stateErr": 3.106235465423585e-08,
+        "energyErr": 7.265175277279861e-09,
+        "momentumErr": 6.889109324802212e-16,
+        "comErr": 5.2023088624959175e-14,
+        "endELeft": 1.0699778024149031,
+        "endERight": 4.776969342823652,
+        "endESys": 6.034296384731208,
+        "endDloss": 0.0,
+        "junctionMassWorkErr": 1.5848994339151545e-10
+      },
+      "auditUniformMode1": {
+        "rows": 902,
+        "constitutiveErr": 2.312964634635743e-16,
+        "stateErr": 1.9724460620373918e-08,
+        "energyErr": 1.5395794472627955e-08,
+        "momentumErr": 4.440892098500626e-16,
+        "comErr": 2.3592239273284576e-16,
+        "endELeft": 0.18520647411049468,
+        "endERight": 0.18520647411049485,
+        "endESys": 0.3704129482209895,
+        "endDloss": 0.0,
+        "cosineModeErr": 1.9724424871192525e-08,
+        "modeLeakErr": 2.663778257736464e-15,
+        "omega1": 8.282209443280664,
+        "halfPeriodRelErr": 6.618008130232629e-11
+      },
+      "auditUniformNyquist": {
+        "rows": 602,
+        "constitutiveErr": 8.881784197001252e-16,
+        "stateErr": 1.2706533577769866e-08,
+        "energyErr": 2.298401557965235e-08,
+        "momentumErr": 1.6583956430338276e-15,
+        "comErr": 4.2051084836458583e-16,
+        "endELeft": 0.4215374885079922,
+        "endERight": 0.4215374885079923,
+        "endESys": 0.8430749770159844,
+        "endDloss": 0.0,
+        "cosineModeErr": 1.2706539651228855e-08,
+        "omegaCutoff": 32.0,
+        "halfPeriodRelErr": 1.930469469461096e-11
+      },
+      "auditArbitraryFreeShape": {
+        "rows": 602,
+        "constitutiveErr": 7.400053898453548e-16,
+        "stateErr": 1.0229639146078388e-08,
+        "energyErr": 9.691267611549666e-09,
+        "momentumErr": 3.6637359812630166e-15,
+        "comErr": 2.4147350785597155e-15,
+        "endELeft": 0.43058615511117976,
+        "endERight": 5.216013790166109,
+        "endESys": 5.646599945277289,
+        "endDloss": 0.0,
+        "cosineModeErr": 4.0499289649700165e-09,
+        "modeEnergyDrift": 6.24414486043177e-09
+      },
+      "auditGalileanBoost": {
+        "rows": 602,
+        "constitutiveErr": 7.400053898403011e-16,
+        "stateErr": 2.491014790194483e-09,
+        "energyErr": 1.8276746613794869e-09,
+        "momentumErr": 6.391612116437287e-16,
+        "comErr": 3.605561147151181e-14,
+        "endELeft": 6.0300233651123225,
+        "endERight": 10.75497660421016,
+        "endESys": 16.784999969322485,
+        "endDloss": 0.0,
+        "galileanErr": 1.432540724229729e-09
+      },
+      "auditMirrorSwapBase": {
+        "rows": 502,
+        "constitutiveErr": 3.1906308938980824e-16,
+        "stateErr": 1.5628272287554153e-09,
+        "energyErr": 4.9058548801106675e-09,
+        "momentumErr": 9.020562075079397e-15,
+        "comErr": 0.0,
+        "endELeft": 2.224656573085856,
+        "endERight": 1.5099757705721524,
+        "endESys": 4.326851856276898,
+        "endDloss": 1.3147982334321417
+      },
+      "auditMirrorSwapFlipped": {
+        "rows": 502,
+        "constitutiveErr": 4.785946340847081e-16,
+        "stateErr": 1.562793047226974e-09,
+        "energyErr": 4.905830448234169e-09,
+        "momentumErr": 1.0547118733938987e-14,
+        "comErr": 0.0,
+        "endELeft": 1.5099757705721697,
+        "endERight": 2.2246565730859236,
+        "endESys": 4.326851856276783,
+        "endDloss": 1.3147982334321207,
+        "mirrorSymmetryErr": 4.463739476216258e-12
+      },
+      "auditImpedanceMatched": {
+        "rows": 502,
+        "constitutiveErr": 1.9667803739631127e-16,
+        "stateErr": 1.162284050222211e-09,
+        "energyErr": 2.1756753603184038e-08,
+        "momentumErr": 4.996003610813204e-16,
+        "comErr": 0.0,
+        "endELeft": 0.051781917278639615,
+        "endERight": 0.02200087710869059,
+        "endESys": 0.07378279438733021,
+        "endDloss": 1.021217204266152
+      },
+      "auditImpedanceMismatch": {
+        "rows": 602,
+        "constitutiveErr": 7.216449660063518e-16,
+        "stateErr": 2.4119000308123714e-09,
+        "energyErr": 8.8105505501462e-09,
+        "momentumErr": 1.2705950680701006e-15,
+        "comErr": 0.0,
+        "endELeft": 0.30554661550514106,
+        "endERight": 0.5836240929080403,
+        "endESys": 0.9227870827546781,
+        "endDloss": 0.7384629157916095
+      },
+      "auditForcedFreeDrift": {
+        "rows": 602,
+        "constitutiveErr": 2.3667954875014196e-16,
+        "stateErr": 2.1768138853914246e-09,
+        "energyErr": 1.2963255939043558e-09,
+        "momentumErr": 1.5420331391176555e-13,
+        "comErr": 9.41124694476944e-14,
+        "endELeft": 3.9671735465813396,
+        "endERight": 6.897255172970074,
+        "endESys": 12.677423446364896,
+        "endDloss": 0.0,
+        "tipWorkEnergyErr": 2.3388688843339685e-10
+      },
+      "auditMassTipModes": {
+        "rows": 602,
+        "constitutiveErr": 2.220446049250313e-16,
+        "stateErr": 1.4299263309796916e-08,
+        "energyErr": 1.139129583637615e-08,
+        "momentumErr": 2.8033131371785203e-15,
+        "comErr": 0.0,
+        "endELeft": 0.3330396428435084,
+        "endERight": 0.5906683367315426,
+        "endESys": 1.0114552572439446,
+        "endDloss": 0.0,
+        "silentModeLeak": 2.361952710842245e-15,
+        "modeEnergyDrift": 1.1285592167550401e-08
+      }
+    },
+    "science": {
+      "Pulseuniform": {
+        "drift": 1.7309677331912594e-08,
+        "displayDelta_E": 0.0,
+        "displayDelta_power_a": 0.0,
+        "displayDelta_power_b": 0.0,
+        "displayDelta_s": 0.0,
+        "displayDelta_v": 0.0,
+        "leftWorkError": 0.00021508205171835585,
+        "rightWorkError": 0.00022369588963709578,
+        "left": 1.1840424819293591e-07,
+        "right": 0.9999912635135061,
+        "loss": 0.0,
+        "echo": -3.7787509382760784e-06
+      },
+      "Pulsefree": {
+        "drift": 3.356019536157708e-08,
+        "displayDelta_E": 0.0,
+        "displayDelta_power_a": 0.0,
+        "displayDelta_power_b": 0.0,
+        "displayDelta_s": 0.0,
+        "displayDelta_v": 0.0,
+        "leftWorkError": 0.0002411993195775414,
+        "rightWorkError": 0.00024117317889018594,
+        "left": 1.184042481929076e-07,
+        "right": 0.9999917304792157,
+        "loss": 0.0,
+        "echo": 0.0009686976825183629
+      },
+      "Pulsestep": {
+        "drift": 1.7309747958482577e-08,
+        "displayDelta_E": 0.0,
+        "displayDelta_power_a": 0.0,
+        "displayDelta_power_b": 0.0,
+        "displayDelta_s": 0.0,
+        "displayDelta_v": 0.0,
+        "leftWorkError": 0.00019118356296367526,
+        "rightWorkError": 0.0001988407907612231,
+        "left": 0.11111025227636206,
+        "right": 0.8888811231231192,
+        "loss": 0.0,
+        "echo": -2.519167292186358e-06
+      },
+      "Pulseshunt": {
+        "drift": 1.3928763342367067e-08,
+        "displayDelta_E": 0.0,
+        "displayDelta_power_a": 0.0,
+        "displayDelta_power_b": 0.0,
+        "displayDelta_s": 0.0,
+        "displayDelta_v": 0.0,
+        "leftWorkError": 0.00022881343411511727,
+        "rightWorkError": 0.00012630294870688216,
+        "left": 0.32036462859370574,
+        "right": 0.450673866657136,
+        "loss": 0.22893112211365418,
+        "echo": -6.858501731320043e-07
+      },
+      "Coarseuniform": {
+        "drift": 1.8003393676761883e-08,
+        "leftWorkError": 0.00021325188192862875,
+        "rightWorkError": 0.00021325130489546973,
+        "left": 0.007962586284434253,
+        "right": 0.991871515621552,
+        "loss": 0.0,
+        "echo": -3.449834372698035e-06
+      },
+      "Coarsestep": {
+        "drift": 1.8383734955075013e-08,
+        "leftWorkError": 0.00020485579154528135,
+        "rightWorkError": 0.0002048548775265407,
+        "left": 0.08096990377954466,
+        "right": 0.9188814459988162,
+        "loss": 0.0,
+        "echo": -1.449321225173833e-06
+      },
+      "Refineduniform": {
+        "drift": 1.237253658554707e-08,
+        "leftWorkError": 0.0002137734183021538,
+        "rightWorkError": 0.00024878260613763896,
+        "left": 0.00024503947634307497,
+        "right": 0.9997486154631378,
+        "loss": 0.0,
+        "echo": -5.328891669562918e-06
+      },
+      "Refinedstep": {
+        "drift": 1.3013425140113186e-08,
+        "leftWorkError": 0.00019200820715924608,
+        "rightWorkError": 0.00022399699846418784,
+        "left": 0.1040290564255371,
+        "right": 0.8959651235733959,
+        "loss": 0.0,
+        "echo": -4.197567327990651e-06
+      },
+      "Springheavy": {
+        "drift": 2.713703292950782e-09,
+        "displayDelta_E": 1.1102230246251565e-16,
+        "displayDelta_power_a": 0.0,
+        "displayDelta_power_b": 2.3314683517128287e-15,
+        "displayDelta_s": 3.174543961037557e-16,
+        "displayDelta_v": 3.400058012914542e-15,
+        "tipError": 2.267890944485096e-10,
+        "period": 3.1115336363608095,
+        "continuum": 3.1093681743543335
+      },
+      "Springlight": {
+        "drift": 1.228301430900214e-10,
+        "displayDelta_E": 2.2451485115482228e-13,
+        "displayDelta_power_a": 0.0,
+        "displayDelta_power_b": 1.751553763140734e-12,
+        "displayDelta_s": 3.3561001200332896e-13,
+        "displayDelta_v": 1.9608897838807593e-12,
+        "tipError": 1.1020306195375085e-11,
+        "period": 1.4284156724986012,
+        "continuum": 1.4283370057115046
+      },
+      "Springscaled": {
+        "drift": 8.970110603641922e-10,
+        "displayDelta_E": 3.122502256758253e-16,
+        "displayDelta_power_a": 0.0,
+        "displayDelta_power_b": 8.396061623727746e-15,
+        "displayDelta_s": 2.498001805406602e-16,
+        "displayDelta_v": 8.590350653037149e-15,
+        "tipError": 3.781513296940986e-11,
+        "period": 1.3915201448160688,
+        "continuum": 1.3905517209861418
+      },
+      "Pipesabove": {
+        "beat": 1.9647210100271195
+      },
+      "Pipesbelow": {
+        "beat": 2.428214329687762
+      },
+      "Pipesequal": {
+        "beat": 0.2317466567211568
+      },
+      "Matchedabove": {
+        "beat": 2.1964676667028584
+      },
+      "Matchedbelow": {
+        "beat": 2.196467673147424
+      },
+      "Matchedequal": {
+        "beat": 5.684341886080802e-14
+      },
+      "continuum": {
+        "power": 4.5267466520614266e-05,
+        "balance": 4.20758633453745e-12,
+        "reflection": 0.017745316039493805,
+        "residual": 5.2960396010101645e-05
+      },
+      "tuned": {
+        "power": 4.376679409861633e-05,
+        "balance": 3.980702310206301e-12,
+        "reflection": 1.9424254943343627e-07,
+        "residual": 7.531042219858347e-06
+      },
+      "free": {
+        "power": 0.0,
+        "balance": 1.3395876747278324e-12
+      },
+      "revival": {
+        "first": 0.8888815386152069,
+        "second": 2.788485349922242e-05
+      }
+    }
+  },
+  "scenes": {
+    "Pulsefree": 2.193150194784721e-08,
+    "Pulsestep": 2.136838594957169e-08,
+    "Springheavy": 3.263248982143807e-08,
+    "Springlight": 3.27480481621123e-08,
+    "path": 7.921985911707452e-08
+  }
+}

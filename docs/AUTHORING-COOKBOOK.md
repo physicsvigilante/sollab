@@ -871,3 +871,17 @@ Load Sollab.Examples.Conversion.Cycle for 24 s. Pin G=10 W/K and try 3 W/K in re
 Use [the B12 guide](../experiments/spectrum-b12/README.md). Sollab.Thermo.planckBandFraction(T,lo,hi) returns a blackbody energy fraction for 1 to 1e6 K and ordered vacuum wavelengths from 1 pm to 1 m. Multiply by sigma T^4 for band exitance. Evaluate both bodies separately for reciprocal exchange. Use MSL BodyRadiation for grey transfer.
 
 Load Sollab.Examples.Spectrum.Shell for 3600 s. Pin 8 to 14 micrometres and change lo and hi together to 3e-6 and 8e-6 m. Plot T[1] and T[2]. Strip lengths show relative blackbody peak wavelength. Use Spectrum.Exchange to test reciprocity.
+
+## Distributed mechanics and passive polylines
+
+See [W1 qualification](../experiments/line-w1/README.md). Use `Sollab.Mechanics.WaveLine1D` for a uniform scalar displacement field. Set the equilibrium length L, mass per metre mu, rigidity K and cell count n. At each free end or join initialize one displacement and velocity pair. A fixed end needs neither. Connect MSL loads directly. Each line already supplies its two endpoint half masses.
+
+For transverse motion, supply the material coordinates and magnified displacements to a separate display. This example assumes a line named wire and dimensionless gain.
+
+```modelica
+Sollab.Visualizers.PolylineView trace(
+  n=wire.n,
+  points={{wire.dx*(i-1),gain*wire.s[i],0} for i in 1:wire.n+1});
+```
+
+For axial motion use `wire.dx*(i-1)+gain*wire.s[i]` as x and zero as y. Check the ordering of the magnified points. The view draws the supplied coordinates even when a gain folds a segment over its neighbour. Use `Sollab.Examples.Waves.Pulse` to compare free and damped returns and `Sollab.Examples.Waves.Spring` for a tip-loaded massive spring.
