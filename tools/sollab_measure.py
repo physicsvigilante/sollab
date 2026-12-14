@@ -94,6 +94,8 @@ def mean_rate(t,e,start=None,end=None,rate=None):
     start,end=bounds(t,start,end)
     dt=np.diff(t)
     if np.any(np.diff(e)[(dt==0)&(t[:-1]>=start)&(t[:-1]<=end)]!=0):raise ValueError("discontinuous cumulative channel")
+    # A local near-zero startup increment can be much smaller than solver noise.
+    noise = 64*np.finfo(float).eps*np.max(np.abs(e))
     def value(s):
         i=np.searchsorted(t,s,side='right')-1
         if t[i]==s:return e[i]
@@ -103,9 +105,19 @@ def mean_rate(t,e,start=None,end=None,rate=None):
         if rate is None:return e[i]+r*change
         # Refuse a contradicted monotone segment rather than reverse its slope.
         left,right=a[2,i:i+2]
-        noise=64*np.finfo(float).eps*max(abs(e[i]),abs(e[i+1]))
-        if abs(change)>noise and change*left<0 and change*right<0:
+        if abs(change)>noise and (left or right) and change*left<=0 and change*right<=0:
             raise ValueError("endpoint derivatives oppose increment; check sign or refine")
+        mismatch = abs(change - 0.5*h*(left+right))
+        same_direction = (left >= 0 and right >= 0) or (left <= 0 and right <= 0)
+        if (mismatch > 4*max(abs(change), 0.5*h*abs(right-left)) + noise or
+                (same_direction and abs(change)>noise and mismatch>8*abs(change))):
+            raise ValueError("derivative scale inconsistent with increment; check units or refine")
+        # At a turning point use both immediately adjacent smooth intervals.
+        # Never inspect across duplicate times or infer a derivative from a jump.
+        if left*right < 0 and 0<i<len(dt)-1 and dt[i-1]>0 and dt[i+1]>0:
+            before, after = e[i]-e[i-1], e[i+2]-e[i+1]
+            if min(abs(before),abs(after))>noise and before*left<0 and after*right<0:
+                raise ValueError("derivatives oppose both sides of turn; check sign or refine")
         return e[i]+r*r*(3-2*r)*change+h*r*(1-r)*((1-r)*a[2,i]-r*a[2,i+1])
     return (value(end)-value(start))/(end-start)
 
@@ -124,14 +136,22 @@ def crossings(t,y,level=0,direction=1,start=None,end=None,method="linear",event_
     z=direction*(y-scalar(level))
     event_tol=scalar(event_tol)
     if event_tol<0:raise ValueError("negative event tolerance")
-    if event_tol:
-        # Coalesce only same-time groups lying entirely within a user-specified
-        # absolute tolerance of the threshold, at the recorded event time.
+    return _roots(t, _coalesce(t,z,event_tol), a,b,method)
+
+
+def _coalesce(t,z,tol):
+    """Snap only unequal event groups wholly within tolerance. Keep ordinary samples."""
+    if tol:
         edges=np.flatnonzero(np.diff(t)==0)
         for group in np.split(edges,np.flatnonzero(np.diff(edges)>1)+1):
             if group.size:
                 part=z[group[0]:group[-1]+2]
-                if max(abs(part))<=event_tol:part[:]=0
+                if np.any(part!=part[0]) and np.max(np.abs(part))<=tol:
+                    part[:]=0
+    return z
+
+
+def _roots(t,z,a,b,method):
     # Jumps themselves have no continuous crossing time.
     i=np.flatnonzero((z[:-1]<0)&(z[1:]>0)&(np.diff(t)>0))
     i=i[(t[i]<=b)&(t[i+1]>=a)]
@@ -140,14 +160,17 @@ def crossings(t,y,level=0,direction=1,start=None,end=None,method="linear",event_
         # Only refine strict sign brackets. Never infer roots from spline overshoot.
         for ids in np.split(np.arange(len(t)),np.flatnonzero(np.diff(t)==0)+1):
             if len(ids)<4:continue
-            spline=CubicSpline(t[ids],z[ids])
-            for j in range(np.searchsorted(i,ids[0]),np.searchsorted(i,ids[-1])):
+            lo,hi=np.searchsorted(i,[ids[0],ids[-1]])
+            if lo==hi:continue
+            origin=t[ids[0]]
+            spline=CubicSpline(t[ids]-origin,z[ids])
+            for j in range(lo,hi):
                 k=i[j]
                 step=t[k+1]-t[k]
                 def local(f):
                     if f==0:return z[k]
                     if f==1:return z[k+1]
-                    return spline(t[k]+f*step)
+                    return spline((t[k]-origin)+f*step)
                 roots[j]=t[k]+step*brentq(local,0,1,xtol=1e-14)
     elif method!="linear":raise ValueError("unknown interpolation method")
     # Preserve identical event copies as interpolation boundaries above.
@@ -164,11 +187,10 @@ def periods(t,y,level=0,direction=1,start=None,end=None,method="linear",event_to
     t,y=records(t,y)
     x=crossings(t,y,level,direction,start,end,method,event_tol)
     if len(x)<2:raise ValueError("need at least two crossings")
-    z=y-level
+    z=_coalesce(t,y-level,event_tol)
     inside=(t[:-1]<x[-1])&(t[1:]>x[0])
     touches=(np.minimum(z[:-1],z[1:])<=0)&(np.maximum(z[:-1],z[1:])>=0)
-    jump=(np.diff(t)==0)&(np.diff(y)!=0)&touches
-    jump&=np.maximum(abs(z[:-1]),abs(z[1:]))>event_tol
+    jump=(np.diff(t)==0)&(np.diff(z)!=0)&touches
     dwell=(np.diff(t)>0)&(z[:-1]==0)&(z[1:]==0)
     if np.any(inside&(jump|dwell)):raise ValueError("ambiguous period record")
     return np.diff(x)
@@ -180,6 +202,12 @@ class Run:
         raw=self.path.read_bytes()
         self.sha256=sha256(raw).hexdigest()
         self._data=loadmat(BytesIO(raw),chars_as_strings=False)
+        for name in ("Aclass","name","dataInfo","data_2"):
+            matrix=self._data.get(name)
+            if not isinstance(matrix,np.ndarray) or matrix.ndim!=2 or not matrix.size:
+                raise ValueError("missing or empty MAT field "+name)
+        if any(self._data[name].dtype.kind!="U" for name in ("name","Aclass")):
+            raise ValueError("invalid MAT text fields")
         layout=[''.join(row).strip() for row in self._data['Aclass']]
         if layout[:2]!=['Atrajectory','1.1'] or layout[-1]!='binTrans':
             raise ValueError("expected transposed trajectory 1.1")
@@ -196,11 +224,11 @@ class Run:
     def keys(self):return self._index.keys()
     def __contains__(self,key):return key in self._index
     def __getitem__(self,key):
-        if key=="time":return self.t.copy()
         table,j=self._index[key]
-        if table not in (1,2) or not j:raise ValueError("unsupported channel")
+        if table==0 and abs(int(j))==1:return np.sign(j)*self.t.copy()
+        if table not in (1,2) or not j or f"data_{table}" not in self._data:raise ValueError("unsupported channel")
         matrix=self._data[f'data_{table}']
-        if abs(int(j))>len(matrix):raise ValueError("invalid MAT alias index")
+        if matrix.ndim!=2 or not matrix.size or abs(int(j))>len(matrix):raise ValueError("invalid MAT alias index")
         v=matrix[abs(int(j))-1]
         if v.dtype!=np.float64 or not np.isfinite(v).all():raise ValueError("expected double channel")
         if table==1 and np.any(v!=v[0]):raise ValueError("nonconstant parameter channel")
