@@ -10,6 +10,7 @@ gravity. See <code>docs/REUSE-AND-ATTRIBUTION.md</code> for contract provenance.
 <p>PlanarBuoyancy and submergedMoments support finite heel in a fixed bath.</p>
 <p>For an upright prism in a finite vessel use draftAt for a known clearance
 or equilibrium for a known load. See Sollab.Examples.Reservoir.</p>
+<p>For disjoint upright prisms sharing a level use sharedLevel or SharedBuoyancy1D. See Sollab.Examples.SharedTank.</p>
 <p>Use fittingLoad for stationary fittings with known section states.</p>
 <p>Use SphericalGas with a prescribed tension law and MSL gas and thermal connections. See Sollab.Examples.Films.</p>
 <p>Use molecularFlux for one-way molecular effusion. See Sollab.Examples.Effusion.</p>

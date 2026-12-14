@@ -16,3 +16,9 @@ Load Sollab.Examples.Spectrum.Shell for 3600 s. Pin 8 to 14 micrometres and chan
 Use [the W1 guide](experiments/line-w1/README.md). Sollab.Mechanics.WaveLine1D is a finite linear lattice with half masses at both ends. Initialize each independent endpoint once in the assembly. Match cell transit times across joins and refine the mesh for the observable of interest. Keep loads, damping and visual magnification external. Sollab.Visualizers.PolylineView draws a sequence of world points without mechanical connections.
 
 Load Sollab.Examples.Waves.Pulse for 0.30 s. Pin the default, set load=0 and compare q at 0.245 s. In Waves.Spring change mass from 0.1 to 10 kg at tip=1 kg. Plot bob.s and line.s[7] for 6 s to compare end and midpoint motion.
+
+## C4 shared hydrostatics
+
+Use [the C4 guide](experiments/shared-c4/README.md) for several disjoint upright prisms in one vertical tank. Supply liquid volume excluding displacement. Call Sollab.Fluids.sharedLevel(A,V,B,H,z) for a known pose, or connect each bottom datum to a flange of SharedBuoyancy1D. Supply gravity and supports externally. The liquid responds hydrostatically, with no fluid inertia, slosh, overflow or sealed contact.
+
+In Sollab.Examples.SharedTank.Load compare internal=0 and 1. In Motion compare k=0 and 32.7 N/m and inspect body[2].s. The second case cancels the hydrostatic coupling in partial immersion.

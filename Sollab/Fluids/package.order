@@ -4,6 +4,8 @@ CapillaryColumn
 submergedMoments
 PlanarBuoyancy
 draftAt
+sharedLevel
+SharedBuoyancy1D
 equilibrium
 fittingLoad
 SphericalGas
