@@ -24,7 +24,7 @@ algorithm
   remaining := V;
   for step in 1:2*size(B,1)+1 loop
     freeArea := A;
-    nextHeight := Modelica.Constants.inf;
+    nextHeight := max(h,max(z+H));
     for i in 1:size(B,1) loop
       if z[i] > h then
         nextHeight := min(nextHeight,z[i]);
@@ -34,7 +34,7 @@ algorithm
       end if;
     end for;
     assert(freeArea > 0,"Unresolved tank free area");
-    if remaining/freeArea <= nextHeight-h then
+    if nextHeight == h or remaining/freeArea <= nextHeight-h then
       h := h+remaining/freeArea;
       break;
     end if;

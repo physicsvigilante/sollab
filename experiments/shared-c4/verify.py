@@ -72,7 +72,7 @@ def check(root,batch):
             E+=r['lost']-r['supplied']
             assert peak(E-r['balance'])<1e-10
         drift=peak(E-E[0])
-        assert drift<2e-6,(name,drift)
+        assert drift<2e-6 and (batch!="fine" or drift<2e-7),(name,drift)
         def ode(s,q):
             x=q[:2];u=q[2:];vol=V0+extra*min(s,1)
             l=brentq(lambda a:A*a-vol-B[:,0]@np.clip(a-x,0,H),0,1)
@@ -84,7 +84,7 @@ def check(root,batch):
         if name=='cross':
             for edge,expected in ((.30,.3610894596280244),(0,.7010900070276893)):
                 gap=A*(z[0]+edge-.5)-B[:,0]@np.clip(z[0]+edge-z,0,.3)
-                j=np.flatnonzero(gap[1:]*gap[:-1]<0)[0]
+                j=np.flatnonzero(np.diff(np.signbit(gap)))[0]
                 when=t[j]-gap[j]*(t[j+1]-t[j])/(gap[j+1]-gap[j])
                 assert abs(when-expected)<3e-6
         report[name]=dict(position=err,energy=drift)

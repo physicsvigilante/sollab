@@ -13,12 +13,19 @@ model SharedBuoyancy1D "Hydrostatic loads on guided upright prisms sharing one l
     "s is bottom clearance, positive upward";
   SI.Height h;
   SI.Length d[n];
+  Boolean wet[n],covered[n];
+  Boolean belowRim;
   SI.Force lift[n] "Upward force on each body";
   SI.Energy potential "Liquid gravitational energy relative to floor";
 equation
   assert(rho > 0 and g > 0 and rim > 0,"Positive density, gravity and rim required");
   (h,d) = sharedLevel(A,V,B,H,flange.s);
-  assert(h < rim,"Shared tank rim reached");
+  for i in 1:n loop
+    wet[i] = h > flange[i].s;
+    covered[i] = h >= flange[i].s+H[i];
+  end for;
+  belowRim = h < rim;
+  assert(belowRim,"Shared tank rim reached");
   lift = rho*g*(B .* d);
   flange.f = -lift;
   potential = rho*g*(A*h^2/2-sum(B[i]*d[i]*(flange[i].s+d[i]/2) for i in 1:n));
