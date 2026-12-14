@@ -71,7 +71,7 @@ def replay(name):
         sources[f]=hashlib.sha256(path.read_bytes()).hexdigest()
     load['files']=[str((root/f).resolve()) for f in sources]
     s=call('status')
-    if s['version']!='0.6.0-inspection' or s['connectedClients']!=1 or Path(s['libraryRoots']['Sollab']).resolve()!=root/'Sollab':
+    if s['version'] not in ('0.6.0-inspection','0.7.0-measurements') or s['connectedClients']!=1 or Path(s['libraryRoots']['Sollab']).resolve()!=root/'Sollab':
         raise RuntimeError('Expected matching library and a single browser')
     evidence=dict(recipe=recipe,sources=sources,version=s['version'])
     base=call('load',**load,compact=False)

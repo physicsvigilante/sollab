@@ -885,3 +885,7 @@ Sollab.Visualizers.PolylineView trace(
 ```
 
 For axial motion use `wire.dx*(i-1)+gain*wire.s[i]` as x and zero as y. Check the ordering of the magnified points. The view draws the supplied coordinates even when a gain folds a segment over its neighbour. Use `Sollab.Examples.Waves.Pulse` to compare free and damped returns and `Sollab.Examples.Waves.Spring` for a tip-loaded massive spring.
+
+## Measuring native histories
+
+Use the [measurement guide](MEASUREMENTS.md) for the offline Python and JSON interfaces. In Live Viewer 0.7, choose plotted signals under **Measure native channels** or use viewer_measure directly. Use a cumulative energy channel and action="rate" for mean power. For a warm comparison include all needed channels before pinning, wait for the new plot to finish and supply referenceRunId. Check the returned units, domains and early termination flags. For structural mesh changes compare independent histories over the same physical interval offline. Keep balance equations and convergence checks in the experiment.
