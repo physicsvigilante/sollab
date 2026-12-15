@@ -21,9 +21,22 @@ def qualify(d):
 loadModel(Modelica,{{"4.1.0"}});loadFile("{PM.as_posix()}");loadFile("{(REPO/'Sollab/package.mo').as_posix()}");getErrorString();
 buildModel({cls}Open,stopTime=.0001,numberOfIntervals=2,tolerance=1e-10);getErrorString();
 buildModel({cls}Motion,stopTime=1.2,numberOfIntervals=1200,tolerance=1e-10);getErrorString();'''
+    # Mode bits for (stick,-), (+,-) and (+,stick) are 8, 64 and 128.
+    cases=[
+        ("1.1,-1.1,2,1,2,1,1,.5,.5,0,0", (200,200,136,3)),
+        ("1.3,-.7,2,1,2,1,1,.5,.5,0,0", (200,200,128,3)),
+        ("5,-5,.75,-.25,.75,2,9,1,6,0,0,64", (192,64,64,2)),
+        ("5,-5,.75,-.25,.75,2,9,1,6,0,0,0", (192,0,0,2)),
+        ("8.175,0,17/12,1/3,11/6,5.886,5.886,3.924,3.924,0,1", (288,288,32,2)),
+        ("8.175,0,17/12,1/3,11/6,5.886,5.886,3.924,3.924,0,-1", (64,64,64,1)),
+    ]
+    for args,_ in cases:
+        script+=f"\nSollab.Mechanics.PairedFriction.assess({args}); getErrorString();"
     (d/'build.mos').write_text(script)
     log=run(d,[OM/'bin/omc.exe','build.mos'])
     require('Error:' not in log and 'Warning:' not in log,log[-1000:])
+    tuples=[line.replace(" ","") for line in log.splitlines() if line.startswith("(")]
+    require(tuples==[str(result).replace(" ","") for _,result in cases],log[-800:])
     def simulate(model,tag,p):
         out=d/tag
         out.mkdir()
