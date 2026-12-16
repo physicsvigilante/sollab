@@ -135,19 +135,24 @@ package PairedFriction "One or two dry interfaces with explicit stick priority"
     parameter Integer prefer(min=0,max=3)=0;
     final parameter Integer i=if swap and n==2 then 2 else 1;
     final parameter Integer j=if i==2 then 1 else n;
-    parameter Modelica.Units.SI.Velocity zeroSpeed=1e-9;
+    parameter Modelica.Units.SI.Velocity zeroSpeed=1e-9 "Residual scale for checking contact validity, not a capture band";
     Modelica.Mechanics.Translational.Interfaces.Flange_a port[n];
     Modelica.Units.SI.Velocity slip[n];
     Modelica.Units.SI.Acceleration residual[n];
     Modelica.Units.SI.Force reaction[n];
     discrete Integer a(start=0,fixed=true),b(start=0,fixed=true),mask,eligible,leaders,choices;
     Integer mode[n];
+  protected
+    Boolean nonpositive[n], nonnegative[n];
+    Integer incoming[n];
   initial equation
     assert(n>=1 and n<=2 and min(abs(k))>0 and zeroSpeed>0 and abs(W[i,j]-W[j,i])<=0 and ((prefer>=0 and prefer<=n) or (n==2 and prefer==3)),"Bad port calibration");
   equation
     for h in 1:n loop
       mode[h]=if h==i then a else b;
       slip[h]=der(port[h].s);
+      nonpositive[h]=slip[h]<=0;
+      nonnegative[h]=slip[h]>=0;
       reaction[h]=port[h].f;
       if mode[h]==0 then der(slip[h])=0; else reaction[h]=mode[h]*K[h]; end if;
       loss[h]=reaction[h]*slip[h];
@@ -157,12 +162,19 @@ package PairedFriction "One or two dry interfaces with explicit stick priority"
         (if mode[h]==0 then abs(slip[h]/k[h])<=5*zeroSpeed else mode[h]*slip[h]>=-5*zeroSpeed*abs(k[h]))),"Contact invalid");
     end for;
     // Unused scalar slot is algebraically decoupled and uniquely at rest.
-    when {initial(),change(stage),slip[i]<=0,slip[i]>=0,slip[j]<=0,slip[j]>=0} then
+    // Use the same located relations for the trigger and the incoming signs.
+    // A stage or the other port's arrest must not erase ongoing sliding.
+    when {initial(),change(stage),nonpositive[i],nonnegative[i],nonpositive[j],nonnegative[j]} then
+      for h in 1:n loop
+        incoming[h]=if initial() then sign(slip[h])
+          else if pre(mode[h])>0 and not nonpositive[h] then 1
+          else if pre(mode[h])<0 and not nonnegative[h] then -1
+          else 0;
+      end for;
       (mask,eligible,leaders,a,b,choices)=decide(free[i],if n==1 then 0 else free[j],
         W[i,i],if n==1 then 0 else W[i,j],if n==1 then 1 else W[j,j],
         S[i],if n==1 then 1 else S[j],K[i],if n==1 then 1 else K[j],
-        if abs(slip[i])>zeroSpeed*abs(k[i]) then sign(slip[i]) else 0,
-        if n==2 and abs(slip[j])>zeroSpeed*abs(k[j]) then sign(slip[j]) else 0,
+        incoming[i],if n==1 then 0 else incoming[j],
         if prefer==3 then 3 else if prefer==0 then 0 else if prefer==i then 1 else 2,allowed);
     end when;
   end Contacts;
