@@ -1,4 +1,8 @@
 
+## Mechanics
+
+Start with [contact and rolling decisions](docs/AUTHORING-COOKBOOK.md#decide-which-contact-law-to-use). For stick/slip alternatives see [PairedFriction and SharedPlank](experiments/paired-friction/README.md). Check signed motion after a transition and eligibility of retained constraints.
+
 ## B11 reversible conversion and resolved cycles
 
 Use [the conversion guide](experiments/converter-b11/README.md). Connect Sollab.Thermo.ReversibleConverter between two positive-temperature HeatPorts and a rotational network with defined speed or inertia. With k in J/(K rad), entropy current is k times shaft speed relative to the housing. Positive power leaves the converter. Count reaction power for a moving support. At stall torque can persist with zero heat and power. Keep losses, contacts, storage and controls external.
