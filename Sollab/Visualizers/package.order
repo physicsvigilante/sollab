@@ -14,3 +14,6 @@ CircularVGrooveView
 SphereView
 ProcessViews
 PolylineView
+MountedBox
+MountedDisk
+MountedRod
