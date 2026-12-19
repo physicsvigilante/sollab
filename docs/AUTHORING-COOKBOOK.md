@@ -152,6 +152,8 @@ Avoid calculating world coordinates and wrap-offset signs by hand. Combine nativ
 
 ## 4. Native Visualization & Contact-Datum Conventions
 
+**Start with [frame attachment](../experiments/attachment-v1/README.md)** for standard PlanarMechanics bodies. Use `Sollab.Visualizers.MountedBox` or `MountedDisk` and `connect(body.frame_a, view.frame)`. Connect `MountedRod.frame_a` and `.frame_b` to the actual endpoints. These passive views inherit the scalar shapes below with pose bindings fixed by the frames. Use `centerLocal` for intentional box seating. Move the camera to reframe a scene. Keep scalar views for independent geometry.
+
 Build reusable geometry primitives once instead of re-deriving rotated coordinates and `Advanced.Shape` axis mappings in every model:
 
 1. **Declare four facts once per body/support:** *Owner* (which physical frame owns the geometry), *Reference datum* (COM vs. contact surface vs. pivot), *Dimensions* (physical vs. schematic display size), and *Ports* (local coordinates of actual loaded attachments).
